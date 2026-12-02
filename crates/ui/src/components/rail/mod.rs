@@ -735,7 +735,7 @@ fn NavItems(
     let shown = Signal::derive(move || {
         served_entries(
             items.get(),
-            at.map(|at| at.get()),
+            at.get(),
             editor.is_some_and(StyleEditor::is_active),
         )
     });
@@ -849,7 +849,7 @@ fn NavRailCard(
     let at = crate::capabilities::serves();
     let shown = Signal::derive(move || {
         section_is_drawn(
-            !served_entries(items.get(), at.map(|at| at.get()), editing.get()).is_empty(),
+            !served_entries(items.get(), at.get(), editing.get()).is_empty(),
             editing.get(),
         )
     });
@@ -1100,7 +1100,7 @@ pub fn Rail(
     let bell = Signal::derive(move || {
         matches!(door.get(), NoticeDoor::Unread(_))
             && crate::capabilities::admits(
-                at.map(|at| at.get()).as_ref(),
+                at.get().as_ref(),
                 crate::capabilities::Surface::Notifications,
             )
     });

@@ -219,7 +219,7 @@ pub fn SettingsTabs(
                         .into_iter()
                         .filter(|item| {
                             item.offered()
-                                && item.drawn(at.as_ref().map(|at| at.get()).as_ref())
+                                && item.drawn(at.get().as_ref())
                         })
                         .collect::<Vec<_>>()
                 }

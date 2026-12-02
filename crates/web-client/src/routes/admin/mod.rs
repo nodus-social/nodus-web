@@ -20,7 +20,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use nodus_pages::pages::admin::{AdminPage, Section};
-use nodus_ui::capabilities::{Surface, UnservedPage};
+use nodus_ui::capabilities::{Surface, UnservedPage, admits};
 use nodus_ui::chrome::StaffStanding;
 
 use crate::router::{self, Route};
@@ -145,7 +145,7 @@ pub fn Admin(section: String) -> impl IntoView {
     // not a capability one, so it sits beside the row rather than inside it: an instance that
     // serves the page still serves it to a moderator, who reads the panel's own
     // administrators-only note instead of being told the instance does not serve it at all.
-    let page_served = move |page: Surface| page.served(&at.get());
+    let page_served = move |page: Surface| admits(at.get().as_ref(), page);
     let page_in_role = move |page: Surface| {
         !matches!(page, Surface::AdminScanners | Surface::AdminEmail) || administrator.get()
     };

@@ -22,7 +22,9 @@ use crate::state::bridge::{self, capabilities, settings as policy};
 #[component]
 pub fn NotificationsCard() -> impl IntoView {
     let at = capabilities::serves();
-    let push_feature = Signal::derive(move || at.get().supports(Feature::Push));
+    let push_feature = Signal::derive(move || {
+        nodus_ui::capabilities::admits_feature(at.get().as_ref(), Some(Feature::Push))
+    });
 
     let (push_supported, set_push_supported) = signal(bridge::push::supported());
     let (push_keyed, set_push_keyed) = signal(true);

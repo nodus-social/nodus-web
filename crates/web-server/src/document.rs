@@ -324,11 +324,11 @@ fn chrome_with_style(
     // A staff card with no doors under it is not a section: it is an empty heading, so the
     // same two booleans that pick the rows decide whether the card is drawn.
     let staff_doors_shown = moderation_door || administration_door;
-    let provided = at;
     Owner::new().with(|| {
-        if let Some(at) = provided {
-            nodus_ui::capabilities::provide_serves(Signal::stored(at));
-        }
+        // The answer in scope for every gate below, including "none": a page with no account
+        // to ask about and the browser's first frame (no answer yet) must paint the same,
+        // because the browser hydrates this tree.
+        nodus_ui::capabilities::provide_serves(Signal::stored(at));
         let body = inner.clone();
         nodus_ui::Frame(nodus_ui::FrameProps {
             signed_in: Signal::derive(move || signed_in),

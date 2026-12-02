@@ -488,6 +488,7 @@ pub fn install_reactive_root() {
             *slot = Some(RwSignal::new(0_u64));
         }
     });
+    capabilities::install();
     admin::install();
     feed_ui();
     posts::install();
@@ -627,6 +628,7 @@ fn build_live(instance: &Instance, token: &str) -> Result<Live, String> {
             // one (a static deploy, a client-side route) has to ask.
             if crate::state::bridge::capabilities::seeded().is_none() {
                 sdk.load_capabilities().await;
+                crate::state::bridge::capabilities::note_negotiated();
             }
             probe_extensions().await;
         }

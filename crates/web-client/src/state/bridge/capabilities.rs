@@ -29,6 +29,30 @@ thread_local! {
     /// so a static page does not re-parse the DOM on every read.
     static SEEDED: std::cell::RefCell<Option<Option<Capabilities>>> =
         const { std::cell::RefCell::new(None) };
+    /// Whether the negotiation this document started has landed. Created by
+    /// [`install`] before the first mount, for the same reason the other counters are:
+    /// a signal minted mid-render belongs to that render and is disposed with it.
+    static NEGOTIATED: std::cell::RefCell<Option<RwSignal<bool>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Creates the signal [`serves`] watches for the negotiated answer.
+pub(crate) fn install() {
+    NEGOTIATED.with_borrow_mut(|slot| {
+        if slot.is_none() {
+            *slot = Some(RwSignal::new(false));
+        }
+    });
+}
+
+fn negotiated() -> RwSignal<bool> {
+    NEGOTIATED
+        .with_borrow(|slot| *slot)
+        .expect("install_reactive_root() must run before the capability question")
+}
+
+/// Records that the negotiation answered, so the first frame that had no answer can say so.
+pub(crate) fn note_negotiated() {
+    negotiated().set(true);
 }
 
 /// The capability answer the server painted into this document, if it painted one.
@@ -55,9 +79,9 @@ fn seed_from(island: &serde_json::Value) -> Option<Capabilities> {
     serde_json::from_value(island.get("capabilities")?.clone()).ok()
 }
 
-/// The island's answer when the page carried one, the negotiated one otherwise.
-fn prefer(seed: Option<Capabilities>, negotiated: Capabilities) -> Capabilities {
-    seed.unwrap_or(negotiated)
+/// The island's answer when the page carried one, the negotiated one once it lands.
+fn prefer(seed: Option<Capabilities>, negotiated: Option<Capabilities>) -> Option<Capabilities> {
+    seed.or(negotiated)
 }
 
 /// What this session's server serves, as the screens read it.
@@ -67,27 +91,38 @@ fn prefer(seed: Option<Capabilities>, negotiated: Capabilities) -> Capabilities 
 /// without a second read of `/api/v1/meta` anywhere. A capability answer painted into the
 /// document is preferred over both: the first paint used it, and the first client render
 /// must agree with it.
+///
+/// `None` until one of them is known. The first client render runs before the negotiation
+/// this page started has landed, and `None` is the only answer that matches the server's
+/// paint: it means "ask me later", which every gate draws permissively, exactly as the
+/// server's `None` did. Answering the floor (`Capabilities::mastodon()`) instead painted a
+/// rail without the Nodus shelf the server had just drawn, and hydration died on the
+/// difference.
 #[must_use]
-pub fn serves() -> Signal<Capabilities> {
+pub fn serves() -> Signal<Option<Capabilities>> {
     let revision = super::revision();
     let extensions = super::extensions_revision();
     let protocol = provider::protocol();
     let seeded = seeded();
+    let answered = negotiated();
     Signal::derive(move || {
         revision.get();
         extensions.get();
-        let negotiated = super::with_sdk(|sdk| sdk.state().capabilities.get());
+        if seeded.is_none() && !answered.get() {
+            return None;
+        }
+        let settled = super::with_sdk(|sdk| sdk.state().capabilities.get());
         // A Nodus answer is authoritative whatever the dialect probe said: it published a
         // list, and only our API publishes one.
-        let answered = if negotiated.knows_extensions() {
-            negotiated
+        let heard = if settled.knows_extensions() {
+            settled
         } else {
             match protocol.get() {
                 Protocol::Misskey => Capabilities::misskey(),
-                Protocol::Mastodon | Protocol::Nodus => negotiated,
+                Protocol::Mastodon | Protocol::Nodus => settled,
             }
         };
-        prefer(seeded.clone(), answered)
+        prefer(seeded.clone(), Some(heard))
     })
 }
 
@@ -96,7 +131,7 @@ pub fn serves() -> Signal<Capabilities> {
 #[must_use]
 pub fn served(surface: Surface) -> Signal<bool> {
     let at = serves();
-    Signal::derive(move || surface.served(&at.get()))
+    Signal::derive(move || nodus_ui::capabilities::admits(at.get().as_ref(), surface))
 }
 
 /// The one sentence a failed command should show instead of the transport's own text.
@@ -122,7 +157,11 @@ mod tests {
         let seed = seed_from(&island).expect("the island names the server's features");
         let probed = Capabilities::mastodon();
         assert!(!probed.supports(nodus_ui::capabilities::Feature::Admin));
-        assert!(prefer(Some(seed), probed).supports(nodus_ui::capabilities::Feature::Admin));
+        assert!(
+            prefer(Some(seed), Some(probed))
+                .expect("the island's answer is the one the first paint used")
+                .supports(nodus_ui::capabilities::Feature::Admin)
+        );
     }
 
     #[test]

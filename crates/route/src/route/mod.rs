@@ -558,7 +558,7 @@ pub fn RouteView(
     // reading something that 404s. `None` (no probe yet, or a stateless paint that carried no
     // list) draws the screen as it always did: the answer is missing, not negative.
     let at = nodus_ui::capabilities::serves();
-    let answer = at.as_ref().map(|at| at.get_untracked());
+    let answer = at.get_untracked();
     if let Some(surface) = surface_of(&route) {
         if !nodus_ui::capabilities::admits(answer.as_ref(), surface) {
             return view! { <nodus_ui::UnsupportedSurface surface=surface/> }.into_any();

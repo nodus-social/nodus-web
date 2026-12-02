@@ -13,7 +13,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use nodus_pages::pages::moderation::{ModerationPage, Section};
-use nodus_ui::capabilities::{Surface, UnservedPage};
+use nodus_ui::capabilities::{Surface, UnservedPage, admits};
 use nodus_ui::chrome::StaffStanding;
 
 use crate::router::{self, Route};
@@ -131,7 +131,7 @@ pub fn Moderation(section: String) -> impl IntoView {
     // capability one, so it sits beside the row rather than inside it.
     let page_served = move |section: Surface| {
         let administrator = administrator.get();
-        let served = section.served(&at.get());
+        let served = admits(at.get().as_ref(), section);
         match section {
             Surface::ModerationFlags => served && administrator,
             _ => served,

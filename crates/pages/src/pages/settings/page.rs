@@ -32,7 +32,7 @@ pub fn SettingsPage(
     children: ChildrenFn,
 ) -> impl IntoView {
     let at = crate::capabilities::serves();
-    let drawn = move || section.get().drawn(at.as_ref().map(|at| at.get()).as_ref());
+    let drawn = move || section.get().drawn(at.get().as_ref());
     let sentence = move || section.get().absent();
     view! {
         <Screen>

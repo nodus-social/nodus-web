@@ -131,7 +131,7 @@ pub fn ProfilePage(
         // banners never reach `published`.
         let done = Callback::new(move |style: Option<PublishedStyle>| published.set(style));
         Effect::new(move |_| {
-            let at = capability.map(|signal| signal.get());
+            let at = capability.get();
             if !nodus_ui::capabilities::reads_public_banners(at.as_ref(), true) {
                 requested.set_value(None);
                 return;

@@ -98,21 +98,27 @@ pub const fn staff_door(extensions: bool, served: bool, eligible: bool) -> bool 
 }
 
 /// What the paints hand the shared screens: one value, or nothing known yet.
-pub type Serves = Option<Signal<Capabilities>>;
+///
+/// The "nothing known" is a value the signal can hold, not a missing context: a page whose
+/// first frame has no answer can learn one a request later, and every gate has to hear the
+/// difference. Deciding it once, when the tree was built, painted that first frame from a
+/// guess the server's paint had not made — which is how a page without a seeded answer came
+/// to disagree with its own paint and fail hydration.
+pub type Serves = Signal<Option<Capabilities>>;
 
 /// Put the negotiated answer in scope for the screens below.
 ///
 /// A context rather than a prop because the frame is built by both artifacts: a prop would
 /// have to be threaded through every screen and every server call site for a value that is
 /// one fact about the session, and the two paints would then be free to pass different ones.
-pub fn provide_serves(at: impl Into<Signal<Capabilities>>) {
+pub fn provide_serves(at: impl Into<Serves>) {
     provide_context(at.into());
 }
 
-/// The answer in scope, if this paint has one.
+/// The answer in scope, or `None` when this paint has not been told one.
 #[must_use]
 pub fn serves() -> Serves {
-    use_context::<Signal<Capabilities>>()
+    use_context::<Serves>().unwrap_or_else(|| Signal::derive(|| None))
 }
 
 /// What a failed command should be shown as.
