@@ -150,17 +150,12 @@ impl Attachment {
     }
 }
 
-/// The progress envelope, `{"progress": …|null}`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ProgressEnvelope {
-    #[serde(default)]
-    pub progress: Option<ProgressRow>,
-}
-
-/// Where the reader last was.
+/// Where the reader last was, exactly as `GET …/progress` answers it: the record
+/// itself, with a null `status_id` when this reader never saved a position.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ProgressRow {
-    pub status_id: String,
+    #[serde(default)]
+    pub status_id: Option<String>,
     #[serde(default)]
     pub page_index: i64,
     #[serde(default)]
@@ -216,11 +211,11 @@ pub async fn items(id: &str, after_position: i64) -> Result<Vec<Item>, String> {
 /// The saved position, if one was written.
 pub async fn progress(id: &str) -> Result<Option<ProgressRow>, String> {
     let transport = transport()?;
-    let envelope: ProgressEnvelope = transport
+    let row: ProgressRow = transport
         .fetch(transport.get(url(&[id, "progress"])?))
         .await
         .map_err(|error| error.to_string())?;
-    Ok(envelope.progress)
+    Ok(row.status_id.clone().map(|_| row))
 }
 
 /// Records where the reader is. The endpoint is idempotent, so a repeated write is safe.

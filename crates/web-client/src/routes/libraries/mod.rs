@@ -402,7 +402,7 @@ fn restore(view: &LibraryView, saved: Option<&libraries::ProgressRow>) -> At {
     let target = view
         .chapters
         .iter()
-        .position(|chapter| chapter.status_id == saved.status_id)
+        .position(|chapter| Some(chapter.status_id.as_str()) == saved.status_id.as_deref())
         .and_then(|index| {
             if view.chapters[index].pages.is_empty() {
                 None
