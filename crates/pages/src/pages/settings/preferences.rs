@@ -311,10 +311,7 @@ pub fn PreferencesCard(
         .collect_view();
 
     view! {
-        <Panel
-            title="Preferences"
-            description="Each change is saved on its own. A refused value goes back, and the instance's reason appears under the row."
-        >
+        <Panel description="Each change is saved on its own. A refused value goes back, and the instance's reason appears under the row.">
             {groups}
             <Show when=move || editor.get().saved()>
                 <p class="text-sm text-success" role="status">
@@ -609,6 +606,17 @@ mod tests {
             />
         }
         .to_html()
+    }
+
+    /// The card is the section's only card, and the page head above it already says
+    /// "Preferences". A second heading with that word made a reader looking for the
+    /// section find two, so the card carries no heading of its own.
+    #[test]
+    fn the_card_does_not_repeat_the_section_name() {
+        let html = painted(PreferencesEditor::new(Preferences::default()));
+
+        assert!(!html.contains("<h2"), "{html}");
+        assert!(!html.contains(">Preferences<"), "{html}");
     }
 
     /// One change is one key: the endpoint takes a partial body, and the editor builds it

@@ -142,7 +142,7 @@ pub fn MediaLibraryPage(
     });
 
     view! {
-        <Panel title="Media">
+        <Panel>
             <p class="text-sm opacity-70">
                 "Every picture this account uploaded, and what still holds each one. A picture can be deleted once nothing uses it."
             </p>

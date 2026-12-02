@@ -97,7 +97,7 @@ pub fn SessionsCard(
     #[prop(optional_no_strip)] on_revoke_others: Option<Callback<()>>,
 ) -> impl IntoView {
     view! {
-        <Panel title="Sessions">
+        <Panel>
             <p class="text-sm opacity-70">
                 "Each browser or app signed in to your account. Revoking one ends it there; this browser stays signed in."
             </p>

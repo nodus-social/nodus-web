@@ -621,6 +621,8 @@ mod tests {
             indexable: None,
             noindex: None,
             fields: Vec::new(),
+            also_known_as: Vec::new(),
+            moved_to: None,
         }
     }
 
@@ -644,6 +646,8 @@ mod tests {
             indexable: None,
             noindex: None,
             fields: Vec::new(),
+            also_known_as: Vec::new(),
+            moved_to: None,
         };
         render_profile(account)
     }
@@ -669,6 +673,8 @@ mod tests {
             indexable: None,
             noindex: None,
             fields: Vec::new(),
+            also_known_as: Vec::new(),
+            moved_to: None,
         };
         let html = render_profile(account.clone());
         assert_eq!(html.matches("<picture>").count(), 2, "{html}");

@@ -24,7 +24,7 @@ pub fn ExportCard() -> impl IntoView {
     });
 
     view! {
-        <Panel title="Export">
+        <Panel>
             <p class="text-sm opacity-70">
                 "Your posts, media descriptions, follows and account activities as this instance holds them, in one JSON document."
             </p>

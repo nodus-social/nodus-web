@@ -19,10 +19,7 @@ use crate::components::panel::Panel;
 #[component]
 pub fn TwoFactorCard() -> impl IntoView {
     view! {
-        <Panel
-            title="Two-factor authentication"
-            description="A second proof at sign-in, kept and proved by this instance."
-        >
+        <Panel description="A second proof at sign-in, kept and proved by this instance.">
             <p class="text-sm opacity-70">
                 "Enrol an authenticator, read the recovery codes and turn the factor off on \
                  this instance's own settings page. The code is asked for by the instance's \

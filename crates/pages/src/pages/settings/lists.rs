@@ -25,7 +25,7 @@ pub fn FiltersCard(
     add_form: ChildrenFn,
 ) -> impl IntoView {
     view! {
-        <Panel title="Filters">
+        <Panel>
             <p class="text-sm opacity-70">
                 "A filter hides a post, or shows it behind a warning. The instance applies it to timelines it returns."
             </p>
@@ -91,7 +91,7 @@ pub fn FeaturedTagsCard(
     add_form: ChildrenFn,
 ) -> impl IntoView {
     view! {
-        <Panel title="Featured tags">
+        <Panel>
             <p class="text-sm opacity-70">
                 "Tags on your profile, so a visitor sees what you post about."
             </p>

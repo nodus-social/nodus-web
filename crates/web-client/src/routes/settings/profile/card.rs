@@ -167,7 +167,7 @@ pub(crate) fn ProfileCard() -> impl IntoView {
 
     view! {
         <div class="flex flex-col gap-4">
-            <nodus_ui::components::panel::Panel title="Profile">
+            <nodus_ui::components::panel::Panel title="Name and bio">
                 <ProfileFields
                     display_name=Signal::derive(move || display_name.get())
                     note=Signal::derive(move || note.get())
