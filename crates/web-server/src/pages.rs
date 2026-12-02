@@ -239,6 +239,7 @@ pub(crate) async fn read_page_with_style(
                     items,
                     cursor,
                     style,
+                    document::hydrating(),
                 )
             })
             .ok(),
@@ -418,12 +419,18 @@ fn render_notifications(
     items: Vec<nodus_client_core::model::Notification>,
     cursor: Option<String>,
 ) -> String {
-    render_notifications_with_style(assets, acct, staff, path, title, items, cursor, None)
+    render_notifications_with_style(assets, acct, staff, path, title, items, cursor, None, false)
 }
 
+/// `/notifications`, painted from the shared shell tree.
+///
+/// Same shape as [`render_lists_with_style`]: the switch decides only whether the document
+/// advertises adoption, never what is painted. The status cards are the client's own view
+/// so the author menu and the share button are in the tree the browser adopts, and the
+/// page's `PageHeader` is drawn by the screen rather than passed in as `header`.
 #[expect(
     clippy::too_many_arguments,
-    reason = "matches render_route signature with SSR style context"
+    reason = "one route renderer needs the request facts, fetched notifications, style, and switch"
 )]
 fn render_notifications_with_style(
     assets: &document::Assets,
@@ -434,30 +441,60 @@ fn render_notifications_with_style(
     mut items: Vec<nodus_client_core::model::Notification>,
     cursor: Option<String>,
     style: Option<&SessionStyle>,
+    hydrated: bool,
 ) -> String {
     for item in &mut items {
         nodus_ui::html::sanitize_notification(item);
     }
-    let island = serde_json::json!({
-        "kind": "notifications",
-        "items": items,
-        "cursor": cursor,
-    });
-    render_route(
-        assets,
-        acct,
+    let reader = document::Reader::of_handle(acct);
+    let (staff, notices) = document::shell_answers(&reader, staff);
+    let seed = nodus_shell::ShellSeed {
+        signed_in: true,
+        path: path.to_owned(),
+        profile: Some(reader.card()),
+        style: style.cloned(),
         staff,
-        path,
-        title,
-        Route::Notifications,
+        notices,
+        ..nodus_shell::ShellSeed::default()
+    };
+    let runtime = StaticRuntime::pages([(
         PageKind::Notifications,
         PageEntry {
-            items: PageItems::Notifications(items),
-            cursor,
+            items: PageItems::Notifications(items.clone()),
+            cursor: cursor.clone(),
             fetched_at: None,
         },
-        island,
+    )]);
+    let viewer = reader.account_id.clone();
+    let body = painted(|| {
+        let card: nodus_ui::components::card_renderer::CardRenderer =
+            Arc::new(move |status| crate::rows::status_card_view(&status, Some(&viewer)));
+        nodus_shell::ShellPage(nodus_shell::ShellPageProps {
+            seed: seed.clone(),
+            runtime,
+            route: leptos::prelude::Signal::stored(Route::Notifications),
+            card,
+            // The screen draws its own `PageHeader`; shared chrome would name it twice.
+            header: None,
+            on_home: None,
+            staff: None,
+            notices: None,
+            // The host has no navigation to answer: the paint is the only screen.
+            screen: None,
+        })
+    });
+    document::page_of_shell(
+        assets,
+        &reader,
+        title,
+        &body,
+        Some(
+            serde_json::json!({ "kind": "notifications", "items": items, "cursor": cursor })
+                .to_string(),
+        ),
         style,
+        &seed,
+        hydrated,
     )
 }
 
@@ -1081,6 +1118,49 @@ mod painting {
         );
         assert!(marked.contains("\"kind\":\"lists\""), "{marked}");
         assert!(marked.contains("\"path\":\"/lists\""), "{marked}");
+    }
+
+    /// `/notifications` adopts the shell the same way `/lists` does. A missing marker
+    /// here would send the browser down the swap path and leave the route hand-painted,
+    /// which the client's card slots cannot be adopted from.
+    #[test]
+    fn the_notifications_shell_claims_hydration_only_when_the_switch_allows_it() {
+        let assets = crate::document::Assets {
+            script: "/nodus-web.js".to_owned(),
+            wasm: "/nodus-web_bg.wasm".to_owned(),
+            stylesheet: None,
+            stylesheet_css: None,
+        };
+        let plain = super::render_notifications_with_style(
+            &assets,
+            "ada",
+            false,
+            "/notifications",
+            "Notifications",
+            Vec::new(),
+            None,
+            None,
+            false,
+        );
+        assert!(!plain.contains("data-hydrate"), "{plain}");
+
+        let marked = super::render_notifications_with_style(
+            &assets,
+            "ada",
+            false,
+            "/notifications",
+            "Notifications",
+            Vec::new(),
+            None,
+            None,
+            true,
+        );
+        assert!(
+            marked.contains("id=\"app\" data-hydrate data-shell"),
+            "{marked}"
+        );
+        assert!(marked.contains("\"kind\":\"notifications\""), "{marked}");
+        assert!(marked.contains("\"path\":\"/notifications\""), "{marked}");
     }
 
     /// The other routes are hand-painted chrome that the client swaps out, so they must
