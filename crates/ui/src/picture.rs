@@ -364,6 +364,8 @@ mod tests {
             indexable: None,
             noindex: None,
             fields: Vec::new(),
+            also_known_as: Vec::new(),
+            moved_to: None,
         }
     }
 
