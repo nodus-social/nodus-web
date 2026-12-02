@@ -208,7 +208,11 @@ pub fn SettingsTabs(
 ) -> impl IntoView {
     let at = crate::capabilities::serves();
     view! {
-        <div role="tablist" class="tabs tabs-box mb-4 w-full flex-wrap sm:w-fit">
+        <div
+            role="tablist"
+            aria-label="Settings"
+            class="tabs tabs-box mb-4 w-full flex-wrap sm:w-fit"
+        >
             <For
                 each=move || {
                     SettingsSection::ALL

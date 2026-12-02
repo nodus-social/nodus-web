@@ -48,6 +48,28 @@ test('a server that publishes every name draws every gated and ungated tab', asy
   await expect(page.locator('a[role="tab"]')).toHaveCount(UNGATED.length + GATED.length)
 })
 
+test('the instance page heads itself with its own name, not the generic title', async ({
+  page,
+}) => {
+  await stubApi(page, { features: SERVED })
+  await signedIn(page)
+  await page.goto('/settings/instance')
+  await hydrated(page)
+
+  const banner = page
+    .locator('main header')
+    .filter({ has: page.getByRole('heading', { level: 1, name: 'Instance', exact: true }) })
+  await expect(banner).toBeVisible()
+  await expect(banner).toContainText(
+    "What this server says about itself, and this app's sync and feeds.",
+  )
+  // The word still names the area for assistive tech, through the strip.
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings', exact: true })).toHaveCount(
+    0,
+  )
+  await expect(page.getByRole('tablist', { name: 'Settings' })).toBeVisible()
+})
+
 test('a server without mutes and blocks drops only those two tabs', async ({ page }) => {
   const narrower = SERVED.filter((name) => name !== 'mutes' && name !== 'blocks')
   await stubApi(page, { features: narrower })

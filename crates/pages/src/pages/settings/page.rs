@@ -1,9 +1,13 @@
-//! The Settings page shell: its title, its tab strip and the slot the cards fill.
+//! The Settings page shell: its heading, its tab strip and the slot the cards fill.
+//!
+//! The heading is the section's own, not the word "Settings": the strip already says which
+//! area this is, and a heading that names the section is what tells a reader where they are.
 
 use leptos::prelude::*;
 
 use crate::capabilities::UnservedNotice;
 use crate::components::screen::Screen;
+use crate::PageHeader;
 
 use super::nav::{SettingsSection, SettingsTabs};
 
@@ -32,7 +36,10 @@ pub fn SettingsPage(
     let sentence = move || section.get().absent();
     view! {
         <Screen>
-            <h1 class="mb-5 text-xl font-semibold tracking-tight">"Settings"</h1>
+            {move || {
+                let section = section.get();
+                view! { <PageHeader title=section.label() description=section.hint()/> }
+            }}
             <SettingsTabs section=section on_navigate=on_navigate/>
             <Show
                 when=drawn

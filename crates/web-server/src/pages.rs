@@ -989,6 +989,31 @@ mod painting {
         assert!(html.contains("<li>1</li>"), "{html}");
     }
 
+    /// The settings shell heads the page with the section's own name and sentence, so
+    /// `/settings/instance` tells a reader they are on the instance page instead of
+    /// repeating the one word every settings route used to show.
+    #[test]
+    fn the_instance_settings_page_names_itself() {
+        let assets = crate::document::Assets {
+            script: "/nodus-web.js".to_owned(),
+            wasm: "/nodus-web_bg.wasm".to_owned(),
+            stylesheet: None,
+            stylesheet_css: None,
+        };
+        let html = super::render_unclaimed(&assets, "ada", false, "/settings/instance");
+
+        assert!(
+            html.contains("<h1 class=\"text-lg font-semibold\">Instance</h1>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("What this server says about itself, and this app's sync and feeds."),
+            "{html}"
+        );
+        assert!(!html.contains(">Settings</h1>"), "{html}");
+        assert!(html.contains("aria-label=\"Settings\""), "{html}");
+    }
+
     #[test]
     fn render_account_and_public_pages_sanitize_xss_payloads() {
         let assets = crate::document::Assets {
