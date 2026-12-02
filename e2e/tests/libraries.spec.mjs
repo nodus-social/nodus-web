@@ -183,13 +183,13 @@ async function open(page, id) {
   return stub
 }
 
-test('the shelf lists both books and the cover opens the first spread right to left', async ({
-  page,
-}) => {
+test('the shelf lists both books and the first spread is bound right to left', async ({ page }) => {
   await shelf(page)
 
   await expect(page.getByRole('heading', { name: 'Libraries' })).toBeVisible()
-  await page.getByRole('link', { name: /Spreads/ }).click()
+  await expect(page.getByRole('button', { name: /Spreads/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Strip/ })).toBeVisible()
+  await page.getByRole('button', { name: /Spreads/ }).click()
 
   // The cover stands alone: it carries no page number and no spread.
   await expect(page.getByRole('button', { name: 'Open' })).toBeVisible()
@@ -197,9 +197,18 @@ test('the shelf lists both books and the cover opens the first spread right to l
 
   await page.getByRole('button', { name: 'Open' }).click()
 
-  // Right-bound: page 0 is the right-hand half of the spread, page 1 the left.
-  const right = await page.locator('[data-page="0"]').boundingBox()
-  const left = await page.locator('[data-page="1"]').boundingBox()
+  // The first status carries one picture, so page 1 is alone — and alone where page 0 of a
+  // spread sits in a right-bound book: the right-hand half.
+  const single = await page.locator('[data-page="1"]').boundingBox()
+  const width = page.viewportSize().width
+  expect(single).not.toBeNull()
+  expect(single.x).toBeGreaterThan(width / 2)
+
+  // The second status carries two, so it is one spread: page 2 on the right, page 3 on the
+  // left, and the reading order is right page then left page.
+  await page.keyboard.press('ArrowLeft')
+  const right = await page.locator('[data-page="2"]').boundingBox()
+  const left = await page.locator('[data-page="3"]').boundingBox()
   expect(right).not.toBeNull()
   expect(left).not.toBeNull()
   expect(right.x).toBeGreaterThan(left.x)
