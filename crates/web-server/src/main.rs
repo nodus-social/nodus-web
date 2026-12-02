@@ -101,7 +101,7 @@ async fn public_feed(State(app): State<Arc<App>>, headers: HeaderMap, local: boo
         ("federated", "Federated", "/home/federated")
     };
     match client.feed(local, PAGE).await {
-        Ok((statuses, cursor)) => Html(document::feed_with_style(
+        Ok((statuses, cursor)) => Html(document::feed_page_with_style(
             &app.bundle(),
             &reader,
             staff,
@@ -111,6 +111,7 @@ async fn public_feed(State(app): State<Arc<App>>, headers: HeaderMap, local: boo
             &statuses,
             cursor.as_deref(),
             Some(&style),
+            document::hydrating(),
         ))
         .into_response(),
         Err(message) => Html(document::error_with_style(

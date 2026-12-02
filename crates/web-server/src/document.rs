@@ -423,14 +423,85 @@ pub fn home_with_style(
     style: Option<&nodus_ui::session_style::SessionStyle>,
     hydrated: bool,
 ) -> String {
-    // The ordinary paint stays the hand-painted chrome. The shell paint is the one the
-    // browser can adopt, and it is opt-in with the same switch that marks the document:
-    // turning hydration on for `/home` must not change the page every other request sees.
-    // The switch is read at the request boundary (`hydrating`) so this paint, and the test
-    // that pins it, do not depend on the process environment.
+    shell_feed_with_style(
+        assets,
+        reader,
+        staff,
+        "home",
+        "Home",
+        "/home",
+        nodus_web::shared::router::Route::Home,
+        statuses,
+        cursor,
+        style,
+        hydrated,
+    )
+}
+
+/// A primary timeline painted as the shell tree the browser can adopt.
+///
+/// The sibling of [`home_with_style`] for the two timelines the client draws through the
+/// same screen: Local and Federated differ from Home only by `which`, the route the tab
+/// strip marks, and the address the document says it is showing.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "renders a feed document from request, session, fetched timeline data, and style"
+)]
+pub fn feed_page_with_style(
+    assets: &Assets,
+    reader: &Reader,
+    staff: bool,
+    which: &str,
+    title: &str,
+    path: &str,
+    statuses: &[Status],
+    cursor: Option<&str>,
+    style: Option<&nodus_ui::session_style::SessionStyle>,
+    hydrated: bool,
+) -> String {
+    shell_feed_with_style(
+        assets,
+        reader,
+        staff,
+        which,
+        title,
+        path,
+        timeline_route(which),
+        statuses,
+        cursor,
+        style,
+        hydrated,
+    )
+}
+
+/// One timeline's shell paint: the hand-painted chrome without the switch, the adoptable
+/// tree with it.
+///
+/// The ordinary paint stays the hand-painted chrome. The shell paint is the one the browser
+/// can adopt, and it is opt-in with the same switch that marks the document: turning
+/// hydration on for a timeline must not change the page every other request sees. The switch
+/// is read at the request boundary (`hydrating`) so this paint, and the test that pins it, do
+/// not depend on the process environment.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "renders a feed document from request, session, fetched timeline data, and style"
+)]
+fn shell_feed_with_style(
+    assets: &Assets,
+    reader: &Reader,
+    staff: bool,
+    which: &str,
+    title: &str,
+    path: &str,
+    route: nodus_web::shared::router::Route,
+    statuses: &[Status],
+    cursor: Option<&str>,
+    style: Option<&nodus_ui::session_style::SessionStyle>,
+    hydrated: bool,
+) -> String {
     if !hydrated {
         return feed_with_style(
-            assets, reader, staff, "home", "Home", "/home", statuses, cursor, style,
+            assets, reader, staff, which, title, path, statuses, cursor, style,
         );
     }
 
@@ -443,16 +514,16 @@ pub fn home_with_style(
         })
         .collect();
     let island = serde_json::to_string(&Island {
-        which: "home",
+        which,
         statuses: &statuses,
         cursor,
         capabilities: capabilities_island(&reader.host),
     })
-    .unwrap_or_else(|_| "{\"which\":\"home\",\"statuses\":[],\"cursor\":null}".to_owned());
+    .unwrap_or_else(|_| format!("{{\"which\":\"{which}\",\"statuses\":[],\"cursor\":null}}"));
     let (staff, notices) = shell_answers(reader, staff);
     let seed = nodus_shell::ShellSeed {
         signed_in: true,
-        path: "/home".to_owned(),
+        path: path.to_owned(),
         profile: Some(reader.card()),
         style: style.cloned(),
         staff,
@@ -469,10 +540,14 @@ pub fn home_with_style(
             std::sync::Arc::new(move |status| {
                 crate::rows::status_card_view(&status, Some(&viewer))
             });
+        let header_path = path.to_owned();
         let header: ChildrenFn = std::sync::Arc::new(move || {
             view! {
                 <nodus_pages::pages::compose::inline::StaticComposer
-                    active=Signal::derive(|| "/home".to_owned())
+                    active=Signal::derive({
+                        let path = header_path.clone();
+                        move || path.clone()
+                    })
                 />
             }
             .into_any()
@@ -480,7 +555,7 @@ pub fn home_with_style(
         nodus_shell::ShellPage(nodus_shell::ShellPageProps {
             seed: seed.clone(),
             runtime,
-            route: Signal::stored(nodus_web::shared::router::Route::Home),
+            route: Signal::stored(route.clone()),
             card,
             header: Some(header),
             on_home: None,
@@ -491,7 +566,25 @@ pub fn home_with_style(
         })
         .to_html()
     });
-    page_of_shell(assets, reader, "Home", &body, Some(island), style, &seed, hydrated)
+    page_of_shell(
+        assets,
+        reader,
+        title,
+        &body,
+        Some(island),
+        style,
+        &seed,
+        hydrated,
+    )
+}
+
+/// The route a timeline's `which` names; Home is the fallback the island already uses.
+fn timeline_route(which: &str) -> nodus_web::shared::router::Route {
+    match which {
+        "local" => nodus_web::shared::router::Route::Local,
+        "federated" => nodus_web::shared::router::Route::Federated,
+        _ => nodus_web::shared::router::Route::Home,
+    }
 }
 
 /// A timeline page, painted: the same header, the same cards, the same island.
@@ -558,11 +651,7 @@ pub fn feed_with_style(
     })
     .unwrap_or_else(|_| format!("{{\"which\":\"{which}\",\"statuses\":[],\"cursor\":null}}"));
     let body = Owner::new().with(|| {
-        let route = match which {
-            "local" => nodus_web::shared::router::Route::Local,
-            "federated" => nodus_web::shared::router::Route::Federated,
-            _ => nodus_web::shared::router::Route::Home,
-        };
+        let route = timeline_route(which);
         let card: nodus_ui::components::card_renderer::CardRenderer =
             std::sync::Arc::new(|status| {
                 leptos::html::div()
@@ -1012,9 +1101,116 @@ mod tests {
         assert!(!plain.contains("id=\"nodus-shell\""), "{plain}");
 
         let marked = home_with_style(&test_assets(), &reader, false, &[], None, None, true);
-        assert!(marked.contains("id=\"app\" data-hydrate data-shell"), "{marked}");
+        assert!(
+            marked.contains("id=\"app\" data-hydrate data-shell"),
+            "{marked}"
+        );
         assert!(marked.contains("id=\"nodus-shell\""), "{marked}");
         assert!(marked.contains("\"path\":\"/home\""), "{marked}");
+    }
+
+    /// Local and Federated are the same client screen as Home, so their shell paint must be
+    /// adoptable on the same terms: the markers, the island's own `which`, the seed's own
+    /// address, the composer's tabs with the right one active, and the client's status-card
+    /// verbs. A paint that disagrees is the hydration panic, or a hole where the tab strip
+    /// was.
+    #[test]
+    fn local_and_federated_shells_claim_hydration_for_their_own_screen() {
+        let reader = Reader {
+            host: "misskey.test".to_owned(),
+            account_id: "9".to_owned(),
+            acct: "ada@misskey.test".to_owned(),
+            display_name: "Ada".to_owned(),
+            avatar: "https://cdn.test/ada.png".to_owned(),
+        };
+        let statuses = [status_by(
+            "ada@misskey.test",
+            "Ada",
+            "<p>from the local timeline</p>",
+        )];
+        for (which, title, path) in [
+            ("local", "Local", "/home/local"),
+            ("federated", "Federated", "/home/federated"),
+        ] {
+            let plain = feed_page_with_style(
+                &test_assets(),
+                &reader,
+                false,
+                which,
+                title,
+                path,
+                &statuses,
+                None,
+                None,
+                false,
+            );
+            assert!(!plain.contains("data-hydrate"), "{path}: {plain}");
+            assert!(!plain.contains("id=\"nodus-shell\""), "{path}: {plain}");
+
+            let marked = feed_page_with_style(
+                &test_assets(),
+                &reader,
+                false,
+                which,
+                title,
+                path,
+                &statuses,
+                None,
+                None,
+                true,
+            );
+            assert!(
+                marked.contains("id=\"app\" data-hydrate data-shell"),
+                "{path}: {marked}"
+            );
+            assert!(
+                marked.contains(&format!("\"path\":\"{path}\"")),
+                "the seed names another address for {path}: {marked}"
+            );
+            assert!(
+                marked.contains(&format!("\"which\":\"{which}\"")),
+                "the island names another timeline for {path}: {marked}"
+            );
+            // The header is the client's own timeline header, not the hand-painted one.
+            assert!(
+                marked.contains("id=\"nodus-composer-body\""),
+                "{path} has no composer body: {marked}"
+            );
+            // `rows::status_card_view` answers the verbs; the paint must carry them.
+            assert!(
+                marked.contains("aria-label=\"Reply to this post\""),
+                "{path} has no reply verb: {marked}"
+            );
+            assert!(
+                marked.contains("title=\"Add to favourites\""),
+                "{path} has no favourite verb: {marked}"
+            );
+            assert!(
+                marked.contains("from the local timeline"),
+                "{path} did not paint its statuses: {marked}"
+            );
+            // One tab strip, and the tab for this address is the active one.
+            assert_eq!(
+                marked.matches("tab-active").count(),
+                1,
+                "{path} marks more than one tab: {marked}"
+            );
+            assert!(
+                anchor_for(&marked, path).contains("tab-active"),
+                "{path} is not the active tab: {marked}"
+            );
+        }
+    }
+
+    /// The opening `<a …>` tag whose `href` is `href`, for asserting what a link carries.
+    fn anchor_for<'a>(html: &'a str, href: &str) -> &'a str {
+        let needle = format!("href=\"{href}\"");
+        let at = html
+            .find(&needle)
+            .unwrap_or_else(|| panic!("no link to {href}"));
+        let start = html[..at].rfind("<a").expect("anchor start");
+        let end = html[at..].find('>').expect("anchor end") + at;
+        &html[start..=end]
     }
 
     use nodus_client_core::model::{Account, CustomEmoji, Status, Visibility};
