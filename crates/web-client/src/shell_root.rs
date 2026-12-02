@@ -23,6 +23,23 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     crate::state::bridge::init();
     router::install();
 
+    // The rail's two reads belong to the browser, not to the paint: a document can say
+    // that the reader is signed in, but not what their cards or unread count are. The
+    // seed's "not asked yet" is honest for the first frame, but without these reads it
+    // is also the last one, so the bell the paint could not know about never appears.
+    // `App` starts the same two reads for the same reason.
+    let signed_in = seed.signed_in;
+    Effect::new(move |_| {
+        if signed_in {
+            crate::state::bridge::sidebar::ensure_loaded();
+        }
+    });
+    Effect::new(move |_| {
+        if signed_in {
+            crate::state::bridge::notifications::ensure_loaded();
+        }
+    });
+
     let card: CardRenderer =
         Arc::new(|status| view! { <crate::routes::status::StatusCard status/> }.into_any());
     // `on_home` changes no markup: it is an action the host cannot have, so passing it is
