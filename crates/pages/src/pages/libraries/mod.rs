@@ -483,7 +483,11 @@ fn spread_view(chapter: &Chapter, spread: Spread, starts: Vec<usize>, library: &
     let left = left.cloned().map(|page| page_view(&page, left_number, &name));
     let right = right.cloned().map(|page| page_view(&page, right_number, &name));
     view! {
-        <div class="grid h-full grid-cols-2 items-center gap-0">
+        <div
+            class="grid h-full grid-cols-2 items-center gap-0"
+            data-chapter=spread.chapter
+            data-spread=spread.first_page
+        >
             <div class="flex h-full items-center justify-center">{left}</div>
             <div class="flex h-full items-center justify-center">{right}</div>
         </div>
@@ -523,7 +527,10 @@ fn image_page(image: &PageImage, number: usize) -> AnyView {
         .filter(|_| image.width > 0)
         .map(|preview| format!("{preview} 1280w, {} {}w", image.url, image.width));
     view! {
-        <figure class="m-0 flex h-full w-full flex-col items-center justify-center">
+        <figure
+            class="m-0 flex h-full w-full flex-col items-center justify-center"
+            data-page=number
+        >
             <img
                 class="max-h-full max-w-full bg-base-200 object-contain"
                 style=style
@@ -548,6 +555,7 @@ fn text_page(content: &str, number: usize) -> AnyView {
     view! {
         <article
             class="prose prose-sm max-h-full w-full max-w-none overflow-y-auto p-4"
+            data-page=number
             aria-label=format!("page {number}")
             inner_html=nodus_ui::html::body(content)
         />
@@ -558,7 +566,10 @@ fn text_page(content: &str, number: usize) -> AnyView {
 /// A missing page stays at its position and is named: page number, library, reason.
 fn placeholder(number: usize, library: &str, sentence: &'static str) -> AnyView {
     view! {
-        <div class="flex h-full w-full flex-col items-center justify-center gap-2 bg-base-200 p-6 text-center">
+        <div
+            class="flex h-full w-full flex-col items-center justify-center gap-2 bg-base-200 p-6 text-center"
+            data-page=number
+        >
             <p class="text-xs uppercase tracking-wide opacity-60">
                 {format!("page {number}")}
             </p>
