@@ -63,19 +63,25 @@ lives in `crates/web-server/src/main.rs` (router ~:130) → `pages.rs` → `docu
 
 | URL | server path |
 | --- | --- |
-| `/` | `main.rs:247` `index` → `document::home` (:206) if signed in, else `document::landing` (:382) |
-| `/home` | `main.rs:311` `home` → `document::home` |
-| `/local`, `/federated` | `main.rs:64` `public_feed` → `document::feed` (:214) |
+| `/` | `main.rs:528` `index`: signed in → redirect `/home`, else `document::landing` (:736) |
+| `/home` | `main.rs:866` `home` → `main.rs:906` `paint_home` → `document::home_with_style` (:417); shell paint under the switch |
+| `/home/local`, `/home/federated` | `main.rs:76` `public_feed` → `document::feed_with_style` (:534) |
 | `/notifications` | `pages.rs:57` `ScreenKind::Notifications` → `NotificationsPageProps::server` |
 | `/messages` | `pages.rs:69` → `MessagesPageProps::server` |
 | `/saved/{shelf}` | `pages.rs:81` → `read_saved` (:158) → `SavedPageProps::server` |
-| `/lists` | `pages.rs:82` → `ListsPageProps::server` (lists only, no panels) |
+| `/lists` | `pages.rs:150` `render_lists_with_style` → `document::page_of_shell` (:694); shell paint under the switch |
 | `/scheduled` | `pages.rs:94` → `ScheduledPageProps::server` |
 | `/directory` | `pages.rs:106` → `DirectoryPageProps::server` |
 | `/search` | `pages.rs:118` → `read_search` (:198) → `SearchPageProps::server` |
 | `/accounts/{id}` | `pages.rs:134` → `document::profile_page` (:267) |
 | `/status/{id}` | `pages.rs:148` → `document::thread_page` (:321) |
-| everything else | `main.rs:264` `shell` → `document::shell` (:395): `SignInPage` (:402) or `ShellPage` (:429) |
+| everything else | `main.rs:796` `shell` → `document::shell_with_style` (:765): sign-in page or hand-painted shell |
+
+Only the two rows that say "shell paint" produce an adoptable document: they are the only
+callers of `document::page_of_shell` (:694), the only path to `page_marked` and its
+`data-hydrate`/`data-shell` markers plus the `#nodus-shell` seed. Every other row is
+hand-painted chrome; the client replaces it after load, so those documents carry no markers
+and cannot hand the hydrator a tree the server did not paint.
 
 `document::page_of` (:365) is the seam where a rendered tree becomes a document; `pages.rs:38`
 `painted()` is the `Owner::new().with(..)` wrapper a page must be built in (a `For` inside a body

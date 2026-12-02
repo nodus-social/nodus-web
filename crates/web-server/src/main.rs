@@ -918,6 +918,7 @@ fn paint_home(
             &statuses,
             cursor.as_deref(),
             Some(&style),
+            document::hydrating(),
         ))
         .into_response(),
         Err(message) => Html(document::error_with_style(

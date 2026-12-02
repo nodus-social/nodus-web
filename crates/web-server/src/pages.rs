@@ -138,6 +138,65 @@ pub(crate) fn render_thread_with_style(
     )
 }
 
+/// `/lists`, painted from the shared shell tree.
+///
+/// Split out of [`read_page_with_style`] so a render test can pin the document this route
+/// produces without a network instance: the arm above only supplies the fetched lists and
+/// the switch answer.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one route renderer needs the request facts, fetched lists, style, and switch"
+)]
+pub fn render_lists_with_style(
+    assets: &document::Assets,
+    acct: &str,
+    staff: bool,
+    path: &str,
+    title: &str,
+    items: Vec<nodus_client_core::model::List>,
+    style: Option<&SessionStyle>,
+    hydrated: bool,
+) -> String {
+    let reader = document::Reader::of_handle(acct);
+    let (staff, notices) = document::shell_answers(&reader, staff);
+    let seed = nodus_shell::ShellSeed {
+        signed_in: true,
+        path: path.to_owned(),
+        profile: Some(reader.card()),
+        style: style.cloned(),
+        staff,
+        notices,
+        ..nodus_shell::ShellSeed::default()
+    };
+    let runtime = StaticRuntime::lists(items.clone());
+    let body = painted(|| {
+        nodus_shell::ShellPage(nodus_shell::ShellPageProps {
+            seed: seed.clone(),
+            runtime,
+            route: leptos::prelude::Signal::stored(Route::Lists),
+            card: card(),
+            header: None,
+            on_home: None,
+            staff: None,
+            notices: None,
+            // The host has no navigation to answer: the paint is the only screen.
+            screen: None,
+        })
+    });
+    document::page_of_shell(
+        assets,
+        &reader,
+        title,
+        &body,
+        Some(
+            serde_json::json!({ "kind": "lists", "items": items, "cursor": null }).to_string(),
+        ),
+        style,
+        &seed,
+        hydrated,
+    )
+}
+
 #[allow(dead_code)]
 pub(crate) async fn read_page(
     client: &Client,
@@ -205,50 +264,19 @@ pub(crate) async fn read_page_with_style(
         // The one screen whose whole tree is painted by `nodus-shell`, so the browser can
         // adopt it instead of swapping the paint out. The seed is the data the document
         // already knows; the client reads the same seed back and draws the same frame.
-        ScreenKind::Lists => client
-            .lists()
-            .await
-            .map(|items| {
-                let reader = document::Reader::of_handle(acct);
-                let (staff, notices) = document::shell_answers(&reader, staff);
-                let seed = nodus_shell::ShellSeed {
-                    signed_in: true,
-                    path: path.to_owned(),
-                    profile: Some(reader.card()),
-                    style: style.cloned(),
-                    staff,
-                    notices,
-                    ..nodus_shell::ShellSeed::default()
-                };
-                let runtime = StaticRuntime::lists(items.clone());
-                let body = painted(|| {
-                    nodus_shell::ShellPage(nodus_shell::ShellPageProps {
-                        seed: seed.clone(),
-                        runtime,
-                        route: leptos::prelude::Signal::stored(Route::Lists),
-                        card: card(),
-                        header: None,
-                        on_home: None,
-                        staff: None,
-                        notices: None,
-                        // The host has no navigation to answer: the paint is the only screen.
-                        screen: None,
-                    })
-                });
-                document::page_of_shell(
-                    assets,
-                    &reader,
-                    screen.title,
-                    &body,
-                    Some(
-                        serde_json::json!({ "kind": "lists", "items": items, "cursor": null })
-                            .to_string(),
-                    ),
-                    style,
-                    &seed,
-                )
-            })
-            .ok(),
+        ScreenKind::Lists => client.lists().await.map(|items| {
+            render_lists_with_style(
+                assets,
+                acct,
+                staff,
+                path,
+                screen.title,
+                items,
+                style,
+                document::hydrating(),
+            )
+        })
+        .ok(),
         ScreenKind::Scheduled => client
             .scheduled()
             .await
@@ -1012,6 +1040,64 @@ mod painting {
         );
         assert!(!html.contains(">Settings</h1>"), "{html}");
         assert!(html.contains("aria-label=\"Settings\""), "{html}");
+    }
+
+    /// `/lists` is painted by `nodus-shell` on both sides, so under the switch the
+    /// document must carry the same markers `/home` does. Without the switch the body is
+    /// still the shell paint, but the browser must swap rather than adopt it.
+    #[test]
+    fn the_lists_shell_claims_hydration_only_when_the_switch_allows_it() {
+        let assets = crate::document::Assets {
+            script: "/nodus-web.js".to_owned(),
+            wasm: "/nodus-web_bg.wasm".to_owned(),
+            stylesheet: None,
+            stylesheet_css: None,
+        };
+        let plain = super::render_lists_with_style(
+            &assets,
+            "ada",
+            false,
+            "/lists",
+            "Lists",
+            Vec::new(),
+            None,
+            false,
+        );
+        assert!(!plain.contains("data-hydrate"), "{plain}");
+
+        let marked = super::render_lists_with_style(
+            &assets,
+            "ada",
+            false,
+            "/lists",
+            "Lists",
+            Vec::new(),
+            None,
+            true,
+        );
+        assert!(
+            marked.contains("id=\"app\" data-hydrate data-shell"),
+            "{marked}"
+        );
+        assert!(marked.contains("\"kind\":\"lists\""), "{marked}");
+        assert!(marked.contains("\"path\":\"/lists\""), "{marked}");
+    }
+
+    /// The other routes are hand-painted chrome that the client swaps out, so they must
+    /// not promise adoption: a marker here would make the browser walk a different tree.
+    #[test]
+    fn a_hand_painted_route_never_claims_hydration() {
+        let assets = crate::document::Assets {
+            script: "/nodus-web.js".to_owned(),
+            wasm: "/nodus-web_bg.wasm".to_owned(),
+            stylesheet: None,
+            stylesheet_css: None,
+        };
+        let html = super::render_unclaimed(&assets, "ada", false, "/settings/instance");
+
+        assert!(!html.contains("data-hydrate"), "{html}");
+        assert!(!html.contains("data-shell"), "{html}");
+        assert!(!html.contains("id=\"nodus-shell\""), "{html}");
     }
 
     #[test]

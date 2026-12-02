@@ -409,6 +409,7 @@ pub fn home(
         statuses,
         cursor,
         None,
+        false,
     )
 }
 
@@ -420,11 +421,14 @@ pub fn home_with_style(
     statuses: &[Status],
     cursor: Option<&str>,
     style: Option<&nodus_ui::session_style::SessionStyle>,
+    hydrated: bool,
 ) -> String {
     // The ordinary paint stays the hand-painted chrome. The shell paint is the one the
     // browser can adopt, and it is opt-in with the same switch that marks the document:
     // turning hydration on for `/home` must not change the page every other request sees.
-    if hydrate_marker().is_empty() {
+    // The switch is read at the request boundary (`hydrating`) so this paint, and the test
+    // that pins it, do not depend on the process environment.
+    if !hydrated {
         return feed_with_style(
             assets, reader, staff, "home", "Home", "/home", statuses, cursor, style,
         );
@@ -487,7 +491,7 @@ pub fn home_with_style(
         })
         .to_html()
     });
-    page_of_shell(assets, reader, "Home", &body, Some(island), style, &seed)
+    page_of_shell(assets, reader, "Home", &body, Some(island), style, &seed, hydrated)
 }
 
 /// A timeline page, painted: the same header, the same cards, the same island.
@@ -695,6 +699,7 @@ pub fn page_of_shell(
     island: Option<String>,
     style: Option<&nodus_ui::session_style::SessionStyle>,
     seed: &nodus_shell::ShellSeed,
+    hydrated: bool,
 ) -> String {
     let island = island.map(|json| with_capabilities(json, &reader.host));
     let seed = serde_json::to_string(seed).ok();
@@ -706,6 +711,7 @@ pub fn page_of_shell(
         style,
         false,
         seed.as_deref(),
+        hydrated,
     )
 }
 
@@ -856,11 +862,12 @@ fn hydration_attributes(from_shell: bool, gated: bool) -> (&'static str, &'stati
     }
 }
 
-fn hydrate_marker() -> &'static str {
-    match std::env::var("NODUS_TRY_HYDRATE") {
-        Ok(value) if value.trim() == "1" => " data-hydrate",
-        _ => "",
-    }
+/// Whether this process is allowed to let a document claim its body for adoption.
+///
+/// Read once at the request boundary, then passed to the paint, so the switch cannot be
+/// observed halfway through a render and a render test can ask for either answer.
+pub(crate) fn hydrating() -> bool {
+    matches!(std::env::var("NODUS_TRY_HYDRATE"), Ok(value) if value.trim() == "1")
 }
 
 fn page_with_style(
@@ -871,7 +878,7 @@ fn page_with_style(
     style: Option<&nodus_ui::session_style::SessionStyle>,
     noindex: bool,
 ) -> String {
-    page_marked(assets, title, body, island, style, noindex, None)
+    page_marked(assets, title, body, island, style, noindex, None, false)
 }
 
 /// The document envelope. `shell` is the shell seed when the body is a shell tree: it emits
@@ -888,6 +895,7 @@ fn page_marked(
     style: Option<&nodus_ui::session_style::SessionStyle>,
     noindex: bool,
     shell: Option<&str>,
+    hydrated: bool,
 ) -> String {
     let stylesheet = match (&assets.stylesheet_css, &assets.stylesheet) {
         (Some(css), _) => format!("<style>{}</style>", css.replace("</style", "<\\/style")),
@@ -964,8 +972,8 @@ fn page_marked(
         script = escape(&assets.script),
         wasm = escape(&assets.wasm),
         preload = preload,
-        hydrate = hydration_attributes(shell.is_some(), !hydrate_marker().is_empty()).0,
-        shell_marker = hydration_attributes(shell.is_some(), !hydrate_marker().is_empty()).1,
+        hydrate = hydration_attributes(shell.is_some(), hydrated).0,
+        shell_marker = hydration_attributes(shell.is_some(), hydrated).1,
         shell_island = shell_island,
     )
 }
@@ -984,6 +992,29 @@ mod tests {
             hydration_attributes(true, true),
             (" data-hydrate", " data-shell")
         );
+    }
+
+    /// The switch is the only thing that lets a shell paint be adopted, so `/home` must
+    /// carry the markers under it and none without it — the hand paint the ordinary
+    /// request gets is a different tree, and claiming hydration for it would make the
+    /// browser walk nodes the server never drew.
+    #[test]
+    fn the_home_shell_claims_hydration_only_when_the_switch_allows_it() {
+        let reader = Reader {
+            host: "misskey.test".to_owned(),
+            account_id: "9".to_owned(),
+            acct: "ada@misskey.test".to_owned(),
+            display_name: "Ada".to_owned(),
+            avatar: "https://cdn.test/ada.png".to_owned(),
+        };
+        let plain = home_with_style(&test_assets(), &reader, false, &[], None, None, false);
+        assert!(!plain.contains("data-hydrate"), "{plain}");
+        assert!(!plain.contains("id=\"nodus-shell\""), "{plain}");
+
+        let marked = home_with_style(&test_assets(), &reader, false, &[], None, None, true);
+        assert!(marked.contains("id=\"app\" data-hydrate data-shell"), "{marked}");
+        assert!(marked.contains("id=\"nodus-shell\""), "{marked}");
+        assert!(marked.contains("\"path\":\"/home\""), "{marked}");
     }
 
     use nodus_client_core::model::{Account, CustomEmoji, Status, Visibility};
@@ -1264,7 +1295,7 @@ mod tests {
             "Ada",
             "<p>first from my own server</p>",
         )];
-        let html = home_with_style(&test_assets(), &reader, false, &statuses, None, None);
+        let html = home_with_style(&test_assets(), &reader, false, &statuses, None, None, false);
 
         assert!(html.contains("first from my own server"), "{html}");
 
@@ -1321,7 +1352,7 @@ mod tests {
             "Ada",
             "<p>first from my own server</p>",
         )];
-        let html = home_with_style(&test_assets(), &reader, false, &statuses, None, None);
+        let html = home_with_style(&test_assets(), &reader, false, &statuses, None, None, false);
 
         assert!(
             html.contains("id=\"nodus-composer-body\""),
