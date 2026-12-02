@@ -246,7 +246,7 @@ pub fn LibraryReader(
         None => metadata_screen(&library),
         Some(_) if layout.format() != library.format => metadata_screen(&library),
         Some(Layout::Strip) => strip_screen(&library, at, chrome, scroll, on_scroll),
-        Some(Layout::PagesRtl) => pages_screen(&library, at, chrome, on_zone, on_nav),
+        Some(Layout::PagesRtl) => pages_screen(&library, layout, at, chrome, on_zone, on_nav),
     }
 }
 
@@ -348,6 +348,7 @@ fn strip_page(page: &Page, number: usize, library: &str) -> AnyView {
 /// The paged reader, one spread at a time.
 fn pages_screen(
     library: &LibraryView,
+    layout: Layout,
     at: Signal<At>,
     chrome: Signal<bool>,
     on_zone: Option<Callback<Zone>>,
@@ -425,7 +426,9 @@ fn pages_screen(
                         )
                     }
                 }}
-                {zone_buttons(on_zone)}
+                // The tap zones belong to the book, not the cover: a zone drawn over the
+                // cover would swallow the button that opens it.
+                {move || spread.get().is_some().then(|| zone_buttons(on_zone, layout))}
             </div>
         </section>
     }
@@ -469,11 +472,12 @@ fn spread_view(chapter: &Chapter, spread: Spread, starts: Vec<usize>, library: &
     let second = spread.second_page.and_then(|page| chapter.pages.get(page));
     let name = library.to_owned();
     // Visual order, left to right. A right-bound book puts page 0 in the right-hand cell,
-    // so the second page is drawn first.
+    // so the second page is drawn first; a lone page takes that same right-hand cell,
+    // because it is page 0 of its spread either way.
     let (left, right) = if spread.second_page.is_some() {
         (second, first)
     } else {
-        (first, None)
+        (None, first)
     };
     let left_number = match (spread.second_page, left) {
         (Some(_), _) => start + spread.first_page + 2,
@@ -580,20 +584,50 @@ fn placeholder(number: usize, library: &str, sentence: &'static str) -> AnyView 
     .into_any()
 }
 
-/// Three tap targets over the page. `pages-rtl` reads right to left, so the left third
-/// advances and the right third goes back; a future `pages-ltr` swaps the two.
-fn zone_buttons(on_zone: Option<Callback<Zone>>) -> AnyView {
+/// Three tap targets over the page. The third that advances is the side the next page
+/// appears on — the left for a right-bound book — so the mapping follows the layout's
+/// reading direction rather than the screen, and a left-bound layout mirrors it for free.
+fn zone_buttons(on_zone: Option<Callback<Zone>>, layout: Layout) -> AnyView {
     let zone = move |which: Zone| {
         if let Some(on_zone) = on_zone {
             on_zone.run(which);
         }
     };
+    let (left, right) = if layout.right_to_left() {
+        (Zone::Next, Zone::Prev)
+    } else {
+        (Zone::Prev, Zone::Next)
+    };
     view! {
         <div class="absolute inset-0 grid grid-cols-3">
-            <button type="button" class="h-full w-full" aria-label="next page" on:click=move |_| zone(Zone::Next)></button>
-            <button type="button" class="h-full w-full" aria-label="toggle controls" on:click=move |_| zone(Zone::Chrome)></button>
-            <button type="button" class="h-full w-full" aria-label="previous page" on:click=move |_| zone(Zone::Prev)></button>
+            <button
+                type="button"
+                class="h-full w-full"
+                aria-label=zone_label(left)
+                on:click=move |_| zone(left)
+            ></button>
+            <button
+                type="button"
+                class="h-full w-full"
+                aria-label=zone_label(Zone::Chrome)
+                on:click=move |_| zone(Zone::Chrome)
+            ></button>
+            <button
+                type="button"
+                class="h-full w-full"
+                aria-label=zone_label(right)
+                on:click=move |_| zone(right)
+            ></button>
         </div>
     }
     .into_any()
+}
+
+/// What a tap zone does, in words a screen reader can read out.
+fn zone_label(zone: Zone) -> &'static str {
+    match zone {
+        Zone::Next => "next page",
+        Zone::Prev => "previous page",
+        Zone::Chrome => "toggle controls",
+    }
 }
