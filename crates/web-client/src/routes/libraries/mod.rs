@@ -57,9 +57,12 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
                 let opening_at = restore(&view, saved.as_ref());
                 // A strip has no spread to land on: its saved page is a status, and the
                 // section carrying it is scrolled to once the DOM has drawn the items.
+                // A saved row without a status id records no page — a tombstone whose
+                // post is gone — so there is nothing to scroll to and the strip keeps
+                // the library's start, as it does when the named section is not drawn.
                 let strip_target = Layout::of(&view.format)
                     .filter(|layout| *layout == Layout::Strip)
-                    .and(saved.as_ref().map(|row| row.status_id.clone()));
+                    .and_then(|_| saved.as_ref().and_then(|row| row.status_id.clone()));
                 set_library.set(Some(view));
                 set_at.set(opening_at);
                 set_next_after.set(page.next_after_position);
