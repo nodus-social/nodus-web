@@ -10,6 +10,7 @@ pub mod feed;
 pub mod filtering;
 pub mod format;
 pub mod home;
+pub mod libraries;
 #[cfg(feature = "admin")]
 pub mod moderation;
 pub mod notifications;

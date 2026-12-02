@@ -760,6 +760,21 @@ pub fn RouteView(
             </crate::Screen>
         }
         .into_any(),
+        // A library is the account's own shelf, read with its session. The address still
+        // answers so a shared link says where it leads instead of falling back to the feed.
+        Route::Libraries | Route::Library(_) => view! {
+            <crate::Screen>
+                <crate::PageHeader
+                    title="Libraries"
+                    description="Your own posts, arranged into books."
+                />
+                <crate::Note>
+                    "Libraries are read with your session, which this render does not have. 
+                     Open this address in the app to open the shelf and its reader."
+                </crate::Note>
+            </crate::Screen>
+        }
+        .into_any(),
         other @ Route::OauthCallback => {
             let path = other.path();
             view! {
@@ -786,6 +801,7 @@ fn surface_of(route: &Route) -> Option<nodus_ui::capabilities::Surface> {
         Route::Admin(_) => Some(Surface::Admin),
         Route::Moderation(_) => Some(Surface::Moderation),
         Route::Drive => Some(Surface::Drive),
+        Route::Libraries | Route::Library(_) => Some(Surface::Libraries),
         Route::Lists | Route::List(_) => Some(Surface::Lists),
         Route::Saved(shelf) => match shelf.as_str() {
             "bookmarks" => Some(Surface::Bookmarks),

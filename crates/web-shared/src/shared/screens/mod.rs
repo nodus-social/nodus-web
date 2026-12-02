@@ -32,6 +32,8 @@ pub enum ScreenKind {
     Saved { bookmarks: bool },
     /// Lists and their timelines.
     Lists,
+    /// The libraries shelf and the reader it opens.
+    Libraries,
     /// The phone's directory of every other screen.
     More,
     /// Posts waiting to be published.
@@ -93,6 +95,11 @@ impl Screen {
         }
         if path.starts_with("/saved/") {
             return Self::named("/saved", ScreenKind::Saved { bookmarks: false });
+        }
+        // `/libraries/{id}` is one screen: the reader keeps the shelf's tab name, because
+        // closing the book is how the reader leaves it.
+        if path.starts_with("/libraries/") {
+            return Self::named("/libraries", ScreenKind::Libraries);
         }
         if path.starts_with("/settings/") {
             return Self::named("/settings", ScreenKind::Settings);
@@ -177,6 +184,11 @@ pub const SCREENS: &[Screen] = &[
         path: "/lists",
         title: "Lists",
         kind: ScreenKind::Lists,
+    },
+    Screen {
+        path: "/libraries",
+        title: "Libraries",
+        kind: ScreenKind::Libraries,
     },
     Screen {
         path: "/more",

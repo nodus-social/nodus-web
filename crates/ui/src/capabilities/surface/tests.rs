@@ -30,6 +30,8 @@ fn every_navigation_entry_names_its_surface() {
     );
     assert_eq!(Surface::of_path("/scheduled"), Some(Surface::Scheduled));
     assert_eq!(Surface::of_path("/lists"), Some(Surface::Lists));
+    assert_eq!(Surface::of_path("/libraries"), Some(Surface::Libraries));
+    assert_eq!(Surface::of_path("/libraries/7"), Some(Surface::Libraries));
     assert_eq!(Surface::of_path("/admin/reports"), Some(Surface::Admin));
     assert_eq!(Surface::of_path("/home"), None);
     assert_eq!(Surface::of_path("/settings/account"), None);

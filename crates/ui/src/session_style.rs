@@ -872,6 +872,7 @@ pub fn default_nav_items() -> Vec<NavItemConfig> {
         ("saved", "Saved", "/saved/favourites"),
         ("scheduled", "Scheduled", "/scheduled"),
         ("lists", "Lists", "/lists"),
+        ("libraries", "Libraries", "/libraries"),
         ("settings", "Settings", "/settings/account"),
     ]
     .into_iter()

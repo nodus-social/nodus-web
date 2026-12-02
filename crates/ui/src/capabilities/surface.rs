@@ -37,6 +37,8 @@ pub enum Surface {
     Drive,
     /// Lists of accounts, each with a timeline.
     Lists,
+    /// The account's own ordered shelves of its posts.
+    Libraries,
     /// Filters over the reader's timeline.
     Filters,
     /// Saved posts.
@@ -165,6 +167,7 @@ impl Surface {
             "moderation" => Some(Self::Moderation),
             "drive" => Some(Self::Drive),
             "lists" => Some(Self::Lists),
+            "libraries" => Some(Self::Libraries),
             "filters" => Some(Self::Filters),
             "scheduled" => Some(Self::Scheduled),
             "notifications" => Some(Self::Notifications),
@@ -211,6 +214,7 @@ const ALL: &[Surface] = &[
     Surface::Moderation,
     Surface::Drive,
     Surface::Lists,
+    Surface::Libraries,
     Surface::Filters,
     Surface::Bookmarks,
     Surface::Favourites,

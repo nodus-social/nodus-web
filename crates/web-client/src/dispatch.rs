@@ -38,6 +38,9 @@ pub(crate) struct Screens {
     admin_on: Signal<bool>,
     moderation_on: Signal<bool>,
     drive_on: Memo<bool>,
+    /// Libraries are Nodus's own shelves; no other protocol has the route, so the door
+    /// follows the published capability alone.
+    libraries_on: Signal<bool>,
     card: CardRenderer,
 }
 
@@ -76,6 +79,7 @@ impl Screens {
         // (see `session::scopes`), so `read` is the wider grant a drive-readable token
         // carries; a token without `read:drive` still gets the server's 403, which the screen
         // shows rather than hides.
+        let libraries_on = crate::state::bridge::capabilities::served(Surface::Libraries);
         let drive_feature = crate::state::bridge::capabilities::served(Surface::Drive);
         let drive_on =
             Memo::new(move |_| drive_feature.get() || crate::state::bridge::drive::may_read());
@@ -86,6 +90,7 @@ impl Screens {
             admin_on,
             moderation_on,
             drive_on,
+            libraries_on,
             card,
         }
     }
@@ -102,6 +107,7 @@ impl Screens {
         let admin_on = self.admin_on;
         let moderation_on = self.moderation_on;
         let drive_on = self.drive_on;
+        let libraries_on = self.libraries_on;
         let card = Arc::clone(&self.card);
         // The callback comes first, before the signed-in gate: the instance redirects here
         // while the app is still signed out, and this screen is what turns the code into a
@@ -205,6 +211,22 @@ impl Screens {
                  scopes.",
             ),
             Route::Drive => view! { <crate::routes::drive::DriveScreen/> }.into_any(),
+            // A library is a list of the account's own posts with ordered pages, so it
+            // needs that account's session. Instances that do not serve the capability
+            // never draw the rail door; a link typed by hand lands here instead.
+            Route::Libraries | Route::Library(_) if !signed_in_now => {
+                view! { <SignIn note="Sign in to open your libraries."/> }.into_any()
+            }
+            Route::Libraries | Route::Library(_) if !libraries_on.get() => unavailable(
+                "Libraries",
+                "Libraries are served by Nodus, and this session's instance does not \
+                 publish the capability. Mastodon has no equivalent, so there is no \
+                 shelf to show here.",
+            ),
+            Route::Libraries => view! { <crate::routes::libraries::LibrariesScreen/> }.into_any(),
+            Route::Library(id) => {
+                view! { <crate::routes::libraries::LibraryScreen id=id/> }.into_any()
+            }
             // The console itself is drawn by `RouteView`, which knows each section; only a
             // signed-out visitor is sent to sign in.
             Route::Admin(_) | Route::Moderation(_) if !signed_in_now => {

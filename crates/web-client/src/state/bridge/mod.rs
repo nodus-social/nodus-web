@@ -311,6 +311,7 @@ mod admin_token;
 pub mod backfill;
 pub mod drive;
 mod feed;
+pub mod libraries;
 mod impressions;
 pub mod limits;
 pub mod notices;

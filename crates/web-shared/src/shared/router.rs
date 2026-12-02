@@ -74,6 +74,12 @@ pub enum Route {
     Mutes,
     /// Accounts the viewer blocked.
     Blocks,
+    /// The shelf of libraries this account owns.
+    Libraries,
+    /// One library, open in the reader.
+    ///
+    /// The reader is a place, not a modal: a book link can be reloaded and returned to.
+    Library(String),
     /// The cloud drive: this account's own folders and files.
     Drive,
     Admin(String),
@@ -139,6 +145,8 @@ impl Route {
             Self::Scheduled => "/scheduled".to_owned(),
             Self::Lists => "/lists".to_owned(),
             Self::List(id) => format!("/lists/{id}"),
+            Self::Libraries => "/libraries".to_owned(),
+            Self::Library(id) => format!("/libraries/{id}"),
             Self::More => "/more".to_owned(),
             Self::Compose => "/compose".to_owned(),
             Self::ComposeEdit(id) => format!("/compose/{id}"),
@@ -266,6 +274,11 @@ impl Route {
                 return Self::List(id.to_owned());
             }
         }
+        if let Some(id) = trimmed.strip_prefix("/libraries/") {
+            if !id.is_empty() {
+                return Self::Library(id.to_owned());
+            }
+        }
         if let Some(id) = trimmed.strip_prefix("/accounts/") {
             if !id.is_empty() {
                 return Self::Account(id.to_owned());
@@ -298,6 +311,7 @@ impl Route {
             "/saved" => Self::Saved(SHELF_DEFAULT.to_owned()),
             "/scheduled" => Self::Scheduled,
             "/lists" => Self::Lists,
+            "/libraries" => Self::Libraries,
             "/more" => Self::More,
             "/compose" => Self::Compose,
             "/mutes" => Self::Mutes,

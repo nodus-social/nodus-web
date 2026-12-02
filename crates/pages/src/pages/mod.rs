@@ -21,6 +21,7 @@ pub mod directory;
 pub mod drive;
 pub mod feed;
 pub mod landing;
+pub mod libraries;
 pub mod lists;
 pub mod messages;
 pub mod moderation;

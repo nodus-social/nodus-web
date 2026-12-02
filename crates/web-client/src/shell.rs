@@ -42,6 +42,8 @@ fn under_more(route: &Route) -> bool {
             | Route::Scheduled
             | Route::Lists
             | Route::List(_)
+            | Route::Libraries
+            | Route::Library(_)
             | Route::Compose
             | Route::ComposeEdit(_)
             | Route::Settings(_)
