@@ -69,6 +69,36 @@ fn every_icon_only_control_has_an_accessible_name() {
     assert_clean("icon-only controls without an ARIA name", &violations);
 }
 
+/// Row S4 had "None" as its guard. The absence of the branch was the finding, so the
+/// assertion is that the branch exists and actually strengthens the shared tokens rather
+/// than naming a second palette.
+#[test]
+fn the_theme_has_high_contrast_and_forced_colours_branches() {
+    let theme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../web-shared/style/theme.css");
+    let css = fs::read_to_string(&theme).expect("theme.css is part of the workspace");
+    let contrast = css
+        .split("@media (prefers-contrast: more)")
+        .nth(1)
+        .expect("a prefers-contrast branch (HIG S4)");
+    // Both themes must be strengthened: checking only the branch as a whole would pass
+    // while one theme kept its low-contrast border.
+    let (light, dark) = contrast
+        .split_once("[data-theme=\"dark\"]")
+        .expect("the high-contrast branch covers the dark theme too");
+    for (theme, body) in [("light", light), ("dark", dark)] {
+        for token in ["--color-base-content", "--color-base-300"] {
+            assert!(
+                body.contains(token),
+                "the high-contrast {theme} branch must strengthen {token}, not invent a palette"
+            );
+        }
+    }
+    assert!(
+        css.contains("@media (forced-colors: active)"),
+        "a forced-colors branch keeps custom paint from fighting the system (HIG S4)"
+    );
+}
+
 fn assert_clean(rule: &str, violations: &[String]) {
     assert!(
         violations.is_empty(),

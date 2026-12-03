@@ -175,6 +175,66 @@ body {
   opacity: 0.75;
 }
 
+/* High-contrast mode is an accessibility feature, not a skin: the HIG asks that the
+ * app be tested with it. Rather than a second palette, the same tokens are pushed to
+ * their extremes — the text token to the far end of its lightness range and the border
+ * token up until a 1 px line is visible without relying on a shadow. */
+@media (prefers-contrast: more) {
+  :root,
+  [data-theme="light"] {
+    --color-base-content: oklch(16% 0.012 255);
+    --color-base-300: oklch(52% 0.02 255);
+    --color-primary: oklch(48% 0.16 258);
+    --color-error: oklch(50% 0.19 25);
+  }
+
+  [data-theme="dark"] {
+    --color-base-content: oklch(99% 0.003 255);
+    --color-base-300: oklch(72% 0.02 255);
+    --color-primary: oklch(80% 0.13 258);
+    --color-error: oklch(80% 0.16 25);
+  }
+
+  /* Secondary text is drawn by lowering opacity; at high contrast that reads as
+   * disabled. The classes keep their layout, the text keeps its colour. */
+  .opacity-60,
+  .opacity-70,
+  .opacity-75 {
+    opacity: 1;
+  }
+}
+
+/* Forced colours: the OS owns the palette, so our fills and rings must step aside.
+ * Outlines survive because the browser maps them to the system highlight; borders
+ * follow `currentColor` so they take the system text colour. */
+@media (forced-colors: active) {
+  *,
+  *::before,
+  *::after {
+    box-shadow: none !important;
+  }
+
+  .btn,
+  .input,
+  .select,
+  .textarea,
+  .toggle,
+  .badge,
+  [role="alert"],
+  [role="status"] {
+    border: 1px solid currentColor;
+  }
+
+  :focus-visible {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
+
+  .nodus-status-body a {
+    text-decoration: underline;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
