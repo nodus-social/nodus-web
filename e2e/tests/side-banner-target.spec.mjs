@@ -1,26 +1,25 @@
-//! A profile's "Add a left side banner" opens the editor on that banner.
+//! Settings → Profile → Profile banners opens the editor on the banner it named.
 //!
-//! The editor is one page for every region, so the profile's button has to carry the region
-//! it named: the banner marks itself as the target, the collection tray's click fills that
-//! banner instead of the top one, and the mark lasts exactly the visit it was asked for.
+//! The editor is one page for every region, so the settings row's button has to carry the
+//! region it named: the banner marks itself as the target, the collection tray's click fills
+//! that banner instead of the top one, and the mark lasts exactly the visit it was asked for.
 //! The stubs below answer one drive file and the attach it needs, so the placement is
 //! observed through both the outgoing request and the slot the editor paints.
 //!
-//! The two side-banner buttons exist only from `xl` (1280 px), because the side regions
-//! themselves only exist there — a button that opens an editor whose target cannot be drawn
-//! reports a place the reader cannot look at. The narrow projects skip with that reason.
+//! The editor draws the side banners only from `xl` (1280 px), so the narrow projects skip:
+//! they could press the button but could not see the banner it targets.
 
 import { expect, test } from '@playwright/test'
 
-import { ACCOUNT_ID, CORS, hydrated, signedIn, stubApi } from '../fixtures.mjs'
+import { CORS, hydrated, signedIn, stubApi } from '../fixtures.mjs'
 
-/** The width from which the rail — and with it the side banners — is drawn. */
+/** The width from which the editor's rail — and with it the side banners — is drawn. */
 const SIDE_REGION_MIN_WIDTH = 1280
 
 test.beforeEach(({ viewport }) => {
   test.skip(
     (viewport?.width ?? SIDE_REGION_MIN_WIDTH) < SIDE_REGION_MIN_WIDTH,
-    'the side banners exist only from the xl breakpoint, so there is no button to press',
+    'the editor draws the side banners only from the xl breakpoint',
   )
 })
 
@@ -80,10 +79,10 @@ async function stubDrive(page) {
   return attached
 }
 
-/** The owner's own profile, after the stub has answered the shell's cold load. */
-async function ownProfile(page) {
+/** The owner's banner settings, after the stub has answered the shell's cold load. */
+async function bannerSettings(page) {
   await signedIn(page)
-  await page.goto(`/accounts/${ACCOUNT_ID}`)
+  await page.goto('/settings/profile')
   await hydrated(page)
 }
 
@@ -101,10 +100,10 @@ async function goInApp(page, path) {
 
 test('a left side banner button opens the editor on the left banner', async ({ page }) => {
   await stubApi(page, { notifications: [] })
-  await ownProfile(page)
+  await bannerSettings(page)
   const attached = await stubDrive(page)
 
-  await page.getByRole('button', { name: 'Add a left side banner' }).click()
+  await page.getByRole('button', { name: 'Edit left side banner' }).click()
   await expect(page).toHaveURL(/\/settings\/styling\/editor$/)
   await expect(page.locator('[data-style-editor]')).toBeVisible()
 
@@ -130,11 +129,11 @@ test('a left side banner button opens the editor on the left banner', async ({ p
 
 test('the target lasts one visit, so a later editor opens the ordinary way', async ({ page }) => {
   await stubApi(page, { notifications: [] })
-  await ownProfile(page)
+  await bannerSettings(page)
   await stubDrive(page)
 
   // A different button carries a different region: the mark follows the request.
-  await page.getByRole('button', { name: 'Add a right side banner' }).click()
+  await page.getByRole('button', { name: 'Edit right side banner' }).click()
   await expect(page.locator('[data-style-editor]')).toBeVisible()
   const right = page.locator('[data-session-banner="right"]')
   await expect(right).toHaveAttribute('data-target-region', 'right')

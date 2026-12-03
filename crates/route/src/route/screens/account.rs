@@ -526,10 +526,14 @@ mod tests {
     fn own_profile_offers_one_door_into_settings_instead_of_inline_controls() {
         let html = render_own_profile(Vec::new());
         assert!(html.contains("data-profile-owner-door"), "{html}");
-        assert!(html.contains(r#"href="/settings/profile""#), "{html}");
+        assert_eq!(
+            html.matches(r#"href="/settings/profile""#).count(),
+            1,
+            "one link, to the settings section that owns both cards: {html}"
+        );
         assert!(
-            html.contains(r#"href="/settings/styling/editor""#),
-            "{html}"
+            !html.contains(r#"href="/settings/styling/editor""#),
+            "the profile links to Settings, not over it into the editor: {html}"
         );
         for label in [
             "Change profile picture",

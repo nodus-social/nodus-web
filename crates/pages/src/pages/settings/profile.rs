@@ -164,7 +164,7 @@ pub fn ProfileBannersCard(
                                     data-edit-profile-banner=kind.metadata_key()
                                     on:click=move |_| edit(kind)
                                 >
-                                    {format!("Edit {label}")}
+                                    {format!("Edit {}", kind.target_label())}
                                 </button>
                             </div>
                         }
@@ -205,7 +205,14 @@ mod tests {
     #[test]
     fn the_card_lists_the_three_published_regions() {
         let html = render(SessionStyle::default());
-        for label in ["Top banner", "Left side banner", "Right side banner"] {
+        for label in [
+            "Top banner",
+            "Left side banner",
+            "Right side banner",
+            "Edit top banner",
+            "Edit left side banner",
+            "Edit right side banner",
+        ] {
             assert!(html.contains(label), "{label} missing: {html}");
         }
         assert_eq!(

@@ -284,13 +284,15 @@ pub fn ProfilePage(
 /// The controls used to live here, in one row that mixed the account's own pictures with
 /// the artwork published for readers. Editing a profile on the profile is how those two
 /// configurations came to look like one; this link is what is left of it on the page.
+///
+/// One link, to the settings section that owns both cards — the account pictures and the
+/// published banners. A second link straight into the style editor would be a second route
+/// into half of the same surface, and `docs/04-ui.md` allows the profile at most one.
 fn owner_door() -> AnyView {
     view! {
         <p class="text-xs opacity-70" data-profile-owner-door="">
             "Your "
-            <a class="link" href="/settings/profile">"profile pictures"</a>
-            " and your "
-            <a class="link" href="/settings/styling/editor">"top and side banners"</a>
+            <a class="link" href="/settings/profile">"profile pictures and banners"</a>
             " are edited in Settings."
         </p>
     }
@@ -639,10 +641,14 @@ mod tests {
     fn the_owner_gets_one_door_into_settings_and_no_controls_on_the_page() {
         let html = render_owned_profile();
         assert!(html.contains(r#"data-profile-owner-door"#), "{html}");
-        assert!(html.contains(r#"href="/settings/profile""#), "{html}");
+        assert_eq!(
+            html.matches(r#"href="/settings/profile""#).count(),
+            1,
+            "the door is one link, to the settings section that owns both cards: {html}"
+        );
         assert!(
-            html.contains(r#"href="/settings/styling/editor""#),
-            "{html}"
+            !html.contains(r#"href="/settings/styling/editor""#),
+            "the profile links to Settings, not over it into the editor: {html}"
         );
         // The four controls are gone; only the door into Settings is left, so a reader who
         // wants to change a picture or a banner has exactly one place to go.

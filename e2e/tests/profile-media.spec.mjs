@@ -1,9 +1,11 @@
-//! The four things the reader can change on their own profile, and the line between them.
+//! The account's own pictures, as Settings edits them, and the line to the profile's banners.
 //!
-//! A profile picture and an account header are account media: an upload to the media
-//! endpoint, then a credentials patch naming the attachment. A side banner is session
-//! artwork: the profile only opens the style editor that already owns placement. The stubs
-//! below count the two writes separately so a control that reaches for the wrong one fails.
+//! A profile picture and the account banner are account media: an upload to the media
+//! endpoint, then a credentials patch naming the attachment. A published profile banner is
+//! session artwork, edited in the style editor. The profile itself now offers one door into
+//! Settings and no controls, so this spec drives the Settings card and checks that the
+//! profile stays free of the pictures it used to carry. The stubs below count the two
+//! writes separately so a control that reaches for the wrong one fails.
 
 import { expect, test } from '@playwright/test'
 
@@ -57,9 +59,14 @@ async function ownProfile(page) {
   await hydrated(page)
 }
 
-test("the reader's own profile offers four distinct changes, a stranger's none", async ({
-  page,
-}) => {
+/** The settings section that owns both pictures, after the shell has hydrated. */
+async function settingsProfile(page) {
+  await signedIn(page)
+  await page.goto('/settings/profile')
+  await hydrated(page)
+}
+
+test("the profile offers one door and the pictures live in Settings", async ({ page }) => {
   await stubApi(page, { notifications: [] })
   await mediaStub(page)
   await ownProfile(page)
@@ -70,28 +77,39 @@ test("the reader's own profile offers four distinct changes, a stranger's none",
     'Add a left side banner',
     'Add a right side banner',
   ]) {
-    await expect(page.getByRole('button', { name: label })).toBeVisible()
+    await expect(page.getByRole('button', { name: label })).toHaveCount(0)
   }
+  // The door names both surfaces in one link: Settings → Profile owns the account pictures
+  // card and the Profile banners card. A second anchor into the style editor would skip the
+  // settings section, which is the contract's "at most one link".
+  const door = page.locator('[data-profile-owner-door]')
+  await expect(door).toBeVisible()
+  await expect(door.locator('a')).toHaveCount(1)
+  await expect(door.locator('a[href="/settings/profile"]')).toBeVisible()
 
-  // The side-banner control reaches the editor that already owns placement rather than
-  // growing a second one on the profile.
-  await page.getByRole('button', { name: 'Add a left side banner' }).click()
-  await expect(page).toHaveURL(/\/settings\/styling\/editor$/)
-
+  // A stranger's profile has no door at all.
   await page.goto('/accounts/2')
   await hydrated(page)
-  await expect(page.getByRole('button', { name: 'Change profile picture' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Change header image' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /side banner/ })).toHaveCount(0)
+  await expect(page.locator('[data-profile-owner-door]')).toHaveCount(0)
+})
+
+test('Settings offers both pictures and names the account banner as one', async ({ page }) => {
+  await stubApi(page, { notifications: [] })
+  await mediaStub(page)
+  await settingsProfile(page)
+
+  await expect(page.getByLabel('Change profile picture')).toBeVisible()
+  await expect(page.getByLabel('Change account banner')).toBeVisible()
+  await expect(page.getByText('Profile banners', { exact: true })).toBeVisible()
 })
 
 test('a profile picture uploads once and patches the credentials once', async ({ page }) => {
   await stubApi(page, { notifications: [] })
   const counts = await mediaStub(page)
-  await ownProfile(page)
+  await settingsProfile(page)
 
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Change profile picture' }).click()
+  await page.getByLabel('Change profile picture').click()
   await (await chooser).setFiles({
     name: 'avatar.png',
     mimeType: 'image/png',
@@ -110,10 +128,10 @@ test('a profile picture uploads once and patches the credentials once', async ({
 test('cancelling the file dialog sends nothing', async ({ page }) => {
   await stubApi(page, { notifications: [] })
   const counts = await mediaStub(page)
-  await ownProfile(page)
+  await settingsProfile(page)
 
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Change header image' }).click()
+  await page.getByLabel('Change account banner').click()
   await (await chooser).setFiles([])
   await page.waitForTimeout(500)
 
@@ -124,10 +142,10 @@ test('cancelling the file dialog sends nothing', async ({ page }) => {
 test('a refused credentials patch shows its message beside the controls', async ({ page }) => {
   await stubApi(page, { notifications: [] })
   await mediaStub(page, { refusal: 'The instance refused that picture.' })
-  await ownProfile(page)
+  await settingsProfile(page)
 
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Change profile picture' }).click()
+  await page.getByLabel('Change profile picture').click()
   await (await chooser).setFiles({
     name: 'avatar.png',
     mimeType: 'image/png',

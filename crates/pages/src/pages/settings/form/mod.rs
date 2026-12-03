@@ -27,8 +27,8 @@ impl ProfileImage {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Avatar => "Change picture",
-            Self::Header => "Change banner",
+            Self::Avatar => "Change profile picture",
+            Self::Header => "Change account banner",
         }
     }
 
@@ -37,7 +37,9 @@ impl ProfileImage {
     pub const fn hint(self) -> &'static str {
         match self {
             Self::Avatar => "Square works best: it is cropped to a circle.",
-            Self::Header => "Wide works best: it is cropped to a shallow strip.",
+            Self::Header => {
+                "Wide works best: it is cropped to a shallow strip. This is the account's banner, drawn by every client of this instance; a published profile banner is a different picture, under Profile banners."
+            }
         }
     }
 

@@ -105,7 +105,10 @@ pub(crate) fn ProfileImagesCard() -> impl IntoView {
                             set_header.set(account.header);
                         }
                     }
-                    format!("{} updated.", kind.label())
+                    match kind {
+                        ProfileImage::Avatar => "Profile picture updated.".to_owned(),
+                        ProfileImage::Header => "Account banner updated.".to_owned(),
+                    }
                 });
 
             alive.if_alive(|| {
