@@ -234,7 +234,7 @@ fn slot_editor(
             />
             <span
                 role="alert"
-                class="text-[10px] text-error"
+                class="text-xs text-error"
                 class:hidden=move || problem.get().is_none()
             >
                 {move || problem.get().unwrap_or_default()}

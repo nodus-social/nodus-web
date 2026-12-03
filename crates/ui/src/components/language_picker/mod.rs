@@ -33,7 +33,7 @@ pub fn LanguagePicker(
                 }
             >
                 <span class="whitespace-nowrap">{move || name.get()}</span>
-                <span class="text-[0.6rem] leading-none">"▼"</span>
+                <span class="text-xs leading-none">"▼"</span>
             </button>
 
             <Show when=move || open.get()>

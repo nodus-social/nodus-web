@@ -132,7 +132,7 @@ pub fn MobileBar(
                 </For>
                 <li class="flex-1">
                     <a
-                        class="flex min-h-12 flex-col items-center justify-center gap-0.5 py-2.5 text-[0.7rem] font-medium leading-none"
+                        class="flex min-h-12 flex-col items-center justify-center gap-0.5 py-2.5 text-xs font-medium leading-none"
                         class:opacity-60=move || !more_active.get()
                         class:text-primary=move || more_active.get()
                         aria-current=move || more_active.get().then_some("page")
@@ -168,7 +168,7 @@ fn BarCell(
     view! {
         <li class="flex-1">
             <a
-                class="flex min-h-12 flex-col items-center justify-center gap-0.5 py-2.5 text-[0.7rem] font-medium leading-none"
+                class="flex min-h-12 flex-col items-center justify-center gap-0.5 py-2.5 text-xs font-medium leading-none"
                 class:opacity-60=move || !within(&path.get_value(), &current.get())
                 class:text-primary=move || within(&path.get_value(), &current.get())
                 aria-current=move || within(&path.get_value(), &current.get()).then_some("page")
@@ -204,7 +204,7 @@ pub fn MorePage(
         <Screen>
             <PageHeader
                 title="More"
-                description="Everything the bottom bar keeps out of the way."
+                description="Everything the bottom bar keeps out of the way"
             />
             <ul class="menu w-full gap-1 rounded-box bg-base-100 p-2 shadow-sm">
                 <For each=move || groups.clone() key=|group| group.title.clone() let:group>

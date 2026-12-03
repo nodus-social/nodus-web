@@ -201,7 +201,7 @@ pub fn ComposerBar(
                             }
                         }
                     >
-                        <span class="text-[0.6rem] leading-none">"▼"</span>
+                        <span class="text-xs leading-none">"▼"</span>
                     </button>
                     </div>
                     // Outside the `join`: the panel is not part of the button group, and

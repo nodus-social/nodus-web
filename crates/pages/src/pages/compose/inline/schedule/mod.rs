@@ -177,7 +177,7 @@ fn CustomRow(
                 aria-label="Pick a day"
             >
                 <span>{move || split(&draft.get()).0}</span>
-                <span class="text-[0.6rem] opacity-60">"▼"</span>
+                <span class="text-xs opacity-60">"▼"</span>
             </button>
 
             <Show when=move || calendar_open.get()>
@@ -222,7 +222,7 @@ fn CustomRow(
                         write(day_value, hour, event_target_value(&event));
                     }
                 />
-                <span class="ml-auto text-[0.65rem] opacity-50">{clock}</span>
+                <span class="ml-auto text-xs opacity-50">{clock}</span>
             </div>
         </div>
     }
@@ -256,7 +256,7 @@ fn Calendar(
                     }>"›"</button>
             </div>
 
-            <div class="grid grid-cols-7 gap-1 text-center text-[0.6rem] opacity-50">
+            <div class="grid grid-cols-7 gap-1 text-center text-xs opacity-50">
                 <span>"M"</span><span>"T"</span><span>"W"</span><span>"T"</span>
                 <span>"F"</span><span>"S"</span><span>"S"</span>
             </div>
