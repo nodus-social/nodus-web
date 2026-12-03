@@ -1,9 +1,9 @@
-//! The one federation lever Mastodon exposes to clients: allowed domains.
+//! The federation lever Mastodon exposes to clients: allowed domains.
 //!
-//! Relays used to live here too. They have no API — `/methods/admin/relays/` is itself a
-//! 404 page on the docs site and `/api/v1/admin/relays` answers the instance's HTML 404 —
-//! so a client cannot offer them, and linking to the instance's own web UI instead sends
-//! the reader somewhere this app cannot reach.
+//! Relays have an API of their own — `/api/v1/admin/relays`, behind `admin:read` and
+//! `admin:write` — and their own screen, because a relay is a server this instance forwards
+//! its public posts to rather than a domain let through a block. The two levers only look
+//! alike from here.
 //!
 //! The panel, the list and the form are drawn in `nodus-view`; what stays here is the read,
 //! the write and the list the two keep in step.

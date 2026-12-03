@@ -1,9 +1,8 @@
-//! The one federation lever Mastodon exposes to clients: allowed domains.
+//! The federation lever Mastodon exposes to clients: allowed domains.
 //!
-//! Relays used to live here too. They have no API — `/methods/admin/relays/` is itself a 404
-//! page on the docs site and `/api/v1/admin/relays` answers the instance's HTML 404 — so a
-//! client cannot offer them, and linking to the instance's own web UI instead sends the reader
-//! somewhere this app cannot reach.
+//! Relays have an API of their own — `/api/v1/admin/relays`, behind `admin:read` and
+//! `admin:write` — and their own screen, so this file keeps to the allow list and the
+//! inbound blocks recorded beside it.
 //!
 //! The typed domain is the caller's state; the list, the withdrawal and the form are markup,
 //! so the form's submit, its one input and its one press stay in one place.
