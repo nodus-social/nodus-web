@@ -34,7 +34,7 @@ pub fn TimelineBanner(
                             <div class="alert alert-info flex items-start gap-2 py-2 text-sm">
                                 <span class="min-w-0 flex-1">{announcement.text}</span>
                                 <button
-                                    class="btn btn-ghost btn-xs"
+                                    class="btn btn-ghost btn-sm"
                                     disabled=on_dismiss.is_none()
                                     on:click=move |_| {
                                         if let Some(on_dismiss) = on_dismiss {

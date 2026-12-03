@@ -211,7 +211,7 @@ pub fn DeliveriesPage(
                 view! {
                     <button
                         type="button"
-                        class=if active { "btn btn-xs btn-primary" } else { "btn btn-xs" }
+                        class=if active { "btn btn-sm btn-primary" } else { "btn btn-sm" }
                         data-testid=testid
                         disabled=on_query.is_none()
                         on:click=move |_| {
@@ -349,7 +349,7 @@ pub fn DeliveriesPage(
                                                 view! {
                                                     <button
                                                         type="button"
-                                                        class="btn btn-ghost btn-xs"
+                                                        class="btn btn-ghost btn-sm"
                                                         data-testid="delivery-retry"
                                                         disabled=move || on_retry.is_none() || busy.get() || !write.get()
                                                         title=move || if write.get() { Default::default() } else { NO_WRITE }
@@ -363,7 +363,7 @@ pub fn DeliveriesPage(
                                             <span class="text-xs opacity-70">"Send it again now?"</span>
                                             <button
                                                 type="button"
-                                                class="btn btn-warning btn-xs"
+                                                class="btn btn-warning btn-sm"
                                                 data-testid="delivery-retry-confirm"
                                                 disabled=move || on_retry.is_none() || busy.get() || !write.get()
                                                 on:click=move |_| {
@@ -377,7 +377,7 @@ pub fn DeliveriesPage(
                                             </button>
                                             <button
                                                 type="button"
-                                                class="btn btn-ghost btn-xs"
+                                                class="btn btn-ghost btn-sm"
                                                 data-testid="delivery-retry-cancel"
                                                 on:click=move |_| set_confirming.set(None)
                                             >

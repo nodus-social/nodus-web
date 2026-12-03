@@ -85,7 +85,7 @@ pub fn EmailDomainsPage(
                                     <span class="truncate">{item.domain.clone()}</span>
                                     <span class="text-xs opacity-60">{note}</span>
                                     <button
-                                        class="btn btn-ghost btn-xs ml-auto"
+                                        class="btn btn-ghost btn-sm ml-auto"
                                         disabled=move || on_withdraw.is_none() || !may.get()
                                         title=move || crate::props::refusal(write, administrator)
                                         on:click=move |_| {

@@ -289,7 +289,7 @@ pub fn RulesPage(
                                                     </div>
                                                     <div class="flex shrink-0 gap-1">
                                                         <button
-                                                            class="btn btn-ghost btn-xs"
+                                                            class="btn btn-ghost btn-sm"
                                                             disabled=move || busy.get() || on_test.is_none()
                                                             on:click={
                                                                 let id = id.clone();
@@ -303,7 +303,7 @@ pub fn RulesPage(
                                                             "Test"
                                                         </button>
                                                         <button
-                                                            class="btn btn-ghost btn-xs"
+                                                            class="btn btn-ghost btn-sm"
                                                             disabled=move || busy.get() || !write.get()
                                                             title=move || if write.get() { Default::default() } else { NO_WRITE }
                                                             on:click={
@@ -318,7 +318,7 @@ pub fn RulesPage(
                                                             "Edit"
                                                         </button>
                                                         <button
-                                                            class="btn btn-ghost btn-xs text-error"
+                                                            class="btn btn-ghost btn-sm text-error"
                                                             disabled=move || busy.get() || !write.get()
                                                             title=move || if write.get() { Default::default() } else { NO_WRITE }
                                                             on:click={
@@ -352,7 +352,7 @@ pub fn RulesPage(
                                                                 "Yes, delete"
                                                             </button>
                                                             <button
-                                                                class="btn btn-ghost btn-xs"
+                                                                class="btn btn-ghost btn-sm"
                                                                 on:click=move |_| set_confirming.set(None)
                                                             >
                                                                 "Cancel"

@@ -151,7 +151,7 @@ pub fn MediaLibraryPage(
 
             <div role="group" aria-label="Filter by use" class="flex flex-wrap gap-1">
                 <button
-                    class="btn btn-xs"
+                    class="btn btn-sm"
                     class:btn-active=move || filter.get().is_none()
                     aria-pressed=move || if filter.get().is_none() { "true" } else { "false" }
                     disabled=on_filter.is_none()
@@ -168,7 +168,7 @@ pub fn MediaLibraryPage(
                     .map(|usage| {
                         view! {
                             <button
-                                class="btn btn-xs"
+                                class="btn btn-sm"
                                 class:btn-active=move || filter.get() == Some(usage)
                                 aria-pressed=move || {
                                     if filter.get() == Some(usage) { "true" } else { "false" }
@@ -243,7 +243,7 @@ pub fn MediaLibraryPage(
                                             .into_any(),
                                         None => view! {
                                             <button
-                                                class="btn btn-ghost btn-xs"
+                                                class="btn btn-ghost btn-sm"
                                                 disabled=on_delete.is_none()
                                                 on:click=move |_| {
                                                     if let Some(on_delete) = on_delete {

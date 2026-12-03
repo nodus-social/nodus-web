@@ -114,7 +114,7 @@ pub fn FederationPage(
                                     </option>
                                 </select>
                                 <button
-                                    class="btn btn-ghost btn-xs"
+                                    class="btn btn-ghost btn-sm"
                                     disabled=on_remove.is_none()
                                     on:click=move |_| {
                                         // A block that could not be removed is still in force;
@@ -495,7 +495,7 @@ pub fn RemoteAccountsPage(
                                         }
                                     />
                                     <button
-                                        class="btn btn-warning btn-xs"
+                                        class="btn btn-warning btn-sm"
                                         disabled=move || busy.get() || on_apply.is_none() || !write.get()
                                         title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
                                         on:click=move |_| {
@@ -512,7 +512,7 @@ pub fn RemoteAccountsPage(
                                         <div class="flex items-center gap-1">
                                             <span class="text-xs opacity-70">"Lift this action?"</span>
                                             <button
-                                                class="btn btn-ghost btn-xs"
+                                                class="btn btn-ghost btn-sm"
                                                 on:click=move |_| {
                                                     if let Some(on_cancel) = on_cancel {
                                                         on_cancel.run(());
@@ -538,7 +538,7 @@ pub fn RemoteAccountsPage(
                                         confirming.get().as_deref() != Some(target.get_value().as_str())
                                     }>
                                         <button
-                                            class="btn btn-ghost btn-xs"
+                                            class="btn btn-ghost btn-sm"
                                             disabled=move || busy.get() || on_ask.is_none() || !write.get()
                                             title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
                                             on:click=move |_| {
@@ -551,7 +551,7 @@ pub fn RemoteAccountsPage(
                                         </button>
                                     </Show>
                                     <button
-                                        class="btn btn-ghost btn-xs"
+                                        class="btn btn-ghost btn-sm"
                                         aria-label=refresh_label.get_value()
                                         disabled=move || busy.get() || on_refresh.is_none() || !write.get()
                                         title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }

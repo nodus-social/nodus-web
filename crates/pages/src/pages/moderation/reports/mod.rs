@@ -511,7 +511,7 @@ fn row(
                     />
                     <button
                         type="button"
-                        class="btn btn-xs"
+                        class="btn btn-sm"
                         data-testid="forward-report"
                         title={
                             move || {
@@ -630,7 +630,7 @@ fn detail(
                     <p class="text-sm font-semibold">{format!("{target} · {}", report.state.clone())}</p>
                     <p class="text-xs opacity-60">{format!("reported by {reporter} · {when}")}</p>
                 </div>
-                <button class="btn btn-ghost btn-xs" on:click=close>"Close"</button>
+                <button class="btn btn-ghost btn-sm" on:click=close>"Close"</button>
             </div>
 
             <p class="text-xs opacity-60">{format!("{category} · assigned to {assigned}")}</p>
@@ -668,7 +668,7 @@ fn detail(
                         "Resolve"
                     </button>
                     <button
-                        class="btn btn-ghost btn-xs"
+                        class="btn btn-ghost btn-sm"
                         disabled=on_assign.is_none()
                         on:click=move |_| {
                             if let Some(on_assign) = on_assign {
@@ -680,7 +680,7 @@ fn detail(
                     </button>
                     <Show when=move || has_assignee>
                         <button
-                            class="btn btn-ghost btn-xs"
+                            class="btn btn-ghost btn-sm"
                             disabled=on_assign.is_none()
                             on:click=move |_| {
                                 if let Some(on_assign) = on_assign {
@@ -696,7 +696,7 @@ fn detail(
 
             <Show when=move || !open>
                 <button
-                    class="btn btn-ghost btn-xs self-start"
+                    class="btn btn-ghost btn-sm self-start"
                     disabled=on_reopen.is_none()
                     on:click=move |_| {
                         if let Some(on_reopen) = on_reopen {

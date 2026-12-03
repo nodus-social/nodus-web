@@ -162,7 +162,7 @@ fn AttachmentTile(
 
             <button
                 type="button"
-                class="btn btn-circle btn-xs absolute -right-1 -top-1"
+                class="btn btn-circle btn-sm absolute -right-1 -top-1"
                 title="Remove this attachment"
                 on:click=move |_| {
                     if let Some(on_remove) = on_remove {
@@ -188,7 +188,7 @@ fn AttachmentTile(
             <div class="flex items-center gap-1">
                 <button
                     type="button"
-                    class="btn btn-ghost px-1 btn-xs"
+                    class="btn btn-ghost px-1 btn-sm"
                     title="Describe this attachment for someone who cannot see it"
                     class:text-warning=move || !label_set.get()
                     on:click=move |_| set_editing.update(|open| *open = !*open)

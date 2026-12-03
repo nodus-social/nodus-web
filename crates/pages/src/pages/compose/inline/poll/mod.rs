@@ -63,7 +63,7 @@ pub fn PollEditor(
                     </span>
                     <button
                         type="button"
-                        class="btn btn-ghost btn-xs"
+                        class="btn btn-ghost btn-sm"
                         title="Remove the poll"
                         on:click=move |_| {
                             options.set(vec![String::new(), String::new()]);
@@ -131,7 +131,7 @@ fn Options(options: RwSignal<Vec<String>>) -> impl IntoView {
                     />
                     <button
                         type="button"
-                        class="btn btn-ghost btn-xs"
+                        class="btn btn-ghost btn-sm"
                         title=move || {
                             if MIN_OPTIONS == options.get().len() {
                                 "A poll needs at least two choices"
@@ -187,7 +187,7 @@ fn PollSettings(
         <div class="flex flex-wrap items-center gap-2">
             <button
                 type="button"
-                class="btn btn-outline btn-xs gap-1 border-dashed"
+                class="btn btn-outline btn-sm gap-1 border-dashed"
                 title=move || {
                     if MAX_OPTIONS == options.get().len() {
                         "A poll holds at most four choices"

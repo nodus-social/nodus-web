@@ -97,7 +97,7 @@ pub fn ConversationRow(
                 <p class="text-xs opacity-50">{age}</p>
             </a>
             <button
-                class="btn btn-ghost btn-xs"
+                class="btn btn-ghost btn-sm"
                 disabled=move || on_read.is_none()
                 on:click=move |_| {
                     if let Some(on_read) = on_read {

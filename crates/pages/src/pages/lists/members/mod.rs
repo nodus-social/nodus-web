@@ -39,7 +39,7 @@ pub fn Members(
                                 <li class="badge badge-lg gap-1">
                                     <span>{format!("@{}", account.acct)}</span>
                                     <button
-                                        class="btn btn-ghost btn-xs"
+                                        class="btn btn-ghost btn-sm"
                                         title="Remove from this list"
                                         disabled=move || busy.get() || on_remove.is_none()
                                         on:click=move |_| {

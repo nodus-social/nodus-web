@@ -105,7 +105,7 @@ pub fn RepliesPage(
                                                 </div>
                                                 <div class="ml-auto flex shrink-0 gap-1">
                                                     <button
-                                                        class="btn btn-ghost btn-xs"
+                                                        class="btn btn-ghost btn-sm"
                                                         disabled=move || on_edit.is_none() || !write.get()
                                                         title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
                                                         on:click=move |_| {
@@ -117,7 +117,7 @@ pub fn RepliesPage(
                                                         "Edit"
                                                     </button>
                                                     <button
-                                                        class="btn btn-ghost btn-xs text-error"
+                                                        class="btn btn-ghost btn-sm text-error"
                                                         disabled=move || on_delete.is_none() || !write.get()
                                                         title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
                                                         on:click=move |_| {
@@ -168,7 +168,7 @@ pub fn RepliesPage(
                                                     "Save changes"
                                                 </button>
                                                 <button
-                                                    class="btn btn-ghost btn-xs"
+                                                    class="btn btn-ghost btn-sm"
                                                     disabled=move || on_cancel_edit.is_none()
                                                     on:click=move |_| {
                                                         if let Some(on_cancel_edit) = on_cancel_edit {

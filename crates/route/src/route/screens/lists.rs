@@ -368,7 +368,7 @@ fn ListEdit(
                             />
                         </Show>
                         <button
-                            class="btn btn-ghost btn-xs"
+                            class="btn btn-ghost btn-sm"
                             title="Rename this list"
                             disabled=move || busy.get()
                             on:click=move |_| {
@@ -381,7 +381,7 @@ fn ListEdit(
                             "✎"
                         </button>
                         <button
-                            class="btn btn-ghost btn-xs"
+                            class="btn btn-ghost btn-sm"
                             title="Delete this list"
                             disabled=move || busy.get()
                             on:click=move |_| on_delete.run(id.get_value())

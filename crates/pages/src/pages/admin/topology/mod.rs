@@ -117,7 +117,7 @@ fn node_card(
                 <div class="flex items-center gap-1">
                     <Show when=move || triggerable>
                         <button
-                            class="btn btn-ghost btn-xs"
+                            class="btn btn-ghost btn-sm"
                             title="Ask this process to drain its queue now instead of on its next tick"
                             on:click=move |_| {
                                 if let (Some(trigger), Some(work)) = (trigger, work) {
@@ -129,7 +129,7 @@ fn node_card(
                         </button>
                     </Show>
                     <button
-                        class="btn btn-ghost btn-xs"
+                        class="btn btn-ghost btn-sm"
                         on:click=move |_| {
                             if let Some(open) = open {
                                 open.run(name.clone());
@@ -229,7 +229,7 @@ pub fn TopologyPage(
         let raise = on_level;
         view! {
             <button
-                class="btn btn-xs"
+                class="btn btn-sm"
                 class:btn-active=move || min_level.get() == level
                 on:click=move |_| {
                     if let Some(raise) = raise {
@@ -290,7 +290,7 @@ pub fn TopologyPage(
                         </span>
                         <div class="flex items-center gap-1">
                             <button
-                                class="btn btn-xs"
+                                class="btn btn-sm"
                                 class:btn-active=move || live.get()
                                 title="Read the node’s log as it happens while the drawer is open"
                                 on:click=move |_| {
@@ -305,7 +305,7 @@ pub fn TopologyPage(
                             {level_button("warn", "Warnings")}
                             {level_button("error", "Errors")}
                             <button
-                                class="btn btn-ghost btn-xs"
+                                class="btn btn-ghost btn-sm"
                                 on:click=move |_| {
                                     if let Some(close) = on_close {
                                         close.run(());

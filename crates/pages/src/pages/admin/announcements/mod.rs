@@ -103,7 +103,7 @@ pub fn AnnouncementsPage(
                                                 </div>
                                                 <div class="flex shrink-0 gap-1">
                                                     <button
-                                                        class="btn btn-ghost btn-xs"
+                                                        class="btn btn-ghost btn-sm"
                                                         disabled=move || busy.get() || on_edit.is_none() || !may.get()
                                                         title=move || crate::props::refusal(write, administrator)
                                                         on:click=move |_| {
@@ -115,7 +115,7 @@ pub fn AnnouncementsPage(
                                                         "Edit"
                                                     </button>
                                                     <button
-                                                        class="btn btn-ghost btn-xs"
+                                                        class="btn btn-ghost btn-sm"
                                                         disabled=move || busy.get() || on_delete.is_none() || !may.get()
                                                         title=move || crate::props::refusal(write, administrator)
                                                         on:click=move |_| {
@@ -156,7 +156,7 @@ pub fn AnnouncementsPage(
                                                     "Save changes"
                                                 </button>
                                                 <button
-                                                    class="btn btn-ghost btn-xs"
+                                                    class="btn btn-ghost btn-sm"
                                                     disabled=move || on_cancel_edit.is_none()
                                                     on:click=move |_| {
                                                         if let Some(on_cancel_edit) = on_cancel_edit {

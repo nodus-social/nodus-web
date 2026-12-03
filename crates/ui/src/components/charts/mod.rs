@@ -137,7 +137,7 @@ pub fn Chart(
                             "Graphs are unavailable right now: the chart bundle did not load."
                         </p>
                         <button
-                            class="btn btn-xs"
+                            class="btn btn-sm"
                             on:click=move |_| {
                                 set_failed.set(false);
                                 set_attempt.update(|attempt| *attempt += 1);

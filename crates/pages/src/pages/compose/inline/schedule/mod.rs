@@ -241,14 +241,14 @@ fn Calendar(
     view! {
         <div class="mb-2 rounded-box border border-base-300 p-2">
             <div class="mb-1 flex items-center justify-between">
-                <button type="button" class="btn btn-ghost btn-xs px-1" aria-label="Previous month"
+                <button type="button" class="btn btn-ghost btn-sm px-1" aria-label="Previous month"
                     on:click=move |_| {
                         if let Some(on_prev_month) = on_prev_month {
                             on_prev_month.run(());
                         }
                     }>"‹"</button>
                 <span class="text-xs font-medium">{move || month_label.get()}</span>
-                <button type="button" class="btn btn-ghost btn-xs px-1" aria-label="Next month"
+                <button type="button" class="btn btn-ghost btn-sm px-1" aria-label="Next month"
                     on:click=move |_| {
                         if let Some(on_next_month) = on_next_month {
                             on_next_month.run(());

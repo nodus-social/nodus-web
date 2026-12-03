@@ -514,9 +514,9 @@ fn region_controls(
     let stacked = !matches!(kind, BannerRegionKind::Top);
     let verb = move || {
         if stacked {
-            "btn btn-ghost btn-xs w-full"
+            "btn btn-ghost btn-sm w-full"
         } else {
-            "btn btn-ghost btn-xs"
+            "btn btn-ghost btn-sm"
         }
     };
     view! {
@@ -685,7 +685,7 @@ fn nav_item_row(
                             >
                                 <button
                                     type="button"
-                                    class="btn btn-ghost btn-xs"
+                                    class="btn btn-ghost btn-sm"
                                     title="Pin this entry to the top of its rail"
                                     on:click=move |_| {
                                         edit.toggle_nav_pin(&id.get_untracked());
@@ -699,7 +699,7 @@ fn nav_item_row(
                                 <Show when=move || !is_required_nav_item(&id.get())>
                                     <button
                                         type="button"
-                                        class="btn btn-ghost btn-xs"
+                                        class="btn btn-ghost btn-sm"
                                         title="Hide this entry"
                                         on:click=move |_| {
                                             edit.hide_nav_item(&id.get_untracked());
@@ -912,7 +912,7 @@ fn NavRailCard(
                         />
                         <button
                             type="button"
-                            class="btn btn-ghost btn-xs px-1"
+                            class="btn btn-ghost btn-sm px-1"
                             title="Move this category up"
                             disabled=move || editor.is_none()
                             on:click=move |_| {
@@ -925,7 +925,7 @@ fn NavRailCard(
                         </button>
                         <button
                             type="button"
-                            class="btn btn-ghost btn-xs px-1"
+                            class="btn btn-ghost btn-sm px-1"
                             title="Move this category down"
                             disabled=move || editor.is_none()
                             on:click=move |_| {
@@ -938,7 +938,7 @@ fn NavRailCard(
                         </button>
                         <button
                             type="button"
-                            class="btn btn-ghost btn-xs px-1"
+                            class="btn btn-ghost btn-sm px-1"
                             title="Delete this category; its links stay in the rail"
                             disabled=move || editor.is_none()
                             on:click=move |_| {

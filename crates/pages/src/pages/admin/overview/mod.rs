@@ -249,7 +249,7 @@ pub fn OverviewPage(
                                 <div class="mb-2 flex items-center justify-between gap-2">
                                     <h2 class="text-sm font-semibold">"Scanners"</h2>
                                     <button
-                                        class="btn btn-ghost btn-xs"
+                                        class="btn btn-ghost btn-sm"
                                         disabled=move || on_scan_now.is_none() || !write.get()
                                         title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
                                         on:click=move |_| {
@@ -301,7 +301,7 @@ pub fn OverviewPage(
                                         <p class="truncate text-xs opacity-50">{alert.created_at.clone()}</p>
                                     </div>
                                     <button
-                                        class="btn btn-ghost btn-xs shrink-0"
+                                        class="btn btn-ghost btn-sm shrink-0"
                                         disabled=move || on_acknowledge.is_none() || !write.get()
                                         title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
                                         on:click=move |_| {
@@ -401,7 +401,7 @@ fn PerformancePanel(
                             let active = move || range.get() == value;
                             view! {
                                 <button
-                                    class="btn btn-xs"
+                                    class="btn btn-sm"
                                     class:btn-active=active
                                     aria-pressed=move || {
                                         if range.get() == value { "true" } else { "false" }

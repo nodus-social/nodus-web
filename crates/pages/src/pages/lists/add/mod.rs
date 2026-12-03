@@ -67,7 +67,7 @@ pub fn AddPeople(
                                 {format!("@{} · {}", account.acct, account.display_name)}
                             </span>
                             <button
-                                class="btn btn-ghost btn-xs"
+                                class="btn btn-ghost btn-sm"
                                 disabled=move || busy.get() || on_add.is_none()
                                 on:click=move |_| {
                                     if let Some(on_add) = on_add {

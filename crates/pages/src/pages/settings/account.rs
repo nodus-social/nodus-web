@@ -160,7 +160,7 @@ fn AccountRow(
     } else {
         view! {
             <button
-                class="btn btn-ghost btn-xs"
+                class="btn btn-ghost btn-sm"
                 disabled=move || busy.get()
                 on:click=move |_| {
                     if let Some(on_switch) = on_switch {

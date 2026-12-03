@@ -145,7 +145,7 @@ fn mute_slot(id: String, muted: bool, on_mute: Option<Callback<(String, bool)>>)
         let id = id.clone();
         view! {
             <button
-                class="btn btn-ghost btn-xs"
+                class="btn btn-ghost btn-sm"
                 disabled=on_mute.is_none()
                 on:click=move |_| {
                     if let Some(on_mute) = on_mute {

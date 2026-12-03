@@ -65,7 +65,7 @@ pub fn ScheduledRow(
                 <p class="whitespace-pre-line text-sm">{preview}</p>
             </div>
             <button
-                class="btn btn-ghost btn-xs"
+                class="btn btn-ghost btn-sm"
                 disabled=move || on_cancel.is_none()
                 on:click=move |_| {
                     if let Some(on_cancel) = on_cancel {

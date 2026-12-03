@@ -51,7 +51,7 @@ pub fn ListRow(
             class:border-primary=selected
         >
             <a
-                class="btn btn-ghost btn-xs"
+                class="btn btn-ghost btn-sm"
                 href=href
                 on:click=move |event| select_list(&event, target, on_select)
             >

@@ -130,7 +130,7 @@ pub(crate) fn ThreadPages(
                 <span class="text-xs opacity-60">
                     {move || format!("{} posts", pages.with(|pages| pages.len()))}
                 </span>
-                <button type="button" class="btn btn-ghost btn-xs" on:click=move |_| add.run(())>
+                <button type="button" class="btn btn-ghost btn-sm" on:click=move |_| add.run(())>
                     "+ Add post"
                 </button>
             </div>
@@ -173,7 +173,7 @@ fn PageCard(page: Page, pages: RwSignal<Vec<Page>>, limit: Signal<usize>) -> imp
                     </span>
                     <button
                         type="button"
-                        class="btn btn-ghost btn-xs"
+                        class="btn btn-ghost btn-sm"
                         title="Split this post in two"
                         aria-label="Split this post in two"
                         on:click=split
@@ -182,7 +182,7 @@ fn PageCard(page: Page, pages: RwSignal<Vec<Page>>, limit: Signal<usize>) -> imp
                     </button>
                     <button
                         type="button"
-                        class="btn btn-ghost btn-xs text-error"
+                        class="btn btn-ghost btn-sm text-error"
                         title="Remove this post"
                         aria-label="Remove this post"
                         on:click=remove

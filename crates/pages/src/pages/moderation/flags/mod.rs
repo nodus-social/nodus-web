@@ -62,7 +62,7 @@ pub fn FlagsPage(
         let active = Signal::derive(move || filter.get() == value);
         view! {
             <button
-                class="btn btn-xs"
+                class="btn btn-sm"
                 class:btn-active=move || active.get()
                 disabled=on_filter.is_none()
                 on:click=move |_| {
@@ -141,7 +141,7 @@ pub fn FlagsPage(
                                 </Show>
                                 <div class="flex flex-wrap gap-2">
                                     <button
-                                        class="btn btn-ghost btn-xs"
+                                        class="btn btn-ghost btn-sm"
                                         disabled=move || !open || on_resolve.is_none()
                                         on:click=move |_| {
                                             if let Some(on_resolve) = on_resolve {
@@ -152,7 +152,7 @@ pub fn FlagsPage(
                                         "Nothing wrong"
                                     </button>
                                     <button
-                                        class="btn btn-ghost btn-xs"
+                                        class="btn btn-ghost btn-sm"
                                         disabled=move || !open || on_resolve.is_none()
                                         on:click=move |_| {
                                             if let Some(on_resolve) = on_resolve {
@@ -163,7 +163,7 @@ pub fn FlagsPage(
                                         "Handled"
                                     </button>
                                     <button
-                                        class="btn btn-ghost btn-xs ml-auto"
+                                        class="btn btn-ghost btn-sm ml-auto"
                                         disabled=move || !has_status || on_scan.is_none()
                                         title="Hand this post to the scanners again"
                                         on:click=move |_| {

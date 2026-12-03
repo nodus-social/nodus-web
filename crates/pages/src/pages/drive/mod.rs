@@ -212,7 +212,7 @@ pub fn DrivePage(
                             <h2 class="card-title text-base">"Folders"</h2>
                             <button
                                 type="button"
-                                class="btn btn-ghost btn-xs"
+                                class="btn btn-ghost btn-sm"
                                 aria-label="New folder"
                                 disabled=move || !write
                                 on:click=move |_| {
@@ -237,7 +237,7 @@ pub fn DrivePage(
                                 />
                                 <button
                                     type="button"
-                                    class="btn btn-primary btn-xs"
+                                    class="btn btn-primary btn-sm"
                                     disabled=move || {
                                         on_create_folder.is_none() || new_name.get().trim().is_empty()
                                     }
@@ -317,7 +317,7 @@ pub fn DrivePage(
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    class="btn btn-ghost btn-xs"
+                                                    class="btn btn-ghost btn-sm"
                                                     aria-label=format!("Rename folder {name}")
                                                     disabled=move || !write
                                                     on:click=move |_| {
@@ -328,7 +328,7 @@ pub fn DrivePage(
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    class="btn btn-ghost btn-xs text-error"
+                                                    class="btn btn-ghost btn-sm text-error"
                                                     aria-label=format!("Delete folder {name}")
                                                     disabled=move || !write
                                                     on:click=move |_| {
@@ -406,7 +406,7 @@ pub fn DrivePage(
                                                         </button>
                                                         <button
                                                             type="button"
-                                                            class="btn btn-ghost btn-xs"
+                                                            class="btn btn-ghost btn-sm"
                                                             on:click=move |_| deleting_folder.set(None)
                                                         >
                                                             "Cancel"
@@ -531,7 +531,7 @@ pub fn DrivePage(
                                             <div class="flex flex-wrap items-center gap-1">
                                                 <button
                                                     type="button"
-                                                    class="btn btn-ghost btn-xs"
+                                                    class="btn btn-ghost btn-sm"
                                                     aria-label=format!("Download {filename}")
                                                     on:click=move |_| {
                                                         if let Some(download) = on_download {
@@ -555,7 +555,7 @@ pub fn DrivePage(
                                                     view! {
                                                         <button
                                                             type="button"
-                                                            class="btn btn-ghost btn-xs"
+                                                            class="btn btn-ghost btn-sm"
                                                             aria-label=format!("Copy a link {filename_share}")
                                                             data-testid="share-file"
                                                             on:click=move |_| {
@@ -571,7 +571,7 @@ pub fn DrivePage(
                                                 }}
                                                 <button
                                                     type="button"
-                                                    class="btn btn-ghost btn-xs"
+                                                    class="btn btn-ghost btn-sm"
                                                     aria-label=format!("Rename {filename}")
                                                     disabled=move || !write
                                                     on:click=move |_| {
@@ -653,7 +653,7 @@ pub fn DrivePage(
                                                 </label>
                                                 <button
                                                     type="button"
-                                                    class="btn btn-ghost btn-xs text-error"
+                                                    class="btn btn-ghost btn-sm text-error"
                                                     aria-label=format!("Delete {filename}")
                                                     disabled=move || !write
                                                     on:click=move |_| {
@@ -726,7 +726,7 @@ pub fn DrivePage(
                                                         </button>
                                                         <button
                                                             type="button"
-                                                            class="btn btn-ghost btn-xs"
+                                                            class="btn btn-ghost btn-sm"
                                                             on:click=move |_| {
                                                                 sharing_file.set(None);
                                                                 share_busy.set(false);
@@ -756,7 +756,7 @@ pub fn DrivePage(
                                                                             />
                                                                             <button
                                                                                 type="button"
-                                                                                class="btn btn-xs"
+                                                                                class="btn btn-sm"
                                                                                 data-testid="copy-share-link"
                                                                                 on:click=move |_| {
                                                                                     if let Some(copy) = on_copy {
@@ -876,7 +876,7 @@ pub fn DrivePage(
                                                         </button>
                                                         <button
                                                             type="button"
-                                                            class="btn btn-ghost btn-xs"
+                                                            class="btn btn-ghost btn-sm"
                                                             on:click=move |_| deleting_file.set(None)
                                                         >
                                                             "Cancel"

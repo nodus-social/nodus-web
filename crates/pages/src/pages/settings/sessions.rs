@@ -134,7 +134,7 @@ pub fn SessionsCard(
                                         <p class="truncate text-xs opacity-60">{session.network}</p>
                                     </div>
                                     <button
-                                        class="btn btn-ghost btn-xs"
+                                        class="btn btn-ghost btn-sm"
                                         disabled=move || busy.get() || reason.is_some() || on_revoke.is_none()
                                         title=reason.unwrap_or_default()
                                         on:click=move |_| {

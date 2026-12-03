@@ -100,7 +100,7 @@ pub fn AddTag(
                             view! {
                                 <button
                                     type="button"
-                                    class="btn btn-ghost btn-xs"
+                                    class="btn btn-ghost btn-sm"
                                     data-tag-suggestion
                                     disabled=move || busy.get()
                                     on:click=move |_| suggest.run(pick.clone())

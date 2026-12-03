@@ -279,7 +279,7 @@ pub fn DomainPausesPage(
                                                 view! {
                                                     <button
                                                         type="button"
-                                                        class="btn btn-ghost btn-xs"
+                                                        class="btn btn-ghost btn-sm"
                                                         data-testid="pause-lift"
                                                         disabled=move || on_ask_lift.is_none() || busy.get() || !write.get()
                                                         title=move || if write.get() { Default::default() } else { NO_WRITE }
@@ -299,7 +299,7 @@ pub fn DomainPausesPage(
                                             </span>
                                             <button
                                                 type="button"
-                                                class="btn btn-warning btn-xs"
+                                                class="btn btn-warning btn-sm"
                                                 data-testid="pause-lift-confirm"
                                                 disabled=move || on_lift.is_none() || busy.get() || !write.get()
                                                 on:click=move |_| {
@@ -315,7 +315,7 @@ pub fn DomainPausesPage(
                                             </button>
                                             <button
                                                 type="button"
-                                                class="btn btn-ghost btn-xs"
+                                                class="btn btn-ghost btn-sm"
                                                 data-testid="pause-lift-cancel"
                                                 on:click=move |_| {
                                                     if let Some(on_cancel_lift) = on_cancel_lift {

@@ -387,7 +387,7 @@ pub fn AccountsPage(
                 </label>
             </div>
             <button
-                class="btn btn-ghost btn-xs mt-2 self-start"
+                class="btn btn-ghost btn-sm mt-2 self-start"
                 disabled=on_query.is_none()
                 on:click=move |_| {
                     if let Some(on_query) = on_query {
@@ -568,7 +568,7 @@ pub fn AccountsPage(
                                 {role_cell(id, facts, mine, write, administrator, on_role, role_label)}
                                 <Show when=move || write.get() && !mine.get() && on_warn.is_some()>
                                     <button
-                                        class="btn btn-ghost btn-xs"
+                                        class="btn btn-ghost btn-sm"
                                         aria-label=warn_label.clone()
                                         on:click=move |_| {
                                             warning_text.set(String::new());
@@ -586,7 +586,7 @@ pub fn AccountsPage(
                                         .is_some_and(|row| row.strikes.is_some())
                                 }>
                                     <button
-                                        class="btn btn-ghost btn-xs text-warning"
+                                        class="btn btn-ghost btn-sm text-warning"
                                         data-testid="account-strikes"
                                         aria-label=strikes_label.clone()
                                         on:click=move |_| {
@@ -790,7 +790,7 @@ fn detail_panel(
                                         <p class="text-sm whitespace-pre-line">{entry.body.clone()}</p>
                                     </div>
                                     <button
-                                        class="btn btn-ghost btn-xs ml-auto shrink-0 text-error"
+                                        class="btn btn-ghost btn-sm ml-auto shrink-0 text-error"
                                         disabled=on_note_delete.is_none()
                                         on:click=move |_| {
                                             if let Some(on_note_delete) = on_note_delete {
@@ -891,7 +891,7 @@ fn action(
 ) -> AnyView {
     view! {
         <button
-            class="btn btn-ghost btn-xs"
+            class="btn btn-ghost btn-sm"
             disabled=on_action.is_none()
             on:click=move |_| {
                 if let Some(on_action) = on_action {
@@ -1017,7 +1017,7 @@ fn warning_form(
             </p>
             <div class="flex flex-wrap gap-1">
                 <button
-                    class="btn btn-warning btn-xs"
+                    class="btn btn-warning btn-sm"
                     aria-label=send_label
                     disabled=move || !ready.get() || on_warn.is_none()
                     on:click=move |_| {
@@ -1036,7 +1036,7 @@ fn warning_form(
                 >
                     "Warn"
                 </button>
-                <button class="btn btn-ghost btn-xs" on:click=move |_| on_close.run(())>
+                <button class="btn btn-ghost btn-sm" on:click=move |_| on_close.run(())>
                     "Cancel"
                 </button>
             </div>
@@ -1055,7 +1055,7 @@ fn strike_history(open: StrikeHistory, on_close: Option<Callback<()>>) -> AnyVie
             <div class="flex items-center gap-2">
                 <p class="text-xs font-medium">"Strike history"</p>
                 <button
-                    class="btn btn-ghost btn-xs ml-auto"
+                    class="btn btn-ghost btn-sm ml-auto"
                     on:click=move |_| {
                         if let Some(on_close) = on_close {
                             on_close.run(());

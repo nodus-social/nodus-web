@@ -96,7 +96,7 @@ pub fn ProfileImages(
             .map(|kind| match picker.as_ref() {
                 Some(picker) => picker(kind).into_any(),
                 None => view! {
-                    <button class="btn btn-outline btn-xs" disabled=true>
+                    <button class="btn btn-outline btn-sm" disabled=true>
                         {kind.label()}
                     </button>
                 }

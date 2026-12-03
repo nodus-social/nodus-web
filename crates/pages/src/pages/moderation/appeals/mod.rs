@@ -202,7 +202,7 @@ pub fn AppealsPage(
         let active = Signal::derive(move || filter.get() == value);
         view! {
             <button
-                class="btn btn-xs"
+                class="btn btn-sm"
                 class:btn-active=move || active.get()
                 disabled=on_filter.is_none()
                 on:click=move |_| {

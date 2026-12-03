@@ -179,7 +179,7 @@ pub fn MigrationCard(
                                                         })}
                                                 </div>
                                                 <button
-                                                    class="btn btn-ghost btn-xs"
+                                                    class="btn btn-ghost btn-sm"
                                                     type="button"
                                                     disabled=move || busy.get() || on_remove_alias.is_none()
                                                     on:click=move |_| {

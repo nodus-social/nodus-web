@@ -136,7 +136,7 @@ fn undo_slot(
         let id = id.clone();
         view! {
             <button
-                class="btn btn-ghost btn-xs"
+                class="btn btn-ghost btn-sm"
                 disabled=on_undo.is_none()
                 on:click=move |_| {
                     if let Some(on_undo) = on_undo {

@@ -168,7 +168,7 @@ pub fn RulesPage(
                                                 </p>
                                                 <div class="ml-auto flex shrink-0 gap-1">
                                                     <button
-                                                        class="btn btn-ghost btn-xs"
+                                                        class="btn btn-ghost btn-sm"
                                                         aria-label=up_label.get_value()
                                                         disabled=move || on_move.is_none() || !write.get() || ordinal == 0
                                                         on:click=move |_| {
@@ -180,7 +180,7 @@ pub fn RulesPage(
                                                         "Move up"
                                                     </button>
                                                     <button
-                                                        class="btn btn-ghost btn-xs"
+                                                        class="btn btn-ghost btn-sm"
                                                         aria-label=down_label.get_value()
                                                         disabled=move || on_move.is_none() || !write.get() || (ordinal >= last.get())
                                                         on:click=move |_| {
@@ -192,7 +192,7 @@ pub fn RulesPage(
                                                         "Move down"
                                                     </button>
                                                     <button
-                                                        class="btn btn-ghost btn-xs"
+                                                        class="btn btn-ghost btn-sm"
                                                         aria-label=edit_label.get_value()
                                                         disabled=move || on_edit.is_none() || !write.get()
                                                         title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
@@ -205,7 +205,7 @@ pub fn RulesPage(
                                                         "Edit"
                                                     </button>
                                                     <button
-                                                        class="btn btn-ghost btn-xs text-error"
+                                                        class="btn btn-ghost btn-sm text-error"
                                                         aria-label=ask_label.get_value()
                                                         disabled=move || on_ask_delete.is_none() || !write.get()
                                                         title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
@@ -236,7 +236,7 @@ pub fn RulesPage(
                                                         "Delete rule"
                                                     </button>
                                                     <button
-                                                        class="btn btn-ghost btn-xs"
+                                                        class="btn btn-ghost btn-sm"
                                                         disabled=move || on_cancel_delete.is_none()
                                                         on:click=move |_| {
                                                             if let Some(on_cancel_delete) = on_cancel_delete {
@@ -275,7 +275,7 @@ pub fn RulesPage(
                                                     "Save changes"
                                                 </button>
                                                 <button
-                                                    class="btn btn-ghost btn-xs"
+                                                    class="btn btn-ghost btn-sm"
                                                     disabled=move || on_cancel_edit.is_none()
                                                     on:click=move |_| {
                                                         if let Some(on_cancel_edit) = on_cancel_edit {

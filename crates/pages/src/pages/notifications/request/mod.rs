@@ -42,14 +42,14 @@ pub fn FollowRequestActions(
     view! {
         <div class="flex gap-2">
             <button
-                class="btn btn-primary btn-xs"
+                class="btn btn-primary btn-sm"
                 disabled=waiting
                 on:click=move |_| yes(true)
             >
                 "Accept"
             </button>
             <button
-                class="btn btn-ghost btn-xs"
+                class="btn btn-ghost btn-sm"
                 disabled=waiting
                 on:click=move |_| answer(false)
             >

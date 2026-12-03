@@ -70,7 +70,7 @@ pub fn MetadataFields(
                 </span>
                 {rows}
                 <button
-                    class="btn btn-outline btn-xs self-start"
+                    class="btn btn-outline btn-sm self-start"
                     disabled=add_disabled
                     title="An instance accepts at most six metadata rows"
                     on:click=move |_| {
@@ -139,7 +139,7 @@ fn FieldRow(
                     </span>
                 </Show>
                 <button
-                    class="btn btn-ghost btn-xs mb-1"
+                    class="btn btn-ghost btn-sm mb-1"
                     disabled=on_remove.is_none()
                     on:click=move |_| {
                         if let Some(on_remove) = on_remove {

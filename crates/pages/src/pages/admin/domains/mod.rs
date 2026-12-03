@@ -66,7 +66,7 @@ pub fn DomainsPage(
                         <div class="flex items-center gap-2 rounded-box bg-base-200 p-2 text-sm">
                             <span class="truncate">{name}</span>
                             <button
-                                class="btn btn-ghost btn-xs ml-auto"
+                                class="btn btn-ghost btn-sm ml-auto"
                                 disabled=move || on_withdraw.is_none() || !write.get()
                                 title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
                                 on:click=move |_| {
@@ -224,7 +224,7 @@ pub fn RemoteBlocksPage(
                                                 }>
                                                     <div class="flex items-center justify-end gap-1">
                                                         <button
-                                                            class="btn btn-ghost btn-xs"
+                                                            class="btn btn-ghost btn-sm"
                                                             on:click=move |_| {
                                                                 if let Some(on_cancel) = on_cancel {
                                                                     on_cancel.run(());
@@ -250,7 +250,7 @@ pub fn RemoteBlocksPage(
                                                     confirming.get().as_deref() != Some(host.get_value().as_str())
                                                 }>
                                                     <button
-                                                        class="btn btn-ghost btn-xs"
+                                                        class="btn btn-ghost btn-sm"
                                                         disabled=move || on_ask.is_none() || !write.get()
                                                         title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
                                                         on:click=move |_| {
@@ -618,7 +618,7 @@ pub fn BlockSubscriptionsPage(
                                             }>{result}</td>
                                             <td class="whitespace-nowrap text-right">
                                                 <button
-                                                    class="btn btn-ghost btn-xs"
+                                                    class="btn btn-ghost btn-sm"
                                                     disabled=move || {
                                                         busy.get()
                                                             || syncing.get().as_deref() == Some(id.get_value().as_str())
@@ -641,7 +641,7 @@ pub fn BlockSubscriptionsPage(
                                                     }}
                                                 </button>
                                                 <button
-                                                    class="btn btn-ghost btn-xs"
+                                                    class="btn btn-ghost btn-sm"
                                                     disabled=move || busy.get() || on_remove.is_none() || !write.get()
                                                     title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
                                                     on:click=move |_| {

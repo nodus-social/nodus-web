@@ -49,7 +49,7 @@ pub fn RegistrationsPage(
                     <div class="flex items-baseline justify-between gap-2">
                         <h2 class="card-title text-base">"Waiting for Approval"</h2>
                         <button
-                            class="btn btn-ghost btn-xs"
+                            class="btn btn-ghost btn-sm"
                             disabled=move || busy.get() || on_refresh.is_none()
                             on:click=move |_| {
                                 if let Some(on_refresh) = on_refresh {
@@ -110,7 +110,7 @@ fn ApprovalRow(
             </div>
             <div class="flex shrink-0 gap-1">
                 <button
-                    class="btn btn-primary btn-xs"
+                    class="btn btn-primary btn-sm"
                     disabled=move || busy.get() || decide.is_none()
                     on:click=move |_| {
                         if let Some(decide) = decide {
@@ -121,7 +121,7 @@ fn ApprovalRow(
                     "Approve"
                 </button>
                 <button
-                    class="btn btn-ghost btn-xs"
+                    class="btn btn-ghost btn-sm"
                     disabled=move || busy.get() || decide.is_none()
                     on:click=move |_| {
                         if let Some(decide) = decide {

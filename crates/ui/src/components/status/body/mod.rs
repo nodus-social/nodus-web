@@ -199,7 +199,7 @@ pub fn StatusBody(
                 <div class="mt-2 flex flex-wrap items-center gap-2">
                     <button
                         type="button"
-                        class="btn btn-ghost btn-xs"
+                        class="btn btn-ghost btn-sm"
                         on:click=move |_| set_revealed.update(|revealed| *revealed = !*revealed)
                     >
                         {move || if revealed.get() { "Hide content" } else { "Show content" }}
@@ -290,7 +290,7 @@ fn translation_control(
             <div class="flex flex-col gap-1">
                 <button
                     type="button"
-                    class="btn btn-ghost btn-xs"
+                    class="btn btn-ghost btn-sm"
                     disabled=move || translating.get()
                     on:click=move |_| start.run(())
                 >

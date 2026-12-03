@@ -197,7 +197,7 @@ pub fn ScannersPage(
                                     <span class="truncate text-xs opacity-60">{meta.clone()}</span>
                                     <span class="text-xs opacity-60">{manifest.clone()}</span>
                                     <button
-                                        class="btn btn-ghost btn-xs ml-auto"
+                                        class="btn btn-ghost btn-sm ml-auto"
                                         disabled=move || on_toggle.is_none() || !may.get()
                                         title=move || crate::props::refusal(write, administrator)
                                         on:click=move |_| {
@@ -209,7 +209,7 @@ pub fn ScannersPage(
                                         {if enabled { "Disable" } else { "Enable" }}
                                     </button>
                                     <button
-                                        class="btn btn-ghost btn-xs"
+                                        class="btn btn-ghost btn-sm"
                                         disabled=move || on_refresh.is_none() || !may.get()
                                         title=move || crate::props::refusal(write, administrator)
                                         on:click=move |_| {
@@ -221,7 +221,7 @@ pub fn ScannersPage(
                                         "Read manifest"
                                     </button>
                                     <button
-                                        class="btn btn-ghost btn-xs text-error"
+                                        class="btn btn-ghost btn-sm text-error"
                                         disabled=move || on_delete.is_none() || !may.get()
                                         title=move || crate::props::refusal(write, administrator)
                                         on:click=move |_| {
@@ -250,7 +250,7 @@ pub fn ScannersPage(
                                                     <li class="flex items-center gap-2 text-xs">
                                                         <span class="truncate">{text}</span>
                                                         <button
-                                                            class="btn btn-ghost btn-xs ml-auto"
+                                                            class="btn btn-ghost btn-sm ml-auto"
                                                             disabled=move || on_rule_delete.is_none() || !may.get()
                                                             title=move || crate::props::refusal(write, administrator)
                                                             on:click=move |_| {
@@ -426,7 +426,7 @@ pub fn ScannersPage(
                                 <li class="flex items-center gap-2 rounded-box bg-base-200 px-2 py-1 text-xs">
                                     <span class="truncate">{meta}</span>
                                     <button
-                                        class="btn btn-ghost btn-xs ml-auto"
+                                        class="btn btn-ghost btn-sm ml-auto"
                                         disabled=move || on_asset_download.is_none()
                                         title="Save the bytes the scanner was given"
                                         on:click=move |_| {
@@ -438,7 +438,7 @@ pub fn ScannersPage(
                                         "Download"
                                     </button>
                                     <button
-                                        class="btn btn-ghost btn-xs"
+                                        class="btn btn-ghost btn-sm"
                                         disabled=move || on_asset_delete.is_none() || !may.get()
                                         title=move || crate::props::refusal(write, administrator)
                                         on:click=move |_| {
@@ -513,7 +513,7 @@ fn rule_form(
                 </For>
             </select>
             <button
-                class="btn btn-ghost btn-xs"
+                class="btn btn-ghost btn-sm"
                 disabled=move || on_rule.is_none()
                 on:click=move |_| {
                     let Some(on_rule) = on_rule else { return };

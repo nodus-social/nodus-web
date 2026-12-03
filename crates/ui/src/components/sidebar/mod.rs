@@ -166,7 +166,7 @@ pub fn SidebarModule(
                 <Show when=move || editing.get()>
                     <button
                         type="button"
-                        class="btn btn-ghost btn-xs"
+                        class="btn btn-ghost btn-sm"
                         title="Take this card off the rail"
                         on:click=move |_| {
                             if let Some(editor) = editor {
@@ -330,9 +330,9 @@ pub fn ModuleTray(
                                         type="button"
                                         class=move || {
                                             if chosen.get().is_some() {
-                                                "btn btn-ghost btn-xs"
+                                                "btn btn-ghost btn-sm"
                                             } else {
-                                                "btn btn-primary btn-xs"
+                                                "btn btn-primary btn-sm"
                                             }
                                         }
                                         disabled=editor.is_none()
@@ -537,9 +537,9 @@ fn RailSideButton(
             type="button"
             class=move || {
                 if chosen.get() == side {
-                    "btn btn-xs btn-active"
+                    "btn btn-sm btn-active"
                 } else {
-                    "btn btn-xs btn-ghost"
+                    "btn btn-sm btn-ghost"
                 }
             }
             data-tray-rail-picker=side.id()
@@ -568,9 +568,9 @@ fn StaffSideButton(
             type="button"
             class=move || {
                 if chosen.get() == side {
-                    "btn btn-xs btn-active"
+                    "btn btn-sm btn-active"
                 } else {
-                    "btn btn-xs btn-ghost"
+                    "btn btn-sm btn-ghost"
                 }
             }
             data-tray-staff-picker=side.id()
@@ -600,9 +600,9 @@ fn RailButton(
             type="button"
             class=move || {
                 if chosen.get() == Some(rail) {
-                    "btn btn-xs btn-active"
+                    "btn btn-sm btn-active"
                 } else {
-                    "btn btn-xs btn-ghost"
+                    "btn btn-sm btn-ghost"
                 }
             }
             title=format!("Put this card in the {}", rail.label())

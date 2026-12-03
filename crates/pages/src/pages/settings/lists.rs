@@ -48,7 +48,7 @@ pub fn FiltersCard(
                                         <p class="truncate text-xs opacity-70">{filter.detail}</p>
                                     </div>
                                     <button
-                                        class="btn btn-ghost btn-xs"
+                                        class="btn btn-ghost btn-sm"
                                         disabled=on_delete.is_none()
                                         on:click=move |_| {
                                             if let Some(on_delete) = on_delete {
@@ -111,7 +111,7 @@ pub fn FeaturedTagsCard(
                                 <li class="badge badge-lg badge-outline gap-1">
                                     <span>{tag.label}</span>
                                     <button
-                                        class="btn btn-ghost btn-xs"
+                                        class="btn btn-ghost btn-sm"
                                         disabled=move || busy.get() || on_delete.is_none()
                                         on:click=move |_| {
                                             if let Some(on_delete) = on_delete {

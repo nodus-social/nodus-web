@@ -136,7 +136,7 @@ pub(crate) fn ProfileImagesCard() -> impl IntoView {
         let label_for = input_id.clone();
         view! {
             <span class="flex flex-col gap-1">
-                <label class="btn btn-outline btn-xs" for=label_for>
+                <label class="btn btn-outline btn-sm" for=label_for>
                     {move || if uploading.get() == Some(kind) { "Uploading…" } else { label }}
                 </label>
                 <span class="text-xs opacity-60">{kind.hint()}</span>

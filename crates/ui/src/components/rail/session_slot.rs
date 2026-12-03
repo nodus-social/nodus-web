@@ -105,7 +105,7 @@ pub(super) fn banner_slot(
                 </span>
                 <button
                     type="button"
-                    class="btn btn-xs btn-circle"
+                    class="btn btn-sm btn-circle"
                     title="Edit this picture: replace it or describe it"
                     data-style-slot-edit=""
                     on:click=move |_| {
@@ -120,7 +120,7 @@ pub(super) fn banner_slot(
                 </button>
                 <button
                     type="button"
-                    class="btn btn-xs btn-circle"
+                    class="btn btn-sm btn-circle"
                     title="Remove this picture"
                     on:click=move |_| {
                         open.set(None);
@@ -178,7 +178,7 @@ fn slot_editor(
                 <span class="font-semibold">{format!("Picture {}", index + 1)}</span>
                 <button
                     type="button"
-                    class="btn btn-ghost btn-xs ml-auto"
+                    class="btn btn-ghost btn-sm ml-auto"
                     title="Close this panel; changes stay in the draft until Save"
                     on:click=move |_| {
                         text.try_set(None);
@@ -191,7 +191,7 @@ fn slot_editor(
             </div>
             <button
                 type="button"
-                class="btn btn-xs w-full"
+                class="btn btn-sm w-full"
                 title="Pick a different picture for this place"
                 data-style-slot-replace=""
                 disabled=move || on_pick.is_none()

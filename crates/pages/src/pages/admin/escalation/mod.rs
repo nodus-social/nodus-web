@@ -413,7 +413,7 @@ pub fn EscalationPage(
                                     </Show>
                                     <span class="ml-auto text-xs opacity-60" data-testid="escalation-step-line">{read}</span>
                                     <button
-                                        class="btn btn-ghost btn-xs text-error"
+                                        class="btn btn-ghost btn-sm text-error"
                                         data-testid="escalation-remove"
                                         disabled=move || busy.get() || !write.get()
                                         title=move || if write.get() { Default::default() } else { NO_WRITE }
@@ -429,7 +429,7 @@ pub fn EscalationPage(
 
                 <div class="flex flex-wrap items-center gap-2">
                     <button
-                        class="btn btn-ghost btn-xs"
+                        class="btn btn-ghost btn-sm"
                         data-testid="escalation-add"
                         disabled=move || busy.get() || !write.get()
                         on:click=add_step
@@ -437,7 +437,7 @@ pub fn EscalationPage(
                         "Add a rung"
                     </button>
                     <button
-                        class="btn btn-primary btn-xs"
+                        class="btn btn-primary btn-sm"
                         data-testid="escalation-save"
                         disabled=move || busy.get() || !write.get() || on_save.is_none()
                         title=move || if write.get() { Default::default() } else { NO_WRITE }
