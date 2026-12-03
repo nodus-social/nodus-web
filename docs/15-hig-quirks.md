@@ -13,15 +13,15 @@ extraction method.
   `reference/palette.html`. All URLs in the conformance doc are the live ones.
 - **Selects with dynamic options are invisible to source counting.** A `<select>` whose options are
   rendered by `<For>` has one literal `<option>` in source. The `<select>` count (28) is exact; the
-  "fewer than three options" count (4) covers only statically written option lists. A live DOM pass
-  over the admin and moderation screens would raise it.
+  "fewer than three options" count (4) was inflated by two selects whose literal default option sits
+  beside a `<For>` list (scanners, accounts); only domains and federation really had two.
 - **Heading sample is a lower bound.** The 38 heading labels were extracted from view code that
   renders `<h1>/<h2>/<h3>`; headings built from a dynamic expression were skipped. "16 of 38" is
   therefore "16 of the sample", not "16 of all headings".
-- **Two shell implementations coexist.** The compiled stylesheet carries a `.nodus-shell` grid with a
-  `68rem` breakpoint, while `crates/ui/src/components/frame/mod.rs:84` expresses the same shell with
-  Tailwind `xl` (`80rem`). If both are live, the layout has two thresholds 12 rem apart — relevant to
-  A5 (no animation on layout swap) and worth a follow-up look by whoever owns the shell.
+- **Only one shell threshold was ever live.** The compiled stylesheet carried a `.nodus-shell` grid
+  with a `68rem` breakpoint, but no element applied the class; `frame/mod.rs:84` expresses the shell
+  with Tailwind `xl` (`80rem`). The dead grid was removed and the live gutters now animate in at
+  `80rem`.
 - **`btn-xs` is 24 px, not "small by accident".** daisyUI computes it as `--size-field * 6` with
   `--size-field: .25rem` in `crates/web-shared/style/theme.css`; the 44 px floor used in the
   conformance doc is an inferred WCAG 2.5.5 threshold, stated as such because the HIG gives no px

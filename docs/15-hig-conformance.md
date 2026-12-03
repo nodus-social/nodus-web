@@ -95,7 +95,7 @@ Page: <https://developer.gnome.org/hig/guidelines/ui-icons.html>
 | ID | HIG rule | Where | Verdict |
 | --- | --- | --- | --- |
 | U1 | Use symbolic, monochrome icons that inherit the foreground colour. | `crates/ui/src/components/icon.rs`, all icons stroke `currentColor` at 24 px | `compliant`. |
-| U2 | Icons and labels together only when both are needed; icon-only controls need an accessible name. | 135 `aria-label` attributes; 210 `title` attributes; icon-only buttons in `rail/mod.rs`, `frame/mod.rs` | `compliant` (inferred) — icon-only controls carry `aria-label`; the count of icon-only controls without a name was not exhaustively established. |
+| U2 | Icons and labels together only when both are needed; icon-only controls need an accessible name. | 179 `aria-label`; 208 `title`; icon-only buttons in `rail/mod.rs`, `frame/mod.rs`; `a11y_guard.rs` | `compliant` — the scan found one icon-only control whose only name was a `title` (the shared status verb, drawn four times per post); it now carries `aria-label=title`. Every other icon-only control already had visible or ARIA text, and the guard fails an unnamed one. |
 | U3 | Don't use icons as decoration; they should aid recognition. | Rail and bottom bar pair icon + label; icon-only actions are verbs | `compliant`. |
 | U4 | Keep icon metaphors standard (a magnifier means search, not filter). | `icon.rs` uses conventional names (`search`, `close`, `chevron-*`) | `compliant` (inferred — sampled, not exhaustively checked). |
 
@@ -108,7 +108,7 @@ Page: <https://developer.gnome.org/hig/guidelines/ui-styling.html>
 | S1 | Light style is the default; dark is acceptable for image-rich apps. | `crates/web-shared/style/theme.css` `[data-theme=light]` at line 80 is the `:root` default | `compliant`. |
 | S2 | Follow the system style. | `crates/web-client/src/theme.rs:15` `const QUERY: &str = "(prefers-color-scheme: dark)"`; `theme.rs:44` writes `data-theme`; `crates/web-client/src/boot.rs:30` calls `follow_system()` | `compliant`. |
 | S3 | A per-app preference should offer light, dark and follow-system. | Settings → Appearance edits session banners and nav groups only (`crates/web-client/src/routes/settings/mod.rs:117-130`); the page itself says "This instance does not store a per-account appearance; this app keeps its own style in this browser." | `violating` — there is no in-app light/dark/follow-system control; the only switch is the OS preference. |
-| S4 | Test and support high-contrast mode. | `grep prefers-contrast` → 0; `forced-colors` → 0; `theme.css` defines only light and dark | `violating` (inferred: absence of any high-contrast branch is the evidence; no manual test record exists). |
+| S4 | Test and support high-contrast mode. | `crates/web-shared/style/theme.css:182` `@media (prefers-contrast: more)` and `:210` `@media (forced-colors: active)` | `compliant` — the contrast branch pushes the existing text, border, primary and error tokens to the ends of their ranges rather than introducing a palette; the forced-colours branch drops shadows, follows `currentColor` for borders and keeps a `CanvasText` focus ring. A guard pins both branches. |
 | S5 | Keep custom styling minimal; reuse style classes and colour variables so they adapt. | Semantic daisyUI roles (`bg-base-100`, `text-error`) throughout; `theme.css` holds oklch tokens; hand-painted exceptions are the arbitrary sizes in T2 | `compliant` — with the T2 exception. |
 | S6 | Never use colour as the only way to distinguish information. | Status text plus colour (`text-error`, `badge-*` with labels); rail state carries `aria-current` and `opacity-60` | `compliant` (inferred — badge text accompanies colour in the sampled cases). |
 | S7 | No flashing or blinking. | No blinking animation; MFM user-content animations are gated by `@media (prefers-reduced-motion: reduce)` in `app.css` | `compliant`. |
@@ -167,7 +167,7 @@ Page: <https://developer.gnome.org/hig/guidelines/adaptive.html>
 | A2 | 1024×600 minimum desktop, 360×294 phone. | Base layout is single-column; bottom bar labels are `text-[0.7rem]` to fit five cells on a 320 px screen (comment in `shell/mod.rs` above `BarCell`) | `compliant`. |
 | A3 | Constrain content with a maximum width so lines do not grow uncomfortably long. | Centre column `max-w-6xl` and grid middle track `minmax(0,72rem)` (`frame/mod.rs:84,88`); prose blocks use `max-w-2xl`/`max-w-3xl` | `compliant`. |
 | A4 | Breakpoints swap layouts rather than hiding function. | At `xl` the side columns become visible (`frame/mod.rs:132,170`), the bottom bar is hidden (`shell/mod.rs:126`), and the mobile `<header>` is hidden (`frame/mod.rs:101`). Nothing becomes unreachable | `compliant` (inferred — the More sheet covers the rail destinations). |
-| A5 | Resizing must be smooth: "widgets should not jump around or disappear without an animation." | Two threshold swaps (`68rem` in the compiled `.nodus-shell` rule, `80rem` for Tailwind `xl`) with no transition on the grid or the bar | `violating` — 2 breakpoints where whole columns appear/disappear instantly. |
+| A5 | Resizing must be smooth: "widgets should not jump around or disappear without an animation." | One live threshold: Tailwind `xl` (80rem) in `crates/ui/src/components/frame/mod.rs:84` and `crates/ui/src/components/shell/mod.rs:126`; the gutter columns fade in under `@media (min-width: 80rem)` in `crates/web-shared/style/theme.css:138` | `compliant` — the audit's two thresholds did not both exist: the `68rem` `.nodus-shell` rule was applied by nothing and has been removed, so only `xl` swaps the layout. The gutters now animate in; the grid track change itself is not interpolable, and the bottom bar still leaves with `display:none`, which no transition can animate. |
 | A6 | Lists scale well. | Feeds, notification lists and admin tables are list/row layouts with `min-w-0` and truncation | `compliant`. |
 
 ### 1.11 Accessibility
@@ -176,14 +176,14 @@ Page: <https://developer.gnome.org/hig/guidelines/accessibility.html>
 
 | ID | HIG rule | Where | Verdict |
 | --- | --- | --- | --- |
-| C1 | Every control needs an accessible name. | 47 `<label>` for 105 `<input>`; 72 placeholders; 135 `aria-label` | `violating` (inferred) — placeholder-only fields have no persistent name once text is entered; the HIG's text-field page explicitly warns about this (TF2). |
+| C1 | Every control needs an accessible name. | 51 `<label>` for 107 `<input>`; 71 placeholders; 179 `aria-label`; `crates/ui/src/a11y_guard.rs` | `compliant` — the 39 placeholder-only fields in settings, compose, moderation, admin, search and lists carry a persistent `aria-label`, and the two hidden file inputs are named by what they upload. Placeholders remain only as examples (TF2). |
 | C2 | Keyboard reachability and focus order. | See K1/K2 | `violating`. |
 | C3 | Don't convey information by colour alone. | See S6 | `compliant`. |
 | C4 | Announce dynamic changes. | 52 `role="alert"`, 27 `role="status"`, 1 `aria-live` | `compliant` (inferred; `role=alert` alone is the live-region mechanism). |
 | C5 | Respect the user's font size and zoom. | `text-[10px]` and rem-based sizes; no `font-size` lock on `html`; browser zoom works | `compliant` with T2 exception. |
-| C6 | Provide a skip link / landmark structure. | `<main>` exists in `frame/mod.rs:158`; no skip link | `violating` (inferred, low) — one landmark is present, but there is no bypass for the rail's link list. |
+| C6 | Provide a skip link / landmark structure. | Skip link before the frame's nav in `crates/ui/src/components/frame/mod.rs:103`; `<main id="main" tabindex="-1">` at `:169`; the rail's list and the bottom bar sit outside `main` | `compliant` — the first focusable element jumps to the main region, is visible on focus, and a unit test asserts it precedes the rail. |
 | C7 | Don't autoplay motion or sound. | No autoplay media; video players are user-initiated | `compliant`. |
-| C8 | Test with a screen reader. | No automated guard; `e2e/tests/` has no a11y assertions | `violating` (process, inferred) — nothing in CI would catch a regression in names or focus order. |
+| C8 | Test with a screen reader. | `crates/ui/src/a11y_guard.rs` runs in CI; `e2e/tests/` still has no browser a11y assertions | `violating` (process) — the name and icon-only halves are now guarded, but nothing runs a screen reader or asserts focus order in the browser. |
 
 ---
 
@@ -384,7 +384,7 @@ Pages: <https://developer.gnome.org/hig/patterns/controls/switches.html>,
 | SW3 | Don't use a switch for an action that needs a confirm step. | Sync disable opens a dialog instead (`settings/sync/mod.rs:167`) | `compliant`. |
 | CB1 | Checkboxes for independent options; label sentence-cased. | 24 `type="checkbox"`; labels sentence-cased | `compliant`. |
 | CB2 | Don't use a checkbox where a switch is meant. | 24 checkboxes, of which 13 are switches; the remaining 11 are multi-select lists (drive, moderation) | `compliant` (inferred). |
-| RB1 | Radio buttons for exclusive choices, all options visible. | Only 2 `type="radio"` in the whole client; exclusive choices use `select` (28) | `violating` — the HIG explicitly says to use radio/toggle buttons instead of a two-item drop-down (DD1). |
+| RB1 | Radio buttons for exclusive choices, all options visible. | Two-way exclusive choices use linked `join-item` buttons with `aria-pressed` (`admin/domains/mod.rs:694`, `moderation/federation/mod.rs:464`); longer lists stay in `select` | `compliant` — no two-option drop-down remains. |
 | RB2 | Radio groups have a group label. | 2 radios, no visible `radiogroup` role | `violating` (inferred). |
 
 ### 2.18 Text fields
@@ -406,7 +406,7 @@ Page: <https://developer.gnome.org/hig/patterns/controls/drop-downs.html>
 
 | ID | HIG rule | Where | Verdict |
 | --- | --- | --- | --- |
-| DD1 | "Do not use drop-down lists with fewer than three items. To offer a choice of two options, use radio or toggle buttons." | 28 `<select>`; 4 have exactly two static options: `admin/domains/mod.rs:688`, `admin/scanners/mod.rs:368`, `moderation/accounts/mod.rs:986`, `moderation/federation/mod.rs:458` | `violating` — 4 confirmed two-option selects. (Options rendered by `<For>` are invisible to this count; see quirks.) |
+| DD1 | "Do not use drop-down lists with fewer than three items. To offer a choice of two options, use radio or toggle buttons." | 26 `<select>`; 0 with exactly two options. Domains format and federation action are linked toggles at `admin/domains/mod.rs:694` and `moderation/federation/mod.rs:464` | `compliant` — the audit's four were two real cases (both converted in `3b0ca4c`) and two false positives: scanners' content-set and accounts' warning-preset selects carry one literal `<option>` plus a `<For>` list, so they render many options, not two. |
 | DD2 | Label drop-downs in sentence case; sentence-case items. | Sampled select labels/options are sentence-cased | `compliant` (inferred). |
 | DD3 | Access keys for labels and items. | 0 access keys | `n/a` — web. |
 
@@ -467,10 +467,25 @@ class swap) or a design decision that needs the operator.
 | 7 | Actions hidden until hover (P2/P4) | **3** sites (1 fully keyboard-unreachable) | Medium-high: rail pin/hide is unusable on touch and by keyboard. | Mechanical for the two opacity cases; design decision for the rail verbs (always-visible menu button). | None. |
 | 8 | `btn-xs` targets at 24 px (P1) | **23** | Medium: admin/moderation screens on touch. | Mechanical: `btn-xs` → `btn-sm`, adjust density. | None. |
 | 9 | Missing focus indicators on custom interactive elements (K2) | **4** clickable divs, **1** custom focus ring, **0** `tabindex` | Medium: keyboard users lose their place. | Mechanical (add `focus-visible` ring + `tabindex`/`role` or convert to `<button>`). | None. |
-| 10 | No high-contrast branch (S4) | **0** `prefers-contrast`/`forced-colors` rules | Medium: low-vision users. | Design decision: define high-contrast token overrides; test forced-colors. | None. |
-| 11 | Two-option drop-downs instead of radios/toggles (DD1/RB1) | **4** static selects | Low-medium: admin filters. | Mechanical: swap to a linked toggle group. | `e2e/tests/admin-console.spec.mjs`. |
-| 12 | Native `title` tooltips as the only explanation (TT2) | **210** | Low individually, broad: no touch or keyboard tooltip. | Design decision: adopt a tooltip primitive or rely on visible labels; mechanical for icon-only buttons. | None. |
+| 10 | No high-contrast branch (S4) | **0** rules before the fix; **2** media branches now | Medium: low-vision users. | Done: same tokens strengthened, forced colours respected. | `a11y_guard.rs::the_theme_has_high_contrast_and_forced_colours_branches`. |
+| 11 | Two-option drop-downs instead of radios/toggles (DD1/RB1) | **0** remain; audit's 4 = 2 real (converted in `3b0ca4c`) + 2 miscounted dynamic lists | Low-medium: admin filters. | Done: both real cases are linked `aria-pressed` toggles. | `e2e/tests/admin-console.spec.mjs`. |
+| 12 | Native `title` tooltips as the only explanation (TT2) | **208** `title` attributes; **1** icon-only control used `title` as its only explanation (status `verb()`, four instances per post), now `aria-label` | Low individually, broad: no touch or keyboard tooltip. | Policy recorded below; visible labels preferred, `aria-label` required when there is no visible text. | `a11y_guard.rs::every_icon_only_control_has_an_accessible_name`. |
 | 13 | Content buttons pair icon and label outside header bars (B1) | sampled in drive/admin toolbars | Low. | Mechanical. | `e2e/tests/drive.spec.mjs`. |
+
+
+**Tooltip policy (row 12).** A native `title` is a hint, not an explanation: it never appears on
+touch and is unreliable for keyboards, so it may only supplement a name.
+
+- An icon-only control carries an `aria-label`; `title` alone does not name it.
+- A `title` may repeat the visible label or add a shortcut, but nothing a reader needs may live
+  only in a `title`.
+- A visible label is preferred over any tooltip; when the label is hidden for space, the accessible
+  name must still exist in ARIA.
+
+The mechanical scan found one control whose only explanation was a `title` — the status verb helper,
+which draws reply, boost, favourite and bookmark on every post. It now has `aria-label=title`; the
+remaining 208 `title` attributes sit on controls that already have visible or ARIA text. Converting
+those to a rich tooltip primitive is a design decision left open.
 
 **Violations deliberately not ranked higher because they are conditional:** the 42 `btn-primary`
 occurrences include mutually exclusive branches (e.g. a row's edit and save buttons), so the per-view
@@ -502,9 +517,10 @@ count in #3 is an upper bound on what a reader sees at once.
   `grep -rn 'btn-xs'`, `grep -rn 'role="dialog"'`, `grep -rn 'focus-visible'`.
 - The heading sample (38 labels) was extracted from `<h1|h2|h3>` view code, skipping dynamic text.
   It is a lower bound on the heading population.
-- Selects with options rendered by `<For>` cannot be counted from source; only statically written
-  `<option>` lists were counted (4 two-option selects). This is recorded in
-  `15-hig-quirks.md`.
+- Selects with options rendered by `<For>` cannot be counted from source by counting `<option>`
+  tags: a literal default option plus a `<For>` list reads as two. Two of the audit's four
+  "two-option" selects were this shape; only domains and federation really had two. This is
+  recorded in `15-hig-quirks.md`.
 - No container, build or browser run was performed for this audit; every verdict is source- or
   page-based. Where a verdict says `inferred`, the HIG sentence could not be extracted verbatim or
   the mapping required judgement.
@@ -512,7 +528,7 @@ count in #3 is an upper bound on what a reader sees at once.
 ## Tally
 
 169 rules mapped in the tables. Verdicts, counted once per rule by its first verdict:
-**90 compliant**, **61 violating**, **18 n/a**. Rows with a split verdict
+**96 compliant**, **55 violating**, **18 n/a**. Rows with a split verdict
 (e.g. "compliant on coverage, violating on modality") are counted by their first verdict only.
 
 | Section | Rules | Violating |
