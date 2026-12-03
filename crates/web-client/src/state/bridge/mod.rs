@@ -38,6 +38,7 @@ pub mod accounts;
 pub mod actions;
 pub mod capabilities;
 pub mod media;
+pub mod migration;
 pub mod misskey;
 pub(crate) mod profile_banners;
 pub(crate) mod profile_media;

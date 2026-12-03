@@ -19,6 +19,7 @@ use crate::state::bridge::{revision, style as bridge_style, with_sdk};
 mod accounts;
 mod export;
 mod media;
+mod migration;
 mod people;
 mod preferences;
 mod refusal;
@@ -48,6 +49,7 @@ use feeds::FeedsCard;
 use filters::FiltersCard;
 use instance::InstanceCard;
 use media::MediaLibraryScreen;
+use migration::MigrationCard;
 use moderation::ModerationLinks;
 use people::{SettingsPeople, Which};
 use preferences::PreferencesCard;
@@ -90,6 +92,7 @@ pub fn SettingsBody(section: SettingsSection) -> impl IntoView {
     view! {
             <Show when=move || section == SettingsSection::Account>
                 <SessionCard host=host acct=acct/>
+                <MigrationCard/>
                 <AccountsCard/>
                 <ModerationLinks/>
             </Show>

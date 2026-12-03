@@ -13,6 +13,7 @@
 //! tabs, the status list, then whatever the screen adds under it.
 
 use crate::pages::settings::form::{ProfileField, ProfileImage, is_link};
+use crate::pages::settings::migration::MovedTarget;
 use leptos::prelude::*;
 use nodus_client_core::model::{Account, Relationship, Status};
 use nodus_ui::session_style::{BannerRegionKind, PublishedStyle};
@@ -148,6 +149,9 @@ pub fn ProfilePage(
     }
     let name = display_name(&account.display_name, &account.acct);
     let handle = format!("@{}", account.acct);
+    // A move is a redirect the reader can choose to follow: the old profile stays, and this
+    // notice is the only place the target is named.
+    let moved = account.moved_to.as_ref().map(MovedTarget::of);
     let counts = format!(
         "{} posts · {} following · {} followers",
         account.statuses_count, account.following_count, account.followers_count,
@@ -242,6 +246,31 @@ pub fn ProfilePage(
                         <div class="min-w-0 flex-1">
                             <h1 class="truncate text-lg font-semibold">{name}</h1>
                             <p class="truncate text-sm opacity-60">{handle}</p>
+                            {moved
+                                .map(|target| {
+                                    let MovedTarget { label, href } = target;
+                                    view! {
+                                        <div
+                                            class="mt-2 rounded-box border border-warning/40 bg-warning/10 p-3 text-sm"
+                                            data-profile-moved=""
+                                        >
+                                            <p>
+                                                "This account has moved to "
+                                                {match href {
+                                                    Some(href) => {
+                                                        view! { <a class="link" href=href>{label}</a> }
+                                                            .into_any()
+                                                    }
+                                                    None => view! { <span>{label}</span> }.into_any(),
+                                                }}
+                                                "."
+                                            </p>
+                                            <p class="mt-1 text-xs opacity-70">
+                                                "Follow the new account to keep seeing its posts; this profile is a redirect."
+                                            </p>
+                                        </div>
+                                    }
+                                })}
                             <p class="mt-2 text-xs opacity-60">{counts}</p>
                         </div>
                     </div>
@@ -511,7 +540,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use leptos::prelude::{Callback, Owner, RenderHtml as _, Signal};
-    use nodus_client_core::model::Account;
+    use nodus_client_core::model::{Account, MovedAccount};
     use nodus_ui::session_style::BannerRegionKind;
 
     use crate::pages::settings::form::ProfileImage;
@@ -624,6 +653,27 @@ mod tests {
             also_known_as: Vec::new(),
             moved_to: None,
         }
+    }
+
+    #[test]
+    fn a_moved_profile_names_the_target_and_links_to_it() {
+        let mut account = account_with_picture();
+        account.moved_to = Some(MovedAccount {
+            id: "https://example.social/users/heir".to_owned(),
+            uri: "https://example.social/users/heir".to_owned(),
+            url: "https://example.social/@heir".to_owned(),
+            username: "heir".to_owned(),
+            acct: "heir@example.social".to_owned(),
+            domain: "example.social".to_owned(),
+        });
+        let html = render_profile(account);
+        assert!(html.contains("This account has moved to"), "{html}");
+        assert!(html.contains("@heir@example.social"), "{html}");
+        assert!(
+            html.contains("href=\"/accounts/example.social/heir\""),
+            "{html}"
+        );
+        assert!(html.contains("data-profile-moved"), "{html}");
     }
 
     fn render_profile_note(note: &str) -> String {
