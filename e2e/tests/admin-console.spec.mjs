@@ -961,7 +961,9 @@ test('an instance whose features omit admin_rules serves no instance-rules page'
   await page.goto('/admin/rules')
   await hydrated(page)
 
-  await expect(page.getByRole('tab', { name: 'Instance rules' })).toHaveCount(0)
+  await expect(
+    page.locator('nav[aria-label="Administration"] a[href="/admin/rules"]'),
+  ).toHaveCount(0)
   await expect(page.getByText(/does not serve the instance-rules view/)).toBeVisible()
 })
 
@@ -1052,7 +1054,9 @@ test('an instance whose features omit admin_escalation serves no escalation page
   await page.goto('/admin/escalation')
   await hydrated(page)
 
-  await expect(page.getByRole('tab', { name: 'Escalation' })).toHaveCount(0)
+  await expect(
+    page.locator('nav[aria-label="Administration"] a[href="/admin/escalation"]'),
+  ).toHaveCount(0)
   await expect(page.getByText(/does not serve the escalation view/)).toBeVisible()
 })
 
@@ -1302,7 +1306,9 @@ test('an instance without admin_federation offers no deliveries page', async ({ 
   await page.goto('/admin/federation')
   await hydrated(page)
 
-  await expect(page.getByRole('tab', { name: 'Deliveries' })).toHaveCount(0)
+  await expect(
+    page.locator('nav[aria-label="Administration"] a[href="/admin/federation"]'),
+  ).toHaveCount(0)
   await expect(page.getByText(/does not serve the federation-deliveries view/)).toBeVisible()
 })
 

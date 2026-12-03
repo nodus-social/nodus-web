@@ -1,4 +1,4 @@
-//! Staff routes: the page, its gate and its strip, with whatever the runtime holds.
+//! Staff routes: the page, its gate and its section chrome, with whatever the runtime holds.
 //!
 //! The section bodies arrive as the page's child, so the browser can put a bridge-backed
 //! panel there and the stateless paint can put the same page's own unavailable note.

@@ -6,15 +6,15 @@
 //! moderator who is not an administrator should not have to read server levers to find the
 //! report queue.
 //!
-//! The area — heading, gate, strip — is one tree for both paints; each section's body arrives
-//! as `children`, because a body reads its own numbers and a page may not fetch.
+//! The area — heading, gate and grouped sidebar — is one tree for both paints; each section's
+//! body arrives as `children`, because a body reads its own numbers and a page may not fetch.
 
 use leptos::prelude::*;
 
-use crate::chrome::section_strip::SectionTab;
-use crate::chrome::{SectionStrip, StaffGate, StaffStanding};
-use crate::icons::Icon;
-use crate::{PageHeader, Screen};
+use crate::PageHeader;
+use crate::chrome::{StaffGate, StaffStanding};
+
+use self::nav::AdminNav;
 
 pub mod announcements;
 pub mod audit;
@@ -22,6 +22,7 @@ pub mod domains;
 pub mod email;
 pub mod escalation;
 pub mod federation;
+pub mod nav;
 pub mod overview;
 pub mod protocol;
 pub mod relays;
@@ -65,7 +66,10 @@ pub enum Section {
 }
 
 impl Section {
-    /// Every section, in the order the strip shows them.
+    /// Every section, in the order the area has always listed them.
+    ///
+    /// The sidebar regroups these without renaming any; the order here is what keeps each
+    /// group's rows in the order operators already know.
     pub const ALL: [Self; 14] = [
         Self::Overview,
         Self::Scanners,
@@ -83,7 +87,7 @@ impl Section {
         Self::SettingsTransfer,
     ];
 
-    /// The last path segment, which is also the strip's key.
+    /// The last path segment, which is also the sidebar link's key.
     #[must_use]
     pub const fn slug(self) -> &'static str {
         match self {
@@ -113,7 +117,7 @@ impl Section {
             .unwrap_or(Self::Overview)
     }
 
-    /// The word on the tab.
+    /// The word on the sidebar row.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -160,37 +164,6 @@ impl Section {
             }
         }
     }
-
-    /// The drawing beside the label.
-    #[must_use]
-    pub const fn icon(self) -> Icon {
-        match self {
-            Self::Overview | Self::Protocol => Icon::Globe,
-            Self::Scanners => Icon::Shield,
-            Self::Domains => Icon::Link,
-            Self::Relays => Icon::Globe,
-            Self::Email => Icon::Mail,
-            Self::Replies => Icon::Pen,
-            Self::Escalation => Icon::Shield,
-            Self::Federation => Icon::Link,
-            Self::Announcements => Icon::Bell,
-            Self::Rules => Icon::List,
-            Self::Audit => Icon::List,
-            Self::Topology => Icon::List,
-            Self::SettingsTransfer => Icon::List,
-        }
-    }
-
-    /// The tab the strip draws for this section.
-    #[must_use]
-    pub fn tab(self) -> SectionTab {
-        SectionTab {
-            slug: self.slug().to_owned(),
-            label: self.label().to_owned(),
-            hint: self.hint().to_owned(),
-            icon: self.icon(),
-        }
-    }
 }
 
 /// The administration area for one section.
@@ -207,9 +180,9 @@ pub fn AdminPage(
     standing: Signal<Option<StaffStanding>>,
     /// The section slugs the instance advertises, or `None` for all of them.
     ///
-    /// The `/api/v1/meta` answer arrives after the first paint, so this is a signal: a strip
+    /// The `/api/v1/meta` answer arrives after the first paint, so this is a signal: a sidebar
     /// frozen at the first paint would keep offering a section the instance does not serve.
-    /// The server, which has no probe, passes nothing and draws every tab.
+    /// The server, which has no probe, passes nothing and draws every link.
     #[prop(optional_no_strip)]
     shown: Option<Signal<Vec<String>>>,
     /// Asks for the wider token, then retries the probe. Absent where nobody can ask.
@@ -231,21 +204,15 @@ pub fn AdminPage(
     children: ChildrenFn,
 ) -> impl IntoView {
     let here = Section::of(&active);
-    // The strip itself is reactive: `children` is a `ChildrenFn` and the filter reads a
-    // signal, so a section the instance advertises later appears without a reload.
-    let tabs = Signal::derive(move || {
-        Section::ALL
-            .iter()
-            .filter(|section| match shown {
-                None => true,
-                Some(shown) => shown.get().iter().any(|slug| slug == section.slug()),
-            })
-            .map(|section| section.tab())
-            .collect::<Vec<SectionTab>>()
+    let here_signal = Signal::derive(move || here);
+    // The sidebar is reactive: `children` is a `ChildrenFn` and the filter reads a signal,
+    // so a section the instance advertises later appears without a reload.
+    let navigate = on_navigate.map(|navigate| {
+        Callback::new(move |section: Section| navigate.run(section.slug().to_owned()))
     });
 
     view! {
-        <Screen>
+        <section class="mx-auto flex w-full max-w-5xl flex-col gap-3 px-2">
             <PageHeader
                 title="Administration"
                 description="This instance: what it counted, who it talks to, what it says"
@@ -258,14 +225,15 @@ pub fn AdminPage(
                 error=error
                 granting=granting
             >
-                <SectionStrip
-                    base="/admin"
-                    tabs=tabs
-                    active=here.slug()
-                    on_navigate=on_navigate
-                />
-                {children()}
+                <div class="grid w-full grid-cols-1 gap-4 xl:grid-cols-[12rem_minmax(0,1fr)] xl:gap-6">
+                    <div class="min-w-0 xl:col-start-1 xl:row-span-2">
+                        <AdminNav section=here_signal shown=shown on_navigate=navigate/>
+                    </div>
+                    <div class="flex min-w-0 max-w-2xl flex-col gap-3 xl:col-start-2">
+                        {children()}
+                    </div>
+                </div>
             </StaffGate>
-        </Screen>
+        </section>
     }
 }

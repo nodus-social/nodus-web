@@ -37,21 +37,21 @@ const MODERATION = [
   'Rules',
 ]
 
-/** The sections the administration screen offers, in reading order. */
+/** The sections the administration sidebar offers, in the order its groups draw them. */
 const ADMINISTRATION = [
   'Overview',
-  'Scanners',
-  'Allowed domains',
-  'Relays',
-  'Mail domains',
-  'Canned replies',
-  'Escalation',
-  'Deliveries',
-  'Announcements',
-  'Instance rules',
   'Audit log',
   'System',
   'Protocol',
+  'Allowed domains',
+  'Relays',
+  'Deliveries',
+  'Scanners',
+  'Canned replies',
+  'Escalation',
+  'Announcements',
+  'Instance rules',
+  'Mail domains',
   'Settings transfer',
 ]
 
@@ -209,6 +209,14 @@ async function sections(page) {
     .then((labels) => labels.map((label) => label.trim()).filter(Boolean))
 }
 
+/** The administration sidebar's labels, in grouped order. */
+async function administrationSections(page) {
+  return page
+    .locator('nav[aria-label="Administration"] a')
+    .allInnerTexts()
+    .then((labels) => labels.map((label) => label.trim()).filter(Boolean))
+}
+
 test('a moderator without a grant is asked for one', async ({ page }) => {
   await stubApi(page)
   await adminApi(page)
@@ -271,8 +279,16 @@ test('the administration screen lists the whole console', async ({ page }) => {
   await page.goto('/admin')
   await hydrated(page)
 
-  await expect(page.locator('[role="tablist"] [role="tab"]').first()).toBeVisible()
-  expect(await sections(page)).toEqual(ADMINISTRATION)
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Administration', exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.locator('nav[aria-label="Administration"] a'),
+  ).toHaveCount(ADMINISTRATION.length)
+  expect(await administrationSections(page)).toEqual(ADMINISTRATION)
+  await expect(
+    page.locator('nav[aria-label="Administration"] a[aria-current="page"]'),
+  ).toHaveCount(1)
 })
 
 test('an opted-in browser keeps the grant it was given', async ({ page }) => {
@@ -341,12 +357,17 @@ test('a moderator is offered both doors, with the administrator sections gated',
   // Scans is administrator-only, so a moderator's strip leaves it out.
   expect(await sections(page)).toEqual(MODERATION.filter((name) => name !== 'Scans'))
 
-  // The administration area opens for staff, and its strip keeps only the sections a
+  // The administration area opens for staff, and its sidebar keeps only the sections a
   // moderator's role can actually read: scanners and mail-domain blocks are dropped.
   await page.goto('/admin/overview')
   await hydrated(page)
-  await expect(page.locator('[role="tablist"] [role="tab"]').first()).toBeVisible()
-  expect(await sections(page)).toEqual(
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Administration', exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.locator('nav[aria-label="Administration"] a'),
+  ).toHaveCount(ADMINISTRATION.length - 2)
+  expect(await administrationSections(page)).toEqual(
     ADMINISTRATION.filter((name) => name !== 'Scanners' && name !== 'Mail domains'),
   )
 })
@@ -366,8 +387,16 @@ test('an administrator is offered both doors and the whole console', async ({ pa
 
   await page.goto('/admin')
   await hydrated(page)
-  await expect(page.locator('[role="tablist"] [role="tab"]').first()).toBeVisible()
-  expect(await sections(page)).toEqual(ADMINISTRATION)
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Administration', exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.locator('nav[aria-label="Administration"] a'),
+  ).toHaveCount(ADMINISTRATION.length)
+  expect(await administrationSections(page)).toEqual(ADMINISTRATION)
+  await expect(
+    page.locator('nav[aria-label="Administration"] a[aria-current="page"]'),
+  ).toHaveCount(1)
 })
 
 test('an instance whose features omit admin_scanners explains that page and keeps the rest', async ({
@@ -381,12 +410,16 @@ test('an instance whose features omit admin_scanners explains that page and keep
   await page.goto('/admin/scanners')
   await hydrated(page)
 
-  // The scanner page is its own capability, so omitting it leaves the area alone: the tab
+  // The scanner page is its own capability, so omitting it leaves the area alone: the link
   // is not drawn and the address says why rather than showing a panel that can never fill,
-  // while every page the instance does serve still has its tab.
-  await expect(page.getByRole('tab', { name: 'Scanners' })).toHaveCount(0)
+  // while every page the instance does serve still has its link.
+  await expect(
+    page.locator('nav[aria-label="Administration"] a[href="/admin/scanners"]'),
+  ).toHaveCount(0)
   await expect(page.getByText(/does not serve the scanners view/)).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Allowed domains' })).toBeVisible()
+  await expect(
+    page.locator('nav[aria-label="Administration"] a[href="/admin/domains"]'),
+  ).toHaveCount(1)
 })
 
 test('a grant without admin:write is shown the controls it cannot use', async ({ page }) => {

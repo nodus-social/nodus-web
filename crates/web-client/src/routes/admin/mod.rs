@@ -6,7 +6,7 @@
 //! moderator who is not an administrator should not have to read server levers to find the
 //! report queue.
 //!
-//! The area — heading, staff gate and section strip — is drawn in `nodus-view`. What stays
+//! The area — heading, staff gate and grouped sidebar — is drawn in `nodus-view`. What stays
 //! here is the staff probe and which section's body to hand the page.
 //!
 //! One more line is drawn here: a moderator who is not an administrator opens the area and
@@ -126,7 +126,7 @@ pub fn Admin(section: String) -> impl IntoView {
     let standing = Signal::derive(move || allowed.get().as_ref().map(standing_of));
     // Which door this account walks through. The instance's own levers are split: scanners
     // and mail-domain blocks answer only an administrator, while audit, announcements,
-    // deliveries, exports and telemetry logs are served to moderators too. The tab strip
+    // deliveries, exports and telemetry logs are served to moderators too. The sidebar
     // and the section bodies read this, not the grant's scopes.
     let administrator = Signal::derive(move || {
         matches!(
