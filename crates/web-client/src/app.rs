@@ -161,6 +161,14 @@ pub(crate) fn App() -> impl IntoView {
         }
     });
 
+    // The account on show may have published banners for the frame's gutter tracks, which
+    // the page inside the centre column cannot reach; the static bundle builds its own root
+    // (`shell_root` is the server-painted one), so it asks for them here too.
+    let published =
+        crate::state::bridge::profile_banners::published_for_frame(Signal::derive(move || {
+            route.get()
+        }));
+
     view! {
         <nodus_ui::Frame
             signed_in=Signal::derive(move || signed_in.get())
@@ -207,6 +215,7 @@ pub(crate) fn App() -> impl IntoView {
             }))
             notice=Some(Signal::derive(move || crate::state::bridge::style::notice().get()))
             notices=Some(notice_door)
+            published=Some(published)
             inner=std::sync::Arc::new(move || {
                 // One match, in `crate::dispatch`: the adopted shell root draws the same
                 // arms once the reader navigates off the screen the document painted.

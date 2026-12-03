@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use leptos::prelude::*;
 use nodus_ui::components::CardRenderer;
-use nodus_ui::session_style::PublishedStyle;
 
 use crate::router::{self, Route};
 
@@ -76,41 +75,10 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
         Some(screens.draw(target))
     });
     let runtime = crate::state::runtime::runtime();
-    // The account the address names may have published banners for readers. They are drawn
-    // in the frame's gutter tracks, which the profile screen cannot reach from inside the
-    // centre column, so the root reads them and hands them to the frame; the profile's own
-    // read of the same URL joins this one through the bridge's cache rather than fetching
-    // twice. The callback is owned by the root, not by an effect run: the capability answer
-    // re-runs the effect, and one minted inside it would be disposed before the read answers.
-    let published = RwSignal::new(None::<PublishedStyle>);
-    let banners = crate::state::bridge::profile_banners::reader();
-    let serving = crate::state::bridge::capabilities::serves();
-    let asked = StoredValue::new(None::<String>);
-    let answered = Callback::new(move |style: Option<PublishedStyle>| published.set(style));
-    Effect::new(move |_| {
-        let id = match route.get() {
-            Route::Account(id) if !id.is_empty() => Some(id),
-            _ => None,
-        };
-        let Some(id) = id else {
-            asked.set_value(None);
-            published.set(None);
-            return;
-        };
-        if !nodus_ui::capabilities::reads_public_banners(serving.get().as_ref(), true) {
-            asked.set_value(None);
-            published.set(None);
-            return;
-        }
-        if asked.get_value().as_deref() == Some(id.as_str()) {
-            return;
-        }
-        asked.set_value(Some(id.clone()));
-        // The previous account's banners must not stand in for this one's while its read is
-        // in flight.
-        published.set(None);
-        banners.load.run((id, answered));
-    });
+    // The account the address names may have published banners for the frame's gutter
+    // tracks, which the profile screen cannot reach from inside the centre column, so the
+    // root reads them and hands them to the frame.
+    let published = crate::state::bridge::profile_banners::published_for_frame(route);
     // What the host painted above a timeline: the shared static composer, and only that — the
     // live composer and its tab strip arrive with the dispatched screen after a navigation.
     // On a route that has no header slot (`/lists`) the frame ignores this, exactly as the
@@ -180,7 +148,7 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
             screen=Some(screen)
             staff=Some(Signal::derive(move || staff.get()))
             notices=Some(Signal::derive(move || notices.get()))
-            published=Some(Signal::derive(move || published.get()))
+            published=Some(published)
         />
     }
 }

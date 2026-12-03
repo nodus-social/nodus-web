@@ -12,6 +12,8 @@ use std::collections::HashMap;
 use leptos::prelude::*;
 use nodus_ui::session_style::{PublishedStyle, SessionStyle};
 
+use crate::router::Route;
+
 thread_local! {
     /// The app's one banner reader. Created by [`install`], never inside a render.
     static READER: RefCell<Option<nodus_pages::profile::ProfileBanners>> = const { RefCell::new(None) };
@@ -63,6 +65,59 @@ pub(crate) fn reader() -> nodus_pages::profile::ProfileBanners {
 /// while the first read is out — a remount, or a second surface painting the same profile.
 /// Without this map each of them issued its own identical request; the guard that only holds
 /// while nobody calls twice is not a guard.
+/// The banners the account the address names published, for the frame's gutter tracks.
+///
+/// The frame, not the profile page, owns those tracks: the page sits inside the centre
+/// column and cannot draw in them. Both roots draw that same frame — `App` for the static
+/// bundle and for an adopted `#app`, `ShellRoot` for a document the host painted — so both
+/// ask here rather than carrying a copy of this effect each. The read and its cache are
+/// app-lifetime, so the profile's own read of the same URL joins this one instead of
+/// fetching a second copy.
+///
+/// The read waits for the capability answer instead of spending a request on an instance
+/// that may not serve `style_public`: the static bundle has no island carrying the answer,
+/// so its first frame does not know it yet, and "not asked" must not read as "serves it".
+///
+/// The callback is owned by the root, not by an effect run: the capability answer re-runs
+/// the effect, and one minted inside it would be disposed before the read answers.
+pub(crate) fn published_for_frame(route: Signal<Route>) -> Signal<Option<PublishedStyle>> {
+    let published = RwSignal::new(None::<PublishedStyle>);
+    let banners = reader();
+    let serving = super::capabilities::serves();
+    let asked = StoredValue::new(None::<String>);
+    let answered = Callback::new(move |style: Option<PublishedStyle>| published.set(style));
+    Effect::new(move |_| {
+        let id = match route.get() {
+            Route::Account(id) if !id.is_empty() => Some(id),
+            _ => None,
+        };
+        let Some(at) = serving.get() else {
+            asked.set_value(None);
+            published.set(None);
+            return;
+        };
+        let Some(id) = id else {
+            asked.set_value(None);
+            published.set(None);
+            return;
+        };
+        if !nodus_ui::capabilities::reads_public_banners(Some(&at), true) {
+            asked.set_value(None);
+            published.set(None);
+            return;
+        }
+        if asked.get_value().as_deref() == Some(id.as_str()) {
+            return;
+        }
+        asked.set_value(Some(id.clone()));
+        // The previous account's banners must not stand in for this one's while its read is
+        // in flight.
+        published.set(None);
+        banners.load.run((id, answered));
+    });
+    Signal::derive(move || published.get())
+}
+
 fn load((account_id, done): (String, Callback<Option<PublishedStyle>>)) {
     let Some((transport, url)) = address(&account_id) else {
         // No transport or no address: nothing to read, and nothing to report.
