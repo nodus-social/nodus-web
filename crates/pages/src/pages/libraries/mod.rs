@@ -280,7 +280,10 @@ fn metadata_screen(library: &LibraryView) -> AnyView {
 }
 
 /// The strip: one scroll container, zero gaps, folders flattened into one run.
-#[expect(clippy::too_many_arguments, reason = "the reader passes its handlers through one seam")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the reader passes its handlers through one seam"
+)]
 fn strip_screen(
     library: &LibraryView,
     at: Signal<At>,
@@ -484,8 +487,12 @@ fn spread_view(chapter: &Chapter, spread: Spread, starts: Vec<usize>, library: &
         (None, _) => start + spread.first_page + 1,
     };
     let right_number = start + spread.first_page + 1;
-    let left = left.cloned().map(|page| page_view(&page, left_number, &name));
-    let right = right.cloned().map(|page| page_view(&page, right_number, &name));
+    let left = left
+        .cloned()
+        .map(|page| page_view(&page, left_number, &name));
+    let right = right
+        .cloned()
+        .map(|page| page_view(&page, right_number, &name));
     view! {
         <div
             class="grid h-full grid-cols-2 items-center gap-0"

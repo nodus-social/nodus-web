@@ -5,9 +5,9 @@
 
 use leptos::prelude::*;
 
+use crate::PageHeader;
 use crate::capabilities::UnservedNotice;
 use crate::components::screen::Screen;
-use crate::PageHeader;
 
 use super::nav::{SettingsSection, SettingsTabs};
 

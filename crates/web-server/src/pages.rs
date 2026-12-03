@@ -215,9 +215,7 @@ pub fn render_lists_with_style(
         &reader,
         title,
         &body,
-        Some(
-            serde_json::json!({ "kind": "lists", "items": items, "cursor": null }).to_string(),
-        ),
+        Some(serde_json::json!({ "kind": "lists", "items": items, "cursor": null }).to_string()),
         style,
         &seed,
         hydrated,
@@ -303,19 +301,22 @@ pub(crate) async fn read_page_with_style(
         // The one screen whose whole tree is painted by `nodus-shell`, so the browser can
         // adopt it instead of swapping the paint out. The seed is the data the document
         // already knows; the client reads the same seed back and draws the same frame.
-        ScreenKind::Lists => client.lists().await.map(|items| {
-            render_lists_with_style(
-                assets,
-                acct,
-                staff,
-                path,
-                screen.title,
-                items,
-                style,
-                document::hydrating(),
-            )
-        })
-        .ok(),
+        ScreenKind::Lists => client
+            .lists()
+            .await
+            .map(|items| {
+                render_lists_with_style(
+                    assets,
+                    acct,
+                    staff,
+                    path,
+                    screen.title,
+                    items,
+                    style,
+                    document::hydrating(),
+                )
+            })
+            .ok(),
         ScreenKind::Scheduled => client
             .scheduled()
             .await

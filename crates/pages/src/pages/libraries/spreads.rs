@@ -156,10 +156,26 @@ mod tests {
         assert_eq!(
             book.spreads(),
             &[
-                Spread { chapter: 0, first_page: 0, second_page: Some(1) },
-                Spread { chapter: 0, first_page: 2, second_page: None },
-                Spread { chapter: 1, first_page: 0, second_page: Some(1) },
-                Spread { chapter: 1, first_page: 2, second_page: None },
+                Spread {
+                    chapter: 0,
+                    first_page: 0,
+                    second_page: Some(1)
+                },
+                Spread {
+                    chapter: 0,
+                    first_page: 2,
+                    second_page: None
+                },
+                Spread {
+                    chapter: 1,
+                    first_page: 0,
+                    second_page: Some(1)
+                },
+                Spread {
+                    chapter: 1,
+                    first_page: 2,
+                    second_page: None
+                },
             ]
         );
         // An odd count followed by a page must not pair across the boundary either.
@@ -181,7 +197,11 @@ mod tests {
 
     #[test]
     fn a_spread_holds_only_its_own_pages() {
-        let spread = Spread { chapter: 2, first_page: 0, second_page: Some(1) };
+        let spread = Spread {
+            chapter: 2,
+            first_page: 0,
+            second_page: Some(1),
+        };
         assert!(spread.holds(2, 0));
         assert!(spread.holds(2, 1));
         assert!(!spread.holds(2, 2));

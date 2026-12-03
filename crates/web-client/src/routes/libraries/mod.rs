@@ -475,7 +475,10 @@ fn position_now(
     }
     let book = view.book();
     let spread = book.at(index_of(view, at)?)?;
-    Some((view.chapters[spread.chapter].status_id.clone(), spread.first_page))
+    Some((
+        view.chapters[spread.chapter].status_id.clone(),
+        spread.first_page,
+    ))
 }
 
 /// The status whose section holds the top of the strip's viewport.
@@ -584,7 +587,10 @@ fn preload_around(
             continue;
         };
         let pages = &view.chapters[spread.chapter].pages;
-        for page in [spread.first_page, spread.second_page.unwrap_or(spread.first_page)] {
+        for page in [
+            spread.first_page,
+            spread.second_page.unwrap_or(spread.first_page),
+        ] {
             if let Some(Page::Image(image)) = pages.get(page) {
                 wanted.push(&image.url);
                 if let Some(preview) = &image.preview_url {
@@ -595,7 +601,10 @@ fn preload_around(
     }
     let mut started = Vec::new();
     for url in wanted {
-        if started.iter().any(|image: &HtmlImageElement| image.src().ends_with(url)) {
+        if started
+            .iter()
+            .any(|image: &HtmlImageElement| image.src().ends_with(url))
+        {
             continue;
         }
         if let Ok(image) = HtmlImageElement::new() {

@@ -274,7 +274,9 @@ fn painted_notice(door: super::NoticeDoor, served: Option<&[&str]>) -> String {
     Owner::new().with(|| {
         if let Some(names) = served {
             let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
-            provide_serves(Signal::stored(Some(Capabilities::from_parts("0.1.0", &names))));
+            provide_serves(Signal::stored(Some(Capabilities::from_parts(
+                "0.1.0", &names,
+            ))));
         }
         view! {
             <Rail
