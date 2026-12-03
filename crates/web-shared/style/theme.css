@@ -130,25 +130,26 @@ body {
   --color-error: oklch(70% 0.16 25);
 }
 
-/* The application shell: a rail, a timeline column and, at wide widths, a context
- * column. Written as utilities' companion because no utility can express "three
- * columns that collapse in this order". */
-.nodus-shell {
-  display: grid;
-  grid-template-columns: minmax(4.5rem, 14rem) minmax(0, 1fr);
-  gap: 0;
-  min-height: 100dvh;
-}
-
-@media (min-width: 68rem) {
-  .nodus-shell {
-    grid-template-columns: minmax(14rem, 16rem) minmax(0, 40rem) minmax(0, 1fr);
+/* The gutters are `display: none` below `xl` (80rem, the same threshold as the
+ * three-column grid and the bottom bar), so they cannot be transitioned into place.
+ * A short fade-and-lift when the breakpoint turns them on is what keeps the layout
+ * from blinking a column into existence (HIG adaptive A5). There is one threshold,
+ * not two: the 68rem `.nodus-shell` grid this replaces was never applied. */
+@media (min-width: 80rem) {
+  .nodus-column-in {
+    animation: nodus-column-in 140ms ease-out both;
   }
 }
 
-.nodus-column {
-  min-width: 0;
-  border-inline-end: 1px solid var(--color-base-300);
+@keyframes nodus-column-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.25rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* Instance HTML arrives sanitized but unstyleable by us, so the one thing we do

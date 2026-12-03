@@ -139,7 +139,7 @@ pub fn Frame(
                 // the account on show published: the shell's chrome leads the page it frames,
                 // and the profile's side banners still reach the gutter instead of stacking
                 // under its top banner.
-                <div class="hidden min-w-0 xl:col-start-1 xl:flex xl:flex-col xl:gap-3">
+                <div class="nodus-column-in hidden min-w-0 xl:col-start-1 xl:flex xl:flex-col xl:gap-3">
                     <Show when=move || signed_in.get()>
                         <SessionBanner region=left_region kind=BannerRegionKind::Left editor=editor on_pick=on_pick/>
                     </Show>
@@ -181,7 +181,7 @@ pub fn Frame(
                         />
                     </Show>
                 </div>
-                <div class="hidden min-w-0 xl:col-start-3 xl:ml-auto xl:flex xl:flex-col xl:gap-3">
+                <div class="nodus-column-in hidden min-w-0 xl:col-start-3 xl:ml-auto xl:flex xl:flex-col xl:gap-3">
                     <Show when=move || signed_in.get()>
                         <SessionBanner region=right_region kind=BannerRegionKind::Right editor=editor on_pick=on_pick/>
                     </Show>
