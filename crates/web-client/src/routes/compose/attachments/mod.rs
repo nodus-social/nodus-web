@@ -17,7 +17,6 @@ use nodus_pages::pages::compose::attachments::{
     Attachments as AttachmentList, AttachmentsProps as AttachmentListProps,
 };
 use nodus_ui::Dialog;
-use nodus_ui::icons::Icon;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
@@ -235,25 +234,23 @@ pub fn Attachments(
             {show_button.then(|| view! {
                 <button
                     type="button"
-                    class="btn btn-outline btn-sm gap-1 border-dashed max-sm:btn-square"
+                    class="btn btn-outline btn-sm border-dashed"
                     title="Add media"
                     aria-label="Add media"
                     disabled=move || uploading.get()
                     on:click=move |_| request_pick()
                 >
-                    <Icon icon=Icon::Image/>
-                    <span class="max-sm:hidden">"Media"</span>
+                    "Media"
                 </button>
                 <button
                     type="button"
-                    class="btn btn-outline btn-sm gap-1 border-dashed max-sm:btn-square"
+                    class="btn btn-outline btn-sm border-dashed"
                     title="Choose From Your Drive"
                     aria-label="Choose From Your Drive"
                     disabled=move || uploading.get()
                     on:click=move |_| open_drive.run(())
                 >
-                    <Icon icon=Icon::List/>
-                    <span class="max-sm:hidden">"Drive"</span>
+                    "Drive"
                 </button>
             })}
             <input

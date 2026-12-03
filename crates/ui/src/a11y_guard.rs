@@ -1,11 +1,16 @@
 //! Source-level guards for the accessible-name rules the audit could not test.
 //!
-//! `docs/15-hig-conformance.md` rows C1 and U2: a placeholder is not a name once text is
-//! entered, and an icon-only control has nothing else to announce. Both are properties of
+//! `docs/15-hig-conformance.md` rows C1, U2 and B1: a placeholder is not a name once
+//! text is entered, an icon-only control has nothing else to announce, and a content-area
+//! button is read as either a glyph or a word but not both. All three are properties of
 //! painted markup, so these tests read the sources the way `typography_guard.rs` does. A
 //! field passes when it carries `aria-label`/`aria-labelledby`, is wrapped in a `<label>`,
 //! or names an `id` that a `<label for=…>` points at. An icon-only button or link passes
 //! only with an ARIA name: `title` alone is not enough, because it never appears on touch.
+//!
+//! B1 exempts header bars. The rail and the mobile bottom bar are the same exception in a
+//! different place: a destination row is a glyph with its word, and the two are read as
+//! one signpost rather than as a button with a decorative icon.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -67,6 +72,87 @@ fn every_icon_only_control_has_an_accessible_name() {
         format_findings(file, &found)
     });
     assert_clean("icon-only controls without an ARIA name", &violations);
+}
+
+/// Row B1: outside a header bar a button has an icon or a label, not both. The scan is
+/// mechanical because the two halves are visible in the source: an `<Icon>`/`<svg>` child
+/// is the glyph, and a quoted literal outside a tag is the label. A numeric binding is a
+/// count, not a label, so the status action row (`verb`) keeps its glyph.
+#[test]
+fn content_buttons_do_not_pair_an_icon_with_a_label() {
+    let violations = scan(|file, source| {
+        if b1_exempt(file) {
+            return None;
+        }
+        let lines: Vec<&str> = source.lines().collect();
+        let mut found = Vec::new();
+        for (index, line) in lines.iter().enumerate() {
+            if !is_button(line) {
+                continue;
+            }
+            let block = element_block(&lines, index, "</button>");
+            let has_icon = block.contains("<Icon") || block.contains("<svg");
+            if has_icon && has_visible_label(&block) {
+                found.push((index + 1, line.trim().to_owned()));
+            }
+        }
+        format_findings(file, &found)
+    });
+    assert_clean(
+        "content buttons that pair an icon with a label",
+        &violations,
+    );
+}
+
+/// The controls B1 does not reach. The reason is carried beside each path so a future
+/// reader can tell an exemption from an oversight.
+const B1_EXEMPT: &[(&str, &str)] = &[
+    (
+        "crates/ui/src/components/frame/mod.rs",
+        "the mobile sticky header bar, which B1 exempts by name",
+    ),
+    (
+        "crates/ui/src/components/rail/mod.rs",
+        "the rail's navigation rows, where the glyph and the label are one signpost",
+    ),
+    (
+        "crates/ui/src/components/shell/mod.rs",
+        "the mobile bottom bar's destination cells, the rail's counterpart",
+    ),
+];
+
+fn b1_exempt(file: &Path) -> bool {
+    B1_EXEMPT.iter().any(|(path, _)| file.ends_with(path))
+}
+
+/// True when the element's content, not its attributes, contains a quoted literal with a
+/// word in it. `visible_words` resets its tag state per line, which is enough for the
+/// single-line elements it was written for but reads a multi-line `aria-label` as text.
+fn has_visible_label(block: &str) -> bool {
+    let markup = block
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut in_tag = false;
+    let mut in_string = false;
+    let mut current = String::new();
+    for c in markup.chars() {
+        match c {
+            '<' if !in_string => in_tag = true,
+            '>' if !in_string => in_tag = false,
+            '"' if !in_tag => {
+                in_string = !in_string;
+                if !in_string && current.chars().any(char::is_alphanumeric) {
+                    return true;
+                }
+                current.clear();
+            }
+            c if !in_tag && in_string => current.push(c),
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Row S4 had "None" as its guard. The absence of the branch was the finding, so the

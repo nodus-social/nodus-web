@@ -6,8 +6,6 @@
 
 use leptos::prelude::*;
 
-use crate::icons::Icon;
-
 /// Copies the post's shareable link.
 ///
 /// With no `on_copy` the button keeps its box and is disabled: the server has no clipboard,
@@ -25,7 +23,7 @@ pub fn ShareButton(
 
     view! {
         <button
-            class="btn btn-ghost btn-sm h-9 min-h-9 px-1 sm:h-8 sm:min-h-8 sm:px-3"
+            class="btn btn-ghost btn-sm h-9 min-h-9 px-3 sm:h-8 sm:min-h-8"
             disabled=disabled
             title=move || if copied.get() { "Copied" } else { "Copy link" }
             aria-label=move || if copied.get() { "Copied" } else { "Copy link" }
@@ -35,10 +33,7 @@ pub fn ShareButton(
                 }
             }
         >
-            <Icon icon=Icon::Link/>
-            <span class="ml-1 hidden sm:inline">
-                {move || if copied.get() { "Copied" } else { "Link" }}
-            </span>
+            <span>{move || if copied.get() { "Copied" } else { "Link" }}</span>
         </button>
     }
 }

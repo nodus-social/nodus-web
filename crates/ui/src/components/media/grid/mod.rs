@@ -250,10 +250,10 @@ fn MediaTile(
             <Show when=move || listens && interactive && !listening.get()>
                 <button
                     type="button"
-                    class="btn btn-outline btn-sm gap-2"
+                    class="btn btn-outline btn-sm"
                     on:click=move |_| set_listening.set(true)
                 >
-                    "▶ Play audio"
+                    "Play audio"
                 </button>
             </Show>
             <Show when=move || listens && !interactive>

@@ -131,7 +131,7 @@ pub(crate) fn ThreadPages(
                     {move || format!("{} posts", pages.with(|pages| pages.len()))}
                 </span>
                 <button type="button" class="btn btn-ghost btn-sm" on:click=move |_| add.run(())>
-                    "+ Add post"
+                    "Add post"
                 </button>
             </div>
 

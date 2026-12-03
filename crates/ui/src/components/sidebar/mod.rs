@@ -758,7 +758,6 @@ pub fn MediaTray(
                             }
                         }
                     >
-                        <span class="text-lg">"＋"</span>
                         <span>"Upload"</span>
                     </button>
                 </li>

@@ -185,9 +185,12 @@ fn PollSettings(
 ) -> impl IntoView {
     view! {
         <div class="flex flex-wrap items-center gap-2">
+            // One label, no glyph: outside a header bar a button says what it does in
+            // words. The label is what a reader scans, the glyph is a second shape to
+            // decode, and a glyph that outlived its label would need an `aria-label`.
             <button
                 type="button"
-                class="btn btn-outline btn-sm gap-1 border-dashed"
+                class="btn btn-outline btn-sm border-dashed"
                 title=move || {
                     if MAX_OPTIONS == options.get().len() {
                         "A poll holds at most four choices"
@@ -204,7 +207,6 @@ fn PollSettings(
                     }
                 }
             >
-                "+"
                 "Add option"
             </button>
 
