@@ -44,7 +44,7 @@ pub fn HostForm(
             }
         >
             <div class="card-body gap-3">
-                <h1 class="card-title text-base">"Read this post"</h1>
+                <h1 class="card-title text-base">"Read This Post"</h1>
                 <p class="text-sm opacity-70">
                     "A post id only means something on the instance that issued it. Name the instance to read from."
                 </p>

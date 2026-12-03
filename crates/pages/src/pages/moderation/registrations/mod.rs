@@ -34,11 +34,11 @@ pub fn RegistrationsPage(
                     <h2 class="card-title text-base">"Invitations"</h2>
                     <p class="text-sm opacity-70">
                         "Mastodon has no invitation API: a client cannot mint or revoke one,
-                        only the instance's own administration page can. Sign-ups that arrive
+                        only the instance’s own administration page can. Sign-ups that arrive
                         without an invitation appear in the queue below."
                     </p>
                     <p class="text-xs opacity-60">
-                        "Generating one is a task for the instance's own administration pages:
+                        "Generating one is a task for the instance’s own administration pages:
                          Nodus can approve and reject arrivals, not invite them."
                     </p>
                 </div>
@@ -47,7 +47,7 @@ pub fn RegistrationsPage(
             <div class="card border border-base-300 bg-base-100 shadow-sm">
                 <div class="card-body gap-3 p-4">
                     <div class="flex items-baseline justify-between gap-2">
-                        <h2 class="card-title text-base">"Waiting for approval"</h2>
+                        <h2 class="card-title text-base">"Waiting for Approval"</h2>
                         <button
                             class="btn btn-ghost btn-xs"
                             disabled=move || busy.get() || on_refresh.is_none()

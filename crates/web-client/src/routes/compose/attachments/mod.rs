@@ -246,8 +246,8 @@ pub fn Attachments(
                 <button
                     type="button"
                     class="btn btn-outline btn-sm gap-1 border-dashed max-sm:btn-square"
-                    title="Choose from your drive"
-                    aria-label="Choose from your drive"
+                    title="Choose From Your Drive"
+                    aria-label="Choose From Your Drive"
                     disabled=move || uploading.get()
                     on:click=move |_| open_drive.run(())
                 >
@@ -276,10 +276,10 @@ pub fn Attachments(
                     class="fixed inset-0 z-50 flex items-center justify-center bg-base-300/60 p-4"
                     role="dialog"
                     aria-modal="true"
-                    aria-label="Choose from your drive"
+                    aria-label="Choose From Your Drive"
                 >
                     <div class="card w-full max-w-md gap-2 bg-base-100 p-4 shadow-xl">
-                        <h2 class="text-sm font-semibold">"Choose from your drive"</h2>
+                        <h2 class="text-sm font-semibold">"Choose From Your Drive"</h2>
                         <input
                             class="input input-bordered input-sm w-full"
                             type="search"

@@ -219,7 +219,7 @@ pub fn PeopleList(
     view! {
         <Show when=move || show_states>
         <div class="mb-4 flex items-baseline justify-between gap-4">
-            <h2 class="text-sm font-medium opacity-70">"People to follow"</h2>
+            <h2 class="text-sm font-medium opacity-70">"People to Follow"</h2>
             <button
                 class="btn btn-ghost btn-sm gap-2"
                 disabled=move || refreshing.get() || refresh_disabled
@@ -321,7 +321,7 @@ fn EmptyPeople(#[prop(optional_no_strip)] on_settings: Option<Callback<()>>) -> 
     view! {
         <div class="card border border-dashed border-base-300 bg-base-100">
             <div class="card-body items-center gap-2 py-10 text-center">
-                <h2 class="card-title text-base">"No recommendations yet"</h2>
+                <h2 class="card-title text-base">"No Recommendations Yet"</h2>
                 <p class="max-w-sm text-sm opacity-70">
                     "Follow a few accounts to give the recommender something to work with, or turn on background sync in "
                     <a

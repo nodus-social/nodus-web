@@ -44,7 +44,7 @@ pub fn DirectoryPage(
         <Screen>
             <PageHeader
                 title="People"
-                description="Accounts this instance suggests, most active first."
+                description="Accounts this instance suggests, most active first"
             />
 
             <div role="tablist" class="tabs tabs-box w-fit">
@@ -110,7 +110,7 @@ pub fn DirectoryPage(
             <Show when=move || !loading.get() && accounts.get().is_empty()>
                 <div class="card border border-base-300 bg-base-100">
                     <div class="card-body items-center p-6 text-center">
-                        <h2 class="card-title text-base">"Nobody to suggest yet"</h2>
+                        <h2 class="card-title text-base">"Nobody to Suggest Yet"</h2>
                         <p class="text-sm opacity-70">
                             "This instance has not published a directory of accounts."
                         </p>

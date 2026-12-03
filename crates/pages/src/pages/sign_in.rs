@@ -34,10 +34,10 @@ pub fn SignInPage(
         <Screen width=Width::Narrow>
             <div class="card border border-base-300 bg-base-100 shadow-sm">
                 <div class="card-body gap-4">
-                    <h1 class="card-title">"Sign in"</h1>
+                    <h1 class="card-title">"Sign In"</h1>
                     {note.map(|note| view! { <p class="text-sm font-medium">{note}</p> })}
                     <p class="text-sm opacity-70">
-                        "Authorize this app on your instance. Approval happens on your instance's own page, and the access token it returns can be revoked there at any time."
+                        "Authorize this app on your instance. Approval happens on your instance’s own page, and the access token it returns can be revoked there at any time."
                     </p>
                     <form
                         class="flex flex-col gap-3"
@@ -88,7 +88,7 @@ pub fn SignInPage(
                             "Advanced: sign in with an access token"
                         </summary>
                         <p class="mt-2 text-xs opacity-60">
-                            "For an instance that does not support browser sign-in. Create a token in your instance's development settings with the read, write and follow scopes, then paste it here."
+                            "For an instance that does not support browser sign-in. Create a token in your instance’s development settings with the read, write and follow scopes, then paste it here."
                         </p>
                         <form
                             class="mt-2 flex flex-col gap-3"
@@ -138,7 +138,7 @@ pub fn SignInPage(
                                 <Show when=move || pasting.get()>
                                     <span class="loading loading-spinner loading-xs"></span>
                                 </Show>
-                                "Sign in with token"
+                                "Sign In With Token"
                             </button>
                         </form>
                         {move || {

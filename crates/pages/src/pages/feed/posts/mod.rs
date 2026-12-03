@@ -192,7 +192,7 @@ pub fn PostList(
     view! {
         <Show when=move || show_states>
         <div class="mb-4 flex items-baseline justify-between gap-4">
-            <h2 class="text-sm font-medium opacity-70">"Posts to read"</h2>
+            <h2 class="text-sm font-medium opacity-70">"Posts to Read"</h2>
             <button
                 class="btn btn-ghost btn-sm gap-2"
                 disabled=move || refreshing.get() || refresh_disabled
@@ -278,7 +278,7 @@ fn EmptyPosts() -> impl IntoView {
     view! {
         <div class="card border border-dashed border-base-300 bg-base-100">
             <div class="card-body items-center gap-2 py-10 text-center">
-                <h2 class="card-title text-base">"No posts yet"</h2>
+                <h2 class="card-title text-base">"No Posts Yet"</h2>
                 <p class="max-w-sm text-sm opacity-70">
                     "Posts come from the accounts the recommender already knows something about, so this list fills in after the first background sync has fetched some timelines."
                 </p>

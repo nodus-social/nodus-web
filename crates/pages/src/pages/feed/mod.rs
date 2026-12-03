@@ -86,7 +86,7 @@ pub fn FeedPage(
             }>
                 <div class="card border border-base-300 bg-base-100">
                     <div class="card-body items-center p-6 text-center">
-                        <h2 class="card-title text-base">"Nothing here yet"</h2>
+                        <h2 class="card-title text-base">"Nothing Here Yet"</h2>
                         <p class="text-sm opacity-70">{move || note.try_with_value(Clone::clone).unwrap_or_default()}</p>
                     </div>
                 </div>

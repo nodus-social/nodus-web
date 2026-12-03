@@ -167,14 +167,14 @@ pub fn DrivePage(
             .into_iter()
             .find(|folder| folder.id == id)
             .map_or_else(|| "Folder".to_owned(), |folder| folder.name),
-        None => "All files".to_owned(),
+        None => "All Files".to_owned(),
     };
 
     view! {
         <Screen width=Width::Wide>
             <PageHeader
                 title="Drive"
-                description="Your own files, in folders only you can see, unless you say otherwise."
+                description="Your own files, in folders only you can see, unless you say otherwise"
             />
 
             {move || {
@@ -189,7 +189,7 @@ pub fn DrivePage(
                     })
             }}
 
-            <Panel title="Storage" description="What this drive holds.">
+            <Panel title="Storage" description="What this drive holds">
                 <p class="text-sm" data-testid="drive-used">
                     {move || {
                         format!(
@@ -268,7 +268,7 @@ pub fn DrivePage(
                                         }
                                     }
                                 >
-                                    "All files"
+                                    "All Files"
                                 </button>
                             </li>
                             <For

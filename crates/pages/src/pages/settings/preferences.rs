@@ -26,7 +26,7 @@ impl PreferenceGroup {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Posting => "Posting defaults",
+            Self::Posting => "Posting Defaults",
             Self::Reading => "Reading",
             Self::Notifications => "Notifications",
         }
@@ -311,7 +311,7 @@ pub fn PreferencesCard(
         .collect_view();
 
     view! {
-        <Panel description="Each change is saved on its own. A refused value goes back, and the instance's reason appears under the row.">
+        <Panel description="Each change is saved on its own. A refused value goes back, and the instance’s reason appears under the row.">
             {groups}
             <Show when=move || editor.get().saved()>
                 <p class="text-sm text-success" role="status">

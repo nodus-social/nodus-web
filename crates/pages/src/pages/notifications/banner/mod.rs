@@ -37,7 +37,7 @@ pub fn RequestBanner(
         <Show when=move || !requests.get().is_empty()>
             <section class="card border border-base-300 bg-base-100 shadow-sm">
                 <div class="card-body gap-2 p-4">
-                    <h2 class="card-title text-base">"Follow requests"</h2>
+                    <h2 class="card-title text-base">"Follow Requests"</h2>
                     <ul class="flex flex-col gap-2">
                         <For
                             each=move || requests.get()
