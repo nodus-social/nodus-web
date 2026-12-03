@@ -160,7 +160,7 @@ pub fn SidebarModule(
                 <Show when=move || editing.get()>
                     <span class="cursor-grab text-xs opacity-50" title="Drag to reorder">"⣿"</span>
                 </Show>
-                <h2 class="flex-1 truncate text-xs font-semibold tracking-wide uppercase opacity-60">
+                <h2 class="flex-1 truncate text-xs font-semibold tracking-wide opacity-60">
                     {kind.label()}
                 </h2>
                 <Show when=move || editing.get()>
@@ -271,13 +271,13 @@ pub fn ModuleTray(
     view! {
         <section class="flex flex-col gap-4" data-module-tray="">
             <header class="flex flex-col gap-1">
-                <h1 class="text-lg font-semibold">"This page"</h1>
+                <h1 class="text-lg font-semibold">"This Page"</h1>
                 <p class="text-sm opacity-70">
                     "Everything here is furniture you can move: drag a card or a category onto either rail, or use the two rail buttons. Nothing changes for anyone else until you Save."
                 </p>
             </header>
 
-            <h2 class="text-sm font-semibold uppercase tracking-wide opacity-70">"Cards"</h2>
+            <h2 class="text-sm font-semibold tracking-wide opacity-70">"Cards"</h2>
             <ul class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                 <For
                     each=move || ModuleKind::ALL
@@ -322,7 +322,7 @@ pub fn ModuleTray(
                                 </div>
                                 <Show when=move || over.get()>
                                     <p class="rounded-box bg-primary/15 px-2 py-1 text-xs" data-drop-says="">
-                                        "Place in this card's rail"
+                                        "Place in this card’s rail"
                                     </p>
                                 </Show>
                                 <div class="mt-auto flex flex-wrap items-center gap-2">
@@ -357,7 +357,7 @@ pub fn ModuleTray(
                 />
             </ul>
 
-            <h2 class="text-sm font-semibold uppercase tracking-wide opacity-70">"Navigation"</h2>
+            <h2 class="text-sm font-semibold tracking-wide opacity-70">"Navigation"</h2>
             <ul class="flex flex-col gap-2" data-tray-rails="">
                 <For
                     each=move || nav.get().rails
@@ -441,7 +441,7 @@ pub fn ModuleTray(
             </ul>
 
             <Show when=move || has_staff>
-                <h2 class="text-sm font-semibold uppercase tracking-wide opacity-70">"Staff"</h2>
+                <h2 class="text-sm font-semibold tracking-wide opacity-70">"Staff"</h2>
                 <div
                     class="flex flex-wrap items-center gap-2 rounded-box border border-base-300 bg-base-100 p-2 shadow-sm"
                     data-tray-staff=""
@@ -466,7 +466,7 @@ pub fn ModuleTray(
                 </div>
             </Show>
 
-            <h2 class="text-sm font-semibold uppercase tracking-wide opacity-70">"Hidden"</h2>
+            <h2 class="text-sm font-semibold tracking-wide opacity-70">"Hidden"</h2>
             <ul
                 class="flex flex-col gap-1 rounded-box border border-dashed border-base-300 p-2"
                 data-tray-hidden=""
@@ -673,7 +673,7 @@ pub fn MediaTray(
             }
         >
             <header class="flex flex-col gap-1">
-                <h1 class="text-lg font-semibold">"Your pictures"</h1>
+                <h1 class="text-lg font-semibold">"Your Pictures"</h1>
                 <p class="text-sm opacity-70">
                     "Drag a picture onto a banner or a picture slot. A click puts it in "
                     {click_region}

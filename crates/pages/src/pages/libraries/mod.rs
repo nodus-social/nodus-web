@@ -170,7 +170,7 @@ pub fn LibrariesPage(
         <Screen>
             <PageHeader
                 title="Libraries"
-                description="Your books, in the order you shelved them."
+                description="Your books, in the order you shelved them"
             />
             <Show when=move || libraries.get().is_empty() && error.get().is_none()>
                 <p class="text-sm opacity-60">"No libraries yet. A library is a book of your own posts."</p>
@@ -581,7 +581,7 @@ fn placeholder(number: usize, library: &str, sentence: &'static str) -> AnyView 
             class="flex h-full w-full flex-col items-center justify-center gap-2 bg-base-200 p-6 text-center"
             data-page=number
         >
-            <p class="text-xs uppercase tracking-wide opacity-60">
+            <p class="text-xs tracking-wide opacity-60">
                 {format!("page {number}")}
             </p>
             <p class="text-sm font-semibold">{library.to_owned()}</p>

@@ -58,7 +58,7 @@ pub fn PollEditor(
         <Show when=move || open.get()>
             <div class="flex flex-col gap-2 rounded-box border border-base-300 p-2">
                 <div class="flex items-center justify-between">
-                    <span class="text-xs font-semibold uppercase tracking-wide opacity-50">
+                    <span class="text-xs font-semibold tracking-wide opacity-50">
                         "Poll"
                     </span>
                     <button

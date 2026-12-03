@@ -159,7 +159,7 @@ pub fn rail() -> Vec<Group> {
                 Destination {
                     label: "Home",
                     href: "/home",
-                    hint: "Your timeline, the feed, and the instance's",
+                    hint: "Your timeline, the feed, and the instance’s",
                 },
                 Destination {
                     label: "Messages",
@@ -491,10 +491,10 @@ pub fn SessionBanner(
                         }
                     }
                 >
-                    <span class="text-xs font-semibold uppercase tracking-wide">
+                    <span class="text-xs font-semibold tracking-wide">
                         "Drag a picture here"
                     </span>
-                    <span class="text-[10px] underline opacity-70">"or upload one"</span>
+                    <span class="text-xs underline opacity-70">"or upload one"</span>
                 </button>
             </div>
         </div>
@@ -526,7 +526,7 @@ fn region_controls(
                 if stacked {
                     // A banner is a column: the verbs stack under the picture they manage
                     // instead of sitting beside a label that no longer fits.
-                    format!("{base} flex w-full flex-col gap-1 px-1 py-1 text-[10px]")
+                    format!("{base} flex w-full flex-col gap-1 px-1 py-1 text-xs")
                 } else {
                     format!("{base} flex items-center gap-2 px-2 py-1 text-xs")
                 }
@@ -800,7 +800,7 @@ fn door_card(doors: Option<ExtraDoors>, editor: Option<StyleEditor>) -> AnyView 
     view! {
         <Show when=move || section_is_drawn(present.get(), editing.get())>
             <div class="rounded-box bg-base-100 p-1 shadow-sm" data-nav-rail-doors="">
-                <p class="flex items-center gap-1 px-2 py-1 text-xs font-semibold uppercase tracking-wide opacity-60">
+                <p class="flex items-center gap-1 px-2 py-1 text-xs font-semibold tracking-wide opacity-60">
                     <Show when=move || editing.get()>
                         <span
                             class="cursor-grab select-none"
@@ -873,7 +873,7 @@ fn NavRailCard(
                     when=move || editing.get()
                     fallback=move || {
                         view! {
-                            <p class="px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide opacity-60">
+                            <p class="px-2 pb-1 pt-2 text-xs font-semibold tracking-wide opacity-60">
                                 {move || label.get()}
                             </p>
                         }
@@ -901,7 +901,7 @@ fn NavRailCard(
                         <span class="sr-only">{move || format!("{} rail", side.label())}</span>
                         <input
                             type="text"
-                            class="input input-ghost input-xs min-w-0 flex-1 px-1 text-xs font-semibold uppercase tracking-wide"
+                            class="input input-ghost input-xs min-w-0 flex-1 px-1 text-xs font-semibold tracking-wide"
                             title="Rename this category"
                             value=move || label.get_untracked()
                             on:change=move |event| {
@@ -1241,7 +1241,7 @@ pub fn Rail(
                         <Show when=move || editor.is_some_and(StyleEditor::is_active)>
                             <button
                                 type="button"
-                                class="w-full rounded-box border border-dashed border-base-content/50 bg-base-100 px-2 py-2 text-xs font-semibold uppercase tracking-wide opacity-80 hover:border-primary hover:text-primary"
+                                class="w-full rounded-box border border-dashed border-base-content/50 bg-base-100 px-2 py-2 text-xs font-semibold opacity-80 hover:border-primary hover:text-primary"
                                 data-nav-new-rail=""
                                 draggable="true"
                                 on:dragstart=move |_| {
@@ -1266,7 +1266,7 @@ pub fn Rail(
                         <Show when=move || staff_here.get()>{door_card(doors.clone(), editor)}</Show>
                         <Show when=move || !submenu_items.get().is_empty()>
                             <details class="rounded-box bg-base-100 p-2 shadow-sm" data-session-submenu="">
-                                <summary class="cursor-pointer select-none px-2 py-1 text-xs font-semibold uppercase tracking-wide opacity-70">
+                                <summary class="cursor-pointer select-none px-2 py-1 text-xs font-semibold tracking-wide opacity-70">
                                     {move || submenu_title.get()}
                                 </summary>
                                 <ul class="menu mt-1 w-full flex-col gap-1 p-0">
@@ -1384,7 +1384,7 @@ pub fn RightRail(
                     <Show when=move || editor.is_some_and(StyleEditor::is_active)>
                         <button
                             type="button"
-                            class="w-full rounded-box border border-dashed border-base-content/50 bg-base-100 px-2 py-2 text-xs font-semibold uppercase tracking-wide opacity-80 hover:border-primary hover:text-primary"
+                            class="w-full rounded-box border border-dashed border-base-content/50 bg-base-100 px-2 py-2 text-xs font-semibold opacity-80 hover:border-primary hover:text-primary"
                             data-nav-new-rail="right"
                             draggable="true"
                             on:dragstart=move |_| {

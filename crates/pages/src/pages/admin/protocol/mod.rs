@@ -20,7 +20,7 @@ pub fn ProtocolPage(
     view! {
         <Panel
             title="Protocol"
-            description="The richest client API this server publishes."
+            description="The richest client API this server publishes"
         >
             <Show when=move || error.get().is_some()>
                 <p class="text-sm text-error">{move || error.get().unwrap_or_default()}</p>
@@ -31,7 +31,7 @@ pub fn ProtocolPage(
             </p>
             <Show when=move || !features.get().is_empty()>
                 <div class="mt-3">
-                    <p class="text-xs uppercase tracking-wide opacity-60">"Nodus features"</p>
+                    <p class="text-xs tracking-wide opacity-60">"Nodus features"</p>
                     <div class="mt-1 flex flex-wrap gap-1">
                         <For each=move || features.get() key=|feature| feature.clone() let:feature>
                             <span class="badge badge-outline badge-sm">{feature}</span>
@@ -40,7 +40,7 @@ pub fn ProtocolPage(
                 </div>
             </Show>
             <p class="mt-3 text-xs opacity-60">
-                "A protocol missing here is unsupported, not broken: the SDK's typed surfaces answer with an error instead of silently doing nothing."
+                "A protocol missing here is unsupported, not broken: the SDK’s typed surfaces answer with an error instead of silently doing nothing."
             </p>
         </Panel>
     }

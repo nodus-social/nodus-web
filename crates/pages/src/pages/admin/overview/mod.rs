@@ -186,7 +186,7 @@ pub fn OverviewPage(
 
             <div class="rounded-box border border-base-300 bg-base-100 p-3">
                 <div class="mb-2 flex items-baseline justify-between gap-2">
-                    <h2 class="text-sm font-semibold">"Last seven days"</h2>
+                    <h2 class="text-sm font-semibold">"Last Seven Days"</h2>
                     <p class="text-xs opacity-60">"Totals, with the seven days before them"</p>
                 </div>
                 <dl class="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
@@ -392,7 +392,7 @@ fn PerformancePanel(
     view! {
         <div class="rounded-box border border-base-300 bg-base-100 p-3">
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold">"Moderation performance"</h2>
+                <h2 class="text-sm font-semibold">"Moderation Performance"</h2>
                 <div class="flex items-center gap-1" role="group" aria-label="Report range">
                     {STATS_RANGES
                         .iter()
@@ -446,7 +446,7 @@ fn PerformancePanel(
                                 {metric("Posts", stats.posts)}
                             </dl>
 
-                            <p class="mt-3 text-xs font-medium uppercase opacity-60">"Reports"</p>
+                            <p class="mt-3 text-xs font-medium opacity-60">"Reports"</p>
                             <dl class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                                 {stats
                                     .reports
@@ -455,7 +455,7 @@ fn PerformancePanel(
                                     .collect_view()}
                             </dl>
 
-                            <p class="mt-3 text-xs font-medium uppercase opacity-60">"Decisions"</p>
+                            <p class="mt-3 text-xs font-medium opacity-60">"Decisions"</p>
                             <dl class="grid grid-cols-2 gap-2 sm:grid-cols-5">
                                 {stats
                                     .decisions
@@ -501,7 +501,7 @@ fn PerformancePanel(
 
                             <div class="mt-3 grid gap-3 lg:grid-cols-2">
                                 <div>
-                                    <p class="text-xs font-medium uppercase opacity-60">
+                                    <p class="text-xs font-medium opacity-60">
                                         "Top reporters"
                                     </p>
                                     <ul class="mt-1 flex flex-col gap-1 text-sm">
@@ -522,7 +522,7 @@ fn PerformancePanel(
                                     </Show>
                                 </div>
                                 <div>
-                                    <p class="text-xs font-medium uppercase opacity-60">
+                                    <p class="text-xs font-medium opacity-60">
                                         "Top reported domains"
                                     </p>
                                     <ul class="mt-1 flex flex-col gap-1 text-sm">

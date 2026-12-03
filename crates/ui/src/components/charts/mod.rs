@@ -124,7 +124,7 @@ pub fn Chart(
             {caption
                 .map(|caption| {
                     view! {
-                        <p class="text-xs font-medium tracking-wide uppercase opacity-60">{caption}</p>
+                        <p class="text-xs font-medium tracking-wide opacity-60">{caption}</p>
                     }
                 })}
             <div class="relative h-56 w-full" node_ref=element>

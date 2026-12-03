@@ -65,7 +65,7 @@ pub fn InlineComposer(
 
     view! {
         <crate::ComposerCard>
-            <h2 class="text-xs font-semibold uppercase tracking-wide opacity-50">{heading.get_value()}</h2>
+            <h2 class="text-xs font-semibold tracking-wide opacity-50">{heading.get_value()}</h2>
             {body.with_value(|body| body())}
             {controls.with_value(|controls| controls())}
 

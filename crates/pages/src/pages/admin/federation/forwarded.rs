@@ -53,7 +53,7 @@ impl Forward {
     pub fn state_line(&self) -> &'static str {
         match self.state.as_str() {
             "pending" => "waiting in the delivery queue, so the peer has not been told yet",
-            "delivered" => "the peer's instance accepted it",
+            "delivered" => "the peer’s instance accepted it",
             "failed" => "the last attempt failed, and the queue will try again",
             "gave_up" => "the queue gave up, so the peer was never told",
             _ => "the last state this instance recorded",
@@ -114,7 +114,7 @@ pub fn ForwardedPage(
                 let label = format!("{} ({count})", group_label(state));
                 view! {
                     <div class="mt-3" data-testid=format!("forwarded-group-{state}")>
-                        <p class="text-xs font-semibold uppercase tracking-wide opacity-60">{label}</p>
+                        <p class="text-xs font-semibold tracking-wide opacity-60">{label}</p>
                         <ul class="divide-y divide-base-300">
                             {group.into_iter().map(sent_row).collect_view()}
                         </ul>
@@ -127,7 +127,7 @@ pub fn ForwardedPage(
     view! {
         <Panel
             title="Report forwarding"
-            description="The reports this instance sent to a peer's moderators, grouped by what became of the delivery."
+            description="The reports this instance sent to a peer’s moderators, grouped by what became of the delivery"
         >
             <Show when=move || error.get().is_some()>
                 <p class="alert alert-error alert-soft py-1 text-sm" role="alert" data-testid="forwarded-error">

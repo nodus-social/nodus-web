@@ -126,7 +126,7 @@ pub(crate) fn ThreadPages(
     view! {
         <section class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-100 p-3">
             <div class="flex flex-wrap items-center gap-2">
-                <span class="text-xs font-semibold tracking-wide uppercase opacity-50">"Thread"</span>
+                <span class="text-xs font-semibold tracking-wide opacity-50">"Thread"</span>
                 <span class="text-xs opacity-60">
                     {move || format!("{} posts", pages.with(|pages| pages.len()))}
                 </span>
@@ -141,7 +141,7 @@ pub(crate) fn ThreadPages(
                         <PageCard page=page pages=pages limit=limit/>
                     </For>
                     <p class="text-xs opacity-60">
-                        "Attachments are spread across the thread. Every page has to fit the server's "
+                        "Attachments are spread across the thread. Every page has to fit the server’s "
                         {move || limit.get()}
                         "-character limit before you post."
                     </p>

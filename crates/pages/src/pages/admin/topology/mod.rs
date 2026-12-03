@@ -65,7 +65,7 @@ pub fn bytes(count: u64) -> String {
 fn fact(label: &str, value: String) -> impl IntoView {
     view! {
         <div class="flex flex-col">
-            <span class="text-xs uppercase tracking-wide opacity-60">{label.to_owned()}</span>
+            <span class="text-xs tracking-wide opacity-60">{label.to_owned()}</span>
             <span class="text-sm">{value}</span>
         </div>
     }
@@ -172,7 +172,7 @@ fn log_line(entry: NodeLog) -> impl IntoView {
     view! {
         <li class="flex gap-2 py-0.5">
             <span class="shrink-0 opacity-60">{when}</span>
-            <span class="shrink-0 w-12 uppercase opacity-70">{entry.level.clone()}</span>
+            <span class="shrink-0 w-12 opacity-70">{entry.level.clone()}</span>
             <span class=class>{entry.message.clone()}</span>
         </li>
     }
@@ -292,7 +292,7 @@ pub fn TopologyPage(
                             <button
                                 class="btn btn-xs"
                                 class:btn-active=move || live.get()
-                                title="Read the node's log as it happens while the drawer is open"
+                                title="Read the node’s log as it happens while the drawer is open"
                                 on:click=move |_| {
                                     if let Some(follow) = on_follow {
                                         follow.run(!live.get_untracked());

@@ -56,7 +56,7 @@ pub fn DomainsPage(
 
         <Panel
             title="Allowed domains"
-            description="An allow lets one domain through even when this instance blocks federation generally — for a domain you trust without wanting to federate with everyone."
+            description="An allow lets one domain through even when this instance blocks federation generally — for a domain you trust without wanting to federate with everyone"
         >
             <For each=move || items.get() key=|entry| entry.id.clone() let:entry>
                 {
@@ -186,7 +186,7 @@ pub fn RemoteBlocksPage(
 
         <Panel
             title="Remote blocks"
-            description="A peer that blocks one of this instance's accounts is asking not to receive that account. Delivery to it stops while the block is held, and clearing it here is what lets delivery resume."
+            description="A peer that blocks one of this instance’s accounts is asking not to receive that account. Delivery to it stops while the block is held, and clearing it here is what lets delivery resume."
         >
             <Show when=move || error.get().is_some()>
                 <p class="text-sm text-error" role="alert">
@@ -358,7 +358,7 @@ pub fn BlockListPage(
 
         <Panel
             title="Block list"
-            description="Carry this instance's blocks out as a file, or bring a list in. An import is checked before anything is written, so the counts come before the commit."
+            description="Carry this instance’s blocks out as a file, or bring a list in. An import is checked before anything is written, so the counts come before the commit."
         >
             <Show when=move || error.get().is_some()>
                 <p class="text-sm text-error" role="alert">
@@ -606,7 +606,7 @@ pub fn BlockSubscriptionsPage(
                                     view! {
                                         <tr>
                                             <td class="max-w-0 truncate">{item.url}</td>
-                                            <td class="whitespace-nowrap text-xs uppercase opacity-60">
+                                            <td class="whitespace-nowrap text-xs opacity-60">
                                                 {format}
                                             </td>
                                             <td class=move || {
