@@ -15,6 +15,8 @@ pub mod script;
 pub mod session_style;
 
 #[cfg(test)]
+mod button_guard;
+#[cfg(test)]
 mod typography_guard;
 
 pub use session_style::*;
