@@ -286,6 +286,7 @@ pub fn AccountsPage(
         >
             <div class="grid gap-2 sm:grid-cols-2">
                 <input
+                aria-label="User name filter"
                     class="input input-bordered input-sm"
                     placeholder="User name"
                     prop:value=move || query.get().username.unwrap_or_default()
@@ -300,6 +301,7 @@ pub fn AccountsPage(
                     }
                 />
                 <input
+                aria-label="Mail address filter"
                     class="input input-bordered input-sm"
                     placeholder="Mail address"
                     prop:value=move || query.get().email.unwrap_or_default()
@@ -314,6 +316,7 @@ pub fn AccountsPage(
                     }
                 />
                 <input
+                aria-label="Domain filter"
                     class="input input-bordered input-sm"
                     placeholder="Domain (remote accounts)"
                     prop:value=move || query.get().by_domain.unwrap_or_default()
@@ -433,6 +436,7 @@ pub fn AccountsPage(
                         .collect_view()}
                 </select>
                 <input
+                aria-label="Reason recorded in the log"
                     class="input input-bordered input-sm w-full sm:w-64"
                     placeholder="Reason (recorded in the log)"
                     on:input=move |event| reason.set_value(event_target_value(&event))
@@ -711,6 +715,7 @@ fn detail_panel(
             </div>
 
             <input
+            aria-label="Reason for the action"
                 class="input input-bordered input-sm mt-2 w-full"
                 placeholder="Why — this sentence goes in the audit log"
                 on:input=move |event| note.set_value(event_target_value(&event))
@@ -807,6 +812,7 @@ fn detail_panel(
                 </ul>
                 <div class="mt-2 flex gap-2">
                     <input
+                    aria-label="Note for the next moderator"
                         class="input input-bordered input-sm w-full"
                         placeholder="What should the next moderator know?"
                         on:input=move |event| note.set_value(event_target_value(&event))

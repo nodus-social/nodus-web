@@ -257,6 +257,7 @@ pub fn Attachments(
                 </button>
             })}
             <input
+            aria-label="Attach media"
                 id=ATTACH_INPUT
                 class="hidden"
                 type="file"

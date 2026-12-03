@@ -1,0 +1,223 @@
+//! Source-level guards for the accessible-name rules the audit could not test.
+//!
+//! `docs/15-hig-conformance.md` rows C1 and U2: a placeholder is not a name once text is
+//! entered, and an icon-only control has nothing else to announce. Both are properties of
+//! painted markup, so these tests read the sources the way `typography_guard.rs` does. A
+//! field passes when it carries `aria-label`/`aria-labelledby`, is wrapped in a `<label>`,
+//! or names an `id` that a `<label for=…>` points at. An icon-only button or link passes
+//! only with an ARIA name: `title` alone is not enough, because it never appears on touch.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[test]
+fn every_input_has_an_accessible_name() {
+    let violations = scan(|file, source| {
+        let lines: Vec<&str> = source.lines().collect();
+        let mut found = Vec::new();
+        for (index, line) in lines.iter().enumerate() {
+            if !is_input(line) {
+                continue;
+            }
+            let block = element_block(&lines, index, "</input>");
+            if has_aria_name(&block) {
+                continue;
+            }
+            if let Some(id) = attribute(&block, "id") {
+                if source.lines().any(|other| {
+                    other.contains("<label")
+                        && attribute(other, "for").is_some_and(|target| target == id)
+                }) {
+                    continue;
+                }
+            }
+            if wrapped_in_label(&lines, index) {
+                continue;
+            }
+            found.push((index + 1, line.trim().to_owned()));
+        }
+        format_findings(file, &found)
+    });
+    assert_clean("inputs without an accessible name", &violations);
+}
+
+#[test]
+fn every_icon_only_control_has_an_accessible_name() {
+    let violations = scan(|file, source| {
+        let lines: Vec<&str> = source.lines().collect();
+        let mut found = Vec::new();
+        for (index, line) in lines.iter().enumerate() {
+            let close = if is_button(line) {
+                "</button>"
+            } else if is_link(line) {
+                "</a>"
+            } else {
+                continue;
+            };
+            let block = element_block(&lines, index, close);
+            if !block.contains("<Icon") {
+                continue;
+            }
+            // Any visible literal is a label; only an element whose whole content is an
+            // icon (plus bindings) has no name of its own.
+            if visible_words(&block).is_empty() && !has_aria_name(&block) {
+                found.push((index + 1, line.trim().to_owned()));
+            }
+        }
+        format_findings(file, &found)
+    });
+    assert_clean("icon-only controls without an ARIA name", &violations);
+}
+
+fn assert_clean(rule: &str, violations: &[String]) {
+    assert!(
+        violations.is_empty(),
+        "{rule}: {} source line(s) break the rule\n{}",
+        violations.len(),
+        violations.join("\n")
+    );
+}
+
+fn is_input(line: &str) -> bool {
+    !is_comment(line) && line.contains("<input") && !line.contains("</input>")
+}
+
+fn is_button(line: &str) -> bool {
+    !is_comment(line) && line.contains("<button") && !line.contains("</button>")
+}
+
+fn is_link(line: &str) -> bool {
+    !is_comment(line) && line.contains("<a ") && !line.contains("</a>")
+}
+
+fn is_comment(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed.starts_with("//") || trimmed.starts_with('*') || trimmed.starts_with("/*")
+}
+
+/// The element's own markup, from its opening line to the closing tag (or a self-closing
+/// `/>`). A `leptos::view!` element is never nested with the same tag in this codebase.
+fn element_block(lines: &[&str], start: usize, close: &str) -> String {
+    let mut block = String::new();
+    for line in lines.iter().skip(start).take(80) {
+        block.push_str(line);
+        block.push('\n');
+        if line.contains(close) || (block.contains("<input") && line.contains("/>")) {
+            break;
+        }
+    }
+    block
+}
+
+fn has_aria_name(block: &str) -> bool {
+    block.contains("aria-label") || block.contains("aria-labelledby")
+}
+
+/// The value of `name=…` in one element, as written in the source (quoted string, binding
+/// or `format!` call). Compared textually so a dynamic `id`/`for` pair still matches.
+fn attribute<'a>(block: &'a str, name: &str) -> Option<&'a str> {
+    let needle = format!("{name}=");
+    let start = block.find(&needle)? + needle.len();
+    let rest = &block[start..];
+    let end = rest.find([' ', '\n', '>']).unwrap_or(rest.len());
+    Some(rest[..end].trim().trim_matches('"'))
+}
+
+/// True when the nearest markup before the input is an unclosed `<label>`.
+fn wrapped_in_label(lines: &[&str], index: usize) -> bool {
+    for line in lines[..index].iter().rev().take(15) {
+        if line.contains("<label") && !line.contains("</label>") {
+            return true;
+        }
+        if line.contains("<input") || line.contains("</label>") {
+            return false;
+        }
+    }
+    false
+}
+
+/// Lowercase words that are not part of a tag, an attribute or a comment. A quoted string
+/// in the view is visible text; the names of bindings are not.
+fn visible_words(block: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    for line in block.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("//") {
+            continue;
+        }
+        let mut in_tag = false;
+        let mut in_string = false;
+        let mut current = String::new();
+        for c in line.chars() {
+            match c {
+                '<' if !in_string => in_tag = true,
+                '>' if !in_string => in_tag = false,
+                '"' if !in_tag => {
+                    in_string = !in_string;
+                    if !in_string && !current.trim().is_empty() {
+                        words.push(current.trim().to_owned());
+                    }
+                    current.clear();
+                }
+                c if !in_tag && in_string => current.push(c),
+                _ => {}
+            }
+        }
+    }
+    words
+}
+
+fn format_findings(file: &Path, found: &[(usize, String)]) -> Option<String> {
+    if found.is_empty() {
+        return None;
+    }
+    Some(
+        found
+            .iter()
+            .map(|(line, text)| format!("{}:{line}: {text}", file.display()))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
+fn scan(check: impl Fn(&Path, &str) -> Option<String>) -> Vec<String> {
+    let web = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates/ui is two levels below the workspace")
+        .parent()
+        .expect("crates/ui is two levels below the workspace");
+    let mut files = Vec::new();
+    walk(&web.join("crates"), &mut files);
+
+    let mut violations = Vec::new();
+    for file in files {
+        let Ok(source) = fs::read_to_string(&file) else {
+            continue;
+        };
+        if let Some(report) = check(&file, &source) {
+            violations.push(report);
+        }
+    }
+    violations
+}
+
+fn walk(dir: &Path, files: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|name| name == "target") {
+                continue;
+            }
+            walk(&path, files);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            // This file quotes the patterns it bans.
+            if path.file_name().is_some_and(|name| name == "a11y_guard.rs") {
+                continue;
+            }
+            files.push(path);
+        }
+    }
+}

@@ -356,6 +356,7 @@ fn ListEdit(
                     view! {
                         <Show when=move || editing.get()>
                             <input
+                            aria-label="List name"
                                 class="input input-bordered input-xs w-32"
                                 prop:value=move || draft.get()
                                 on:input=move |event| set_draft.set(event_target_value(&event))

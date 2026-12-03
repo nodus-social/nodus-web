@@ -289,6 +289,7 @@ pub fn ScannersPage(
             <Panel title="Add a scanner" description="The service must answer the Nodus scanner contract; its manifest supplies the labels">
                 <div class="grid gap-2 sm:grid-cols-2">
                     <input
+                    aria-label="Scanner name"
                         class="input input-bordered input-sm"
                         placeholder="Name"
                         disabled=move || !may.get()
@@ -324,6 +325,7 @@ pub fn ScannersPage(
                         <option value="Text">"Text"</option>
                     </select>
                     <input
+                    aria-label="Scanner endpoint"
                         class="input input-bordered input-sm sm:col-span-2"
                         placeholder="https://scanner.example:8080"
                         disabled=move || !may.get()
@@ -338,6 +340,7 @@ pub fn ScannersPage(
                         }
                     />
                     <input
+                    aria-label="Shared secret"
                         class="input input-bordered input-sm"
                         placeholder="Shared secret"
                         disabled=move || !may.get()
@@ -352,6 +355,7 @@ pub fn ScannersPage(
                         }
                     />
                     <input
+                    aria-label="Timeout in milliseconds"
                         class="input input-bordered input-sm"
                         placeholder="Timeout in milliseconds (5000)"
                         disabled=move || !may.get()
@@ -476,6 +480,7 @@ fn rule_form(
     view! {
         <div class="flex flex-wrap items-center gap-2">
             <input
+            aria-label="Label to watch"
                 class="input input-bordered input-xs w-40"
                 placeholder="Label"
                 list="nodus-scanner-labels"
@@ -488,6 +493,7 @@ fn rule_form(
                 </For>
             </datalist>
             <input
+            aria-label="Threshold"
                 class="input input-bordered input-xs w-20"
                 placeholder="0.5"
                 prop:value=move || threshold.get_value()

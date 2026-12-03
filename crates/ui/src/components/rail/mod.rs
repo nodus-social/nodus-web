@@ -900,6 +900,7 @@ fn NavRailCard(
                         </span>
                         <span class="sr-only">{move || format!("{} rail", side.label())}</span>
                         <input
+                        aria-label="Category name"
                             type="text"
                             class="input input-ghost input-xs min-w-0 flex-1 px-1 text-xs font-semibold tracking-wide"
                             title="Rename this category"

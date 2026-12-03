@@ -39,6 +39,7 @@ pub fn AddPeople(
             }
         >
             <input
+            aria-label="Add people by name or handle"
                 class="input input-bordered input-sm w-full"
                 placeholder="Add people by name or @acct"
                 prop:value=move || query.get()

@@ -49,6 +49,7 @@ pub fn HostForm(
                     "A post id only means something on the instance that issued it. Name the instance to read from."
                 </p>
                 <input
+                aria-label="Instance domain"
                     class="input input-sm w-full"
                     placeholder="mastodon.example"
                     prop:value=move || typed.get()

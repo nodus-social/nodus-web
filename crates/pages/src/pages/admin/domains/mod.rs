@@ -97,6 +97,7 @@ pub fn DomainsPage(
                 }
             >
                 <input
+                aria-label="Domain to allow"
                     class="input input-bordered input-sm flex-1"
                     placeholder="example.social"
                     prop:value=move || domain.get()

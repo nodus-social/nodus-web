@@ -135,6 +135,7 @@ pub fn FederationPage(
 
         <div class="mt-4 flex flex-col gap-2">
             <input
+            aria-label="Domain to block"
                 class="input input-bordered input-sm"
                 placeholder="example.social"
                 prop:value=move || domain.get()

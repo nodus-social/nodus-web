@@ -178,6 +178,7 @@ pub fn Picker(
             <div class="rounded-box border border-base-300 bg-base-100 p-2 shadow">
                 <div class="flex items-center gap-2">
                     <input
+                    aria-label="Search emoji"
                         class="input input-bordered input-sm w-full"
                         type="search"
                         placeholder="Search emoji"

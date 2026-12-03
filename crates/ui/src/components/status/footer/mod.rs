@@ -186,7 +186,7 @@ fn verb(
     let badge = count.map(|count| view! { <span class="ml-1 tabular-nums">{count}</span> });
     if let Some(on_click) = on_click {
         return view! {
-            <button class=class title=title on:click=move |_| on_click.run(id.get_value())>
+            <button class=class title=title aria-label=title on:click=move |_| on_click.run(id.get_value())>
                 <Icon icon=icon/>
                 {badge}
             </button>
@@ -194,7 +194,7 @@ fn verb(
         .into_any();
     }
     view! {
-        <span class=format!("{class} cursor-default pointer-events-none") title=title>
+        <span class=format!("{class} cursor-default pointer-events-none") title=title aria-label=title>
             <Icon icon=icon/>
             {badge}
         </span>

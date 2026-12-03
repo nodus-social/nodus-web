@@ -40,6 +40,7 @@ pub fn AuditPage(
         >
             <div class="mb-3 grid gap-2 sm:grid-cols-3">
                 <input
+                aria-label="Action"
                     class="input input-bordered input-sm"
                     placeholder="Action, e.g. resolve_report"
                     prop:value=move || query.get().action.unwrap_or_default()
@@ -56,6 +57,7 @@ pub fn AuditPage(
                     }
                 />
                 <input
+                aria-label="Target type"
                     class="input input-bordered input-sm"
                     placeholder="Target type, e.g. report"
                     prop:value=move || query.get().target_type.unwrap_or_default()
@@ -70,6 +72,7 @@ pub fn AuditPage(
                     }
                 />
                 <input
+                aria-label="Actor account ID"
                     class="input input-bordered input-sm"
                     placeholder="Actor account id"
                     prop:value=move || query.get().actor_id.unwrap_or_default()

@@ -33,6 +33,7 @@ pub fn FilterFields(
     view! {
         <div class="flex flex-col gap-2">
             <input
+            aria-label="Filter name"
                 class="input input-bordered input-sm"
                 placeholder="Name, for example \"crypto\""
                 prop:value=move || name.get()
@@ -44,6 +45,7 @@ pub fn FilterFields(
                 }
             />
             <input
+            aria-label="Filter phrases"
                 class="input input-bordered input-sm"
                 placeholder="Phrases, separated by commas"
                 prop:value=move || phrases.get()
@@ -110,6 +112,7 @@ pub fn FeaturedTagField(
     view! {
         <div class="flex gap-2">
             <input
+            aria-label="Tag to feature"
                 type="text"
                 class="input input-bordered input-sm grow"
                 placeholder="rust"

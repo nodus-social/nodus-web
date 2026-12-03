@@ -65,6 +65,7 @@ pub fn SearchPage(
                 }
             >
                 <input
+                aria-label="Search accounts, posts and hashtags"
                     type="search"
                     class="input input-bordered w-full"
                     placeholder="Search accounts, posts, hashtags…"

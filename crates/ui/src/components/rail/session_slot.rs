@@ -204,6 +204,7 @@ fn slot_editor(
                 "Replace picture"
             </button>
             <input
+            aria-label="Picture description"
                 type="text"
                 class="input input-bordered input-xs w-full"
                 placeholder="Describe the picture; leave empty if it is decorative"

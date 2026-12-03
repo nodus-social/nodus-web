@@ -194,6 +194,7 @@ pub fn RepliesPage(
             <Panel title="Write one" description="A short title is what the dropdown shows; the text is what the reported person reads">
                 <div class="flex flex-col gap-2">
                     <input
+                    aria-label="Canned reply title"
                         class="input input-bordered input-sm"
                         placeholder="Title"
                         prop:value=move || title.get()

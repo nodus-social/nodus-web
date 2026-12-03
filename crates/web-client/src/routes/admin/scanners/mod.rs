@@ -204,6 +204,7 @@ pub fn Scanners(
         view! {
                 <div class="flex flex-col gap-2">
                     <input
+                    aria-label="Asset set name"
                         class="input input-bordered input-sm"
                         placeholder="What the set is called"
                         prop:value=move || asset_name.get()
@@ -212,6 +213,7 @@ pub fn Scanners(
                         }
                     />
                     <input
+                    aria-label="Asset set file"
                         class="file-input file-input-bordered file-input-sm"
                         type="file"
                         accept=".txt,.json,.csv,.bin"

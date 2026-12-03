@@ -188,12 +188,14 @@ pub fn ReportsPage(
                 </div>
                 <div class="flex flex-wrap gap-2">
                     <input
+                    aria-label="Category filter"
                         type="text"
                         class="input input-sm w-full sm:w-48"
                         placeholder="Category"
                         on:input=move |event| category.set_value(event_target_value(&event))
                     />
                     <input
+                    aria-label="Assigned account ID filter"
                         type="text"
                         class="input input-sm w-full sm:w-56"
                         placeholder="Assigned account id"
@@ -243,11 +245,13 @@ pub fn ReportsPage(
                             .collect_view()}
                     </select>
                     <input
+                    aria-label="Assignee account ID"
                         class="input input-bordered input-sm w-full sm:w-56"
                         placeholder="Assignee account id (Assign)"
                         on:input=move |event| bulk_assignee.set_value(event_target_value(&event))
                     />
                     <input
+                    aria-label="Note for the resolution"
                         class="input input-bordered input-sm w-full sm:w-56"
                         placeholder="Note (Resolve)"
                         on:input=move |event| bulk_note.set_value(event_target_value(&event))

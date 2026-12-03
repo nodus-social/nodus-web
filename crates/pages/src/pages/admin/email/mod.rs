@@ -114,6 +114,7 @@ pub fn EmailDomainsPage(
                     }
                 >
                     <input
+                    aria-label="Email domain to block"
                         class="input input-bordered input-sm flex-1"
                         placeholder="mail.example"
                         disabled=move || !may.get()

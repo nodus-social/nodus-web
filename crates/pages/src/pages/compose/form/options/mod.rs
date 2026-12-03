@@ -107,6 +107,7 @@ pub fn ComposerOptions(
 
         <Show when=move || warning_open.try_get().unwrap_or(false)>
             <input
+            aria-label="Content warning"
                 class="input input-bordered input-sm w-full"
                 placeholder="Content warning"
                 disabled=move || on_spoiler.is_none()

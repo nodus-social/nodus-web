@@ -335,6 +335,7 @@ pub fn StaticComposer(
                 picker=Some(Arc::new(|| {
                     view! {
                         <input
+                        aria-label="Attach media"
                             id="nodus-attach-input"
                             class="hidden"
                             type="file"

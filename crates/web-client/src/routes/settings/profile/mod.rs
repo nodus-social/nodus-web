@@ -142,6 +142,7 @@ pub(crate) fn ProfileImagesCard() -> impl IntoView {
                 <span class="text-xs opacity-60">{kind.hint()}</span>
                 <input
                     id=input_id
+                    aria-label=kind.label()
                     type="file"
                     accept="image/*"
                     class="hidden"
