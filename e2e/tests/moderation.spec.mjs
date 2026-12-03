@@ -42,6 +42,7 @@ const ADMINISTRATION = [
   'Overview',
   'Scanners',
   'Allowed domains',
+  'Relays',
   'Mail domains',
   'Canned replies',
   'Escalation',

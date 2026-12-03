@@ -33,6 +33,7 @@ use self::domains::Domains;
 use self::email::EmailDomains;
 use self::overview::Overview;
 use self::protocol::Protocol;
+use self::relays::Relays;
 use self::replies::Replies;
 use self::rules::Rules;
 use self::scanners::Scanners;
@@ -46,6 +47,7 @@ mod escalation;
 mod federation;
 mod overview;
 mod protocol;
+mod relays;
 mod replies;
 mod rules;
 mod scanners;
@@ -180,6 +182,7 @@ pub fn Admin(section: String) -> impl IntoView {
                 }
                 Section::Domains if !page_served(Surface::AdminDomains) => unserved(Surface::AdminDomains),
                 Section::Domains => view! { <Domains/> }.into_any(),
+                Section::Relays => view! { <Relays/> }.into_any(),
                 Section::Email if !page_served(Surface::AdminEmail) => unserved(Surface::AdminEmail),
                 Section::Email => {
                     view! { <EmailDomains administrator=Some(administrator)/> }.into_any()

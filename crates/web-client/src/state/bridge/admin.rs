@@ -697,6 +697,64 @@ pub async fn delete_domain_allow(id: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// One relay this instance follows, as the relay screen reads it back.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct Relay {
+    /// The row's id, which is what an unsubscribe names.
+    pub id: String,
+    /// The inbox the follow was addressed to.
+    pub inbox_url: String,
+    /// `pending` until the relay answers, then `accepted` or `rejected`.
+    pub state: String,
+}
+
+/// Relays this instance forwards its public posts to.
+pub async fn relays() -> Result<Vec<Relay>, String> {
+    let transport = admin_transport()
+        .or_else(instance_transport)
+        .ok_or_else(|| "Not signed in.".to_owned())?;
+    let url = transport
+        .url("/api/v1/admin/relays")
+        .map_err(|error| error.to_string())?;
+    transport
+        .fetch(transport.get(url))
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Subscribes a relay inbox, answering with the row the instance created.
+///
+/// The row arrives `pending`: the relay has not answered the follow yet, and the client
+/// must not paint it as accepted on the strength of its own request.
+pub async fn subscribe_relay(inbox_url: &str) -> Result<Relay, String> {
+    let transport = admin_transport()
+        .or_else(instance_transport)
+        .ok_or_else(|| "Not signed in.".to_owned())?;
+    let url = transport
+        .url("/api/v1/admin/relays")
+        .map_err(|error| error.to_string())?;
+    let body = serde_json::to_vec(&serde_json::json!({ "inbox_url": inbox_url }))
+        .map_err(|error| error.to_string())?;
+    transport
+        .fetch(transport.post_body(url, "application/json", body))
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Removes a relay, undoing its follow where the instance recorded one.
+pub async fn unsubscribe_relay(id: &str) -> Result<(), String> {
+    let transport = admin_transport()
+        .or_else(instance_transport)
+        .ok_or_else(|| "Not signed in.".to_owned())?;
+    let url = transport
+        .url_segments(&["api", "v1", "admin", "relays", id])
+        .map_err(|error| error.to_string())?;
+    transport
+        .send_empty(transport.delete(url))
+        .await
+        .map_err(|error| error.to_string())
+}
+
 /// One line the block-list importer could not read.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct ImportProblem {

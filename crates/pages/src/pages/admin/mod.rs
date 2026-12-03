@@ -24,6 +24,7 @@ pub mod escalation;
 pub mod federation;
 pub mod overview;
 pub mod protocol;
+pub mod relays;
 pub mod replies;
 pub mod rules;
 pub mod scanners;
@@ -39,6 +40,8 @@ pub enum Section {
     Scanners,
     /// Domains allowed through a general block.
     Domains,
+    /// Servers this instance forwards its public posts to.
+    Relays,
     /// Mail domains that may not sign up.
     Email,
     /// The instance's canned replies.
@@ -63,10 +66,11 @@ pub enum Section {
 
 impl Section {
     /// Every section, in the order the strip shows them.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Overview,
         Self::Scanners,
         Self::Domains,
+        Self::Relays,
         Self::Email,
         Self::Replies,
         Self::Escalation,
@@ -86,6 +90,7 @@ impl Section {
             Self::Overview => "overview",
             Self::Scanners => "scanners",
             Self::Domains => "domains",
+            Self::Relays => "relays",
             Self::Email => "email",
             Self::Replies => "replies",
             Self::Escalation => "escalation",
@@ -115,6 +120,7 @@ impl Section {
             Self::Overview => "Overview",
             Self::Scanners => "Scanners",
             Self::Domains => "Allowed domains",
+            Self::Relays => "Relays",
             Self::Email => "Mail domains",
             Self::Replies => "Canned replies",
             Self::Escalation => "Escalation",
@@ -135,6 +141,7 @@ impl Section {
             Self::Overview => "What this instance counted this week",
             Self::Scanners => "The services that read content, and what their labels mean",
             Self::Domains => "Domains allowed through a general block",
+            Self::Relays => "Servers this instance forwards its public posts to",
             Self::Email => "Mail domains that may not sign up",
             Self::Replies => "The sentences a moderator can send",
             Self::Escalation => "What a number of strikes adds, and in which order",
@@ -161,6 +168,7 @@ impl Section {
             Self::Overview | Self::Protocol => Icon::Globe,
             Self::Scanners => Icon::Shield,
             Self::Domains => Icon::Link,
+            Self::Relays => Icon::Globe,
             Self::Email => Icon::Mail,
             Self::Replies => Icon::Pen,
             Self::Escalation => Icon::Shield,
