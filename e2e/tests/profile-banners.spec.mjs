@@ -10,7 +10,7 @@
 
 import { expect, test } from '@playwright/test'
 
-import { CORS, account, hydrated, signedIn, stubApi } from '../fixtures.mjs'
+import { CORS, FEATURES, account, hydrated, otherAccount, signedIn, stubApi } from '../fixtures.mjs'
 
 const STYLE_PUBLIC = `**/api/v1/accounts/${account.id}/style_public`
 
@@ -89,6 +89,53 @@ test.describe('where the gutters are', () => {
     }
   })
 
+  test('an account’s banners never stand in while another’s read is out', async ({ page }) => {
+    // The frame's gutters belong to the root, which survives a navigation: if it kept the
+    // previous account's answer, Grace's profile would show Ada's side pictures for as long
+    // as her own read takes — long enough to read as "this is Grace's banner".
+    const GRACE_STYLE = `**/api/v1/accounts/${otherAccount.id}/style_public`
+    const grace = published({
+      top: { split: 'horizontal', slots: [slot('https://files.example/grace-top.png', 'Top')] },
+      left: {
+        split: 'vertical',
+        slots: [slot('https://files.example/grace-left.png', 'Left')],
+      },
+      right: {
+        split: 'vertical',
+        slots: [slot('https://files.example/grace-right.png', 'Right')],
+      },
+    })
+    await profileWithBanners(page, { json: published() })
+    await page.route(GRACE_STYLE, async (route) => {
+      // A read that is still out when the assertion below runs.
+      await new Promise((resolve) => setTimeout(resolve, 1200))
+      return route.fulfill({ headers: CORS, json: grace })
+    })
+    await page.route(`**/api/v1/accounts/${otherAccount.id}`, (route) =>
+      route.fulfill({ headers: CORS, json: otherAccount }),
+    )
+    const left = page.locator('[data-profile-banner="left"]')
+    await expect(left.locator('img')).toHaveAttribute('src', 'https://files.example/left.png')
+
+    // The client router, as a link inside the app would drive it.
+    await page.evaluate((id) => {
+      history.pushState({}, '', `/accounts/${id}`)
+      dispatchEvent(new PopStateEvent('popstate'))
+    }, otherAccount.id)
+
+    // While Grace's read is in flight her gutters are empty, not Ada's.
+    await expect(page.locator('[data-profile-banner]')).toHaveCount(0, { timeout: 800 })
+    await expect(left.locator('img')).toHaveAttribute(
+      'src',
+      'https://files.example/grace-left.png',
+      { timeout: 6000 },
+    )
+    await expect(page.locator('[data-profile-banner="right"] img')).toHaveAttribute(
+      'src',
+      'https://files.example/grace-right.png',
+    )
+  })
+
   test('a sensitive published banner starts covered and reveals on request', async ({ page }) => {
     await profileWithBanners(page, {
       json: published({
@@ -160,6 +207,32 @@ test.describe('below the gutter breakpoint', () => {
     }
     await expect(page.locator('header.card')).toBeVisible()
   })
+})
+
+test('an instance that does not serve published styles is never asked for them', async ({
+  page,
+}) => {
+  // The static bundle has no island carrying the capability row, so its first frame does not
+  // know yet whether the instance serves `style_public`. Asking anyway spends a request per
+  // profile on every instance that does not, and the answer it would get is a 404.
+  const reads = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/style_public')) {
+      reads.push(request.url())
+    }
+  })
+  await stubApi(page, {
+    notifications: [],
+    features: FEATURES.filter((feature) => feature !== 'style_public'),
+  })
+  await signedIn(page)
+  await page.goto(`/accounts/${account.id}`)
+  await hydrated(page)
+  await expect(page.locator('header.card')).toBeVisible()
+  // Long enough for a read issued at mount to have been sent.
+  await page.waitForTimeout(600)
+  expect(reads, 'no read when the instance does not advertise style_public').toHaveLength(0)
+  await expect(page.locator('[data-profile-banner]')).toHaveCount(0)
 })
 
 test('a never-published account draws no banners and no error', async ({ page }) => {

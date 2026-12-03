@@ -98,8 +98,8 @@ test('Settings offers both pictures and names the account banner as one', async 
   await mediaStub(page)
   await settingsProfile(page)
 
-  await expect(page.getByLabel('Change profile picture')).toBeVisible()
-  await expect(page.getByLabel('Change account banner')).toBeVisible()
+  await expect(page.getByText('Change profile picture', { exact: true })).toBeVisible()
+  await expect(page.getByText('Change account banner', { exact: true })).toBeVisible()
   await expect(page.getByText('Profile banners', { exact: true })).toBeVisible()
 })
 
@@ -109,7 +109,7 @@ test('a profile picture uploads once and patches the credentials once', async ({
   await settingsProfile(page)
 
   const chooser = page.waitForEvent('filechooser')
-  await page.getByLabel('Change profile picture').click()
+  await page.getByText('Change profile picture', { exact: true }).click()
   await (await chooser).setFiles({
     name: 'avatar.png',
     mimeType: 'image/png',
@@ -131,7 +131,7 @@ test('cancelling the file dialog sends nothing', async ({ page }) => {
   await settingsProfile(page)
 
   const chooser = page.waitForEvent('filechooser')
-  await page.getByLabel('Change account banner').click()
+  await page.getByText('Change account banner', { exact: true }).click()
   await (await chooser).setFiles([])
   await page.waitForTimeout(500)
 
@@ -145,7 +145,7 @@ test('a refused credentials patch shows its message beside the controls', async 
   await settingsProfile(page)
 
   const chooser = page.waitForEvent('filechooser')
-  await page.getByLabel('Change profile picture').click()
+  await page.getByText('Change profile picture', { exact: true }).click()
   await (await chooser).setFiles({
     name: 'avatar.png',
     mimeType: 'image/png',
