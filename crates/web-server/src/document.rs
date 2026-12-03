@@ -1098,6 +1098,7 @@ mod tests {
         };
         let plain = home_with_style(&test_assets(), &reader, false, &[], None, None, false);
         assert!(!plain.contains("data-hydrate"), "{plain}");
+        assert!(!plain.contains("data-shell"), "{plain}");
         assert!(!plain.contains("id=\"nodus-shell\""), "{plain}");
 
         let marked = home_with_style(&test_assets(), &reader, false, &[], None, None, true);
@@ -1145,6 +1146,7 @@ mod tests {
                 false,
             );
             assert!(!plain.contains("data-hydrate"), "{path}: {plain}");
+            assert!(!plain.contains("data-shell"), "{path}: {plain}");
             assert!(!plain.contains("id=\"nodus-shell\""), "{path}: {plain}");
 
             let marked = feed_page_with_style(

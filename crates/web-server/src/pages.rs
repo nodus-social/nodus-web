@@ -1101,6 +1101,9 @@ mod painting {
             false,
         );
         assert!(!plain.contains("data-hydrate"), "{plain}");
+        assert!(!plain.contains("data-shell"), "{plain}");
+        // The switch-off body is still the shell paint; only its claim is withheld.
+        assert!(plain.contains("id=\"nodus-shell\""), "{plain}");
 
         let marked = super::render_lists_with_style(
             &assets,
@@ -1143,6 +1146,9 @@ mod painting {
             false,
         );
         assert!(!plain.contains("data-hydrate"), "{plain}");
+        assert!(!plain.contains("data-shell"), "{plain}");
+        // The switch-off body is still the shell paint; only its claim is withheld.
+        assert!(plain.contains("id=\"nodus-shell\""), "{plain}");
 
         let marked = super::render_notifications_with_style(
             &assets,
