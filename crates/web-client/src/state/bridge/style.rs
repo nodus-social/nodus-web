@@ -3,7 +3,6 @@
 //! and local fallback persistence).
 
 use std::cell::{Cell, RefCell};
-use std::future::Future;
 
 use leptos::prelude::*;
 use nodus_client_core::rest::{HttpRequest, Method};
@@ -15,7 +14,7 @@ use nodus_ui::session_style::{
     StyleEditor, UploadRequest,
 };
 use nodus_web::shared::account_state::{
-    AccountCache, AccountKey, STYLE_NOT_ON_SITE, StyleSyncStep, style_sync_step,
+    AccountCache, AccountKey, STYLE_NOT_ON_SITE, sync_style_after_announce,
 };
 use serde::Deserialize;
 use url::Url;
@@ -813,33 +812,6 @@ fn normalized_host(host: &str) -> String {
     )
 }
 
-/// Posts the style once, repeating it once when the answer is a 401.
-///
-/// A 401 means the SSR host has not adopted this browser's session yet — exactly the
-/// first call after sign-in, when the sign-in's own announcement is still in flight.
-/// Announcing again and repeating the post closes that race; a second 401, or any
-/// other non-2xx, is a real refusal and is reported as one.
-async fn sync_ssr_style_with<P, PF, A, AF>(mut post: P, mut announce: A) -> Result<(), String>
-where
-    P: FnMut() -> PF,
-    PF: Future<Output = Option<u16>>,
-    A: FnMut() -> AF,
-    AF: Future<Output = bool>,
-{
-    match post().await.map(|status| style_sync_step(0, status)) {
-        Some(StyleSyncStep::Done) => return Ok(()),
-        Some(StyleSyncStep::AnnounceAndRetry) => {}
-        None | Some(StyleSyncStep::Failed) => return Err(STYLE_NOT_ON_SITE.to_owned()),
-    }
-    if !announce().await {
-        return Err(STYLE_NOT_ON_SITE.to_owned());
-    }
-    match post().await.map(|status| style_sync_step(1, status)) {
-        Some(StyleSyncStep::Done) => Ok(()),
-        _ => Err(STYLE_NOT_ON_SITE.to_owned()),
-    }
-}
-
 /// One POST to the SSR host, or `None` when the browser could not make it at all.
 async fn post_style(body: &str, host: &str, account_id: &str) -> Option<u16> {
     let window = web_sys::window()?;
@@ -873,13 +845,25 @@ async fn sync_ssr_style(key: &AccountKey, style: &SessionStyle) -> Result<(), St
     result
 }
 
+/// Posts the style once, repeating it once when the answer is a 401.
+///
+/// The first post waits for the sign-in's announcement, because `POST /api/session/style`
+/// answers 401 only while the cookie it installs is absent. The 401 retry stays as a
+/// backstop for a cookie that expired between the announcement and the post.
 async fn post_style_to_host(key: &AccountKey, style: &SessionStyle) -> Result<(), String> {
     let Ok(body) = serde_json::to_string(style) else {
         return Err(STYLE_NOT_ON_SITE.to_owned());
     };
     let host = normalized_host(&key.0);
     let account_id = key.1.clone();
-    sync_ssr_style_with(
+    // Joins the announcement the sign-in already started instead of sending another.
+    let waiting = async {
+        if let Some(token) = session_token() {
+            let _ = super::session::await_announcement(&host, &token).await;
+        }
+    };
+    sync_style_after_announce(
+        waiting,
         || {
             let body = body.clone();
             let host = host.clone();
@@ -912,7 +896,7 @@ pub fn current_account_key() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
     use std::collections::VecDeque;
     use std::future::Future;
     use std::rc::Rc;
@@ -925,7 +909,7 @@ mod tests {
     use serde_json::json;
     use url::Url;
 
-    use super::{STYLE_NOT_ON_SITE, UploadRefusal, sync_ssr_style_with, uploaded_picture};
+    use super::{UploadRefusal, uploaded_picture};
 
     /// An instance that answers from a queue, in the style of the bridge's other fakes.
     #[derive(Clone, Default)]
@@ -1042,66 +1026,5 @@ mod tests {
             refusal.message(),
             "The instance did not name the picture, so it could not be placed."
         );
-    }
-
-    /// Runs the retry decision with a queued status per post, as the browser would read
-    /// them from the response.
-    fn sync_with_answers(
-        answers: Vec<Option<u16>>,
-        announce_succeeds: bool,
-    ) -> (Result<(), String>, u32, u32) {
-        let posts = Rc::new(Cell::new(0_u32));
-        let announcements = Rc::new(Cell::new(0_u32));
-        let answers: Rc<RefCell<VecDeque<Option<u16>>>> = Rc::new(RefCell::new(answers.into()));
-        let (post_calls, announce_calls) = (Rc::clone(&posts), Rc::clone(&announcements));
-        let result = block_on(sync_ssr_style_with(
-            || {
-                post_calls.set(post_calls.get() + 1);
-                core::future::ready(
-                    answers
-                        .borrow_mut()
-                        .pop_front()
-                        .expect("the test queued one answer per post"),
-                )
-            },
-            || {
-                announce_calls.set(announce_calls.get() + 1);
-                core::future::ready(announce_succeeds)
-            },
-        ));
-        (result, posts.get(), announcements.get())
-    }
-
-    #[test]
-    fn a_401_is_announced_once_and_the_post_repeated_once() {
-        let (result, posts, announcements) = sync_with_answers(vec![Some(401), Some(200)], true);
-
-        assert_eq!(result, Ok(()), "the second post is what saved the style");
-        assert_eq!(posts, 2, "the post is repeated exactly once");
-        assert_eq!(announcements, 1, "the session is announced exactly once");
-    }
-
-    #[test]
-    fn two_401s_leave_the_site_copy_unsaved_and_say_so() {
-        let (result, posts, announcements) = sync_with_answers(vec![Some(401), Some(401)], true);
-
-        assert_eq!(result, Err(STYLE_NOT_ON_SITE.to_owned()));
-        assert_eq!(posts, 2, "the retry is not a loop");
-        assert_eq!(announcements, 1, "the session is announced exactly once");
-        let sentence = result.expect_err("both answers refused the style");
-        assert!(
-            sentence.contains("the site's copy was not saved")
-                && sentence.contains("first paint still show the previous one"),
-            "the sentence names what did not happen: {sentence}"
-        );
-    }
-
-    #[test]
-    fn a_refusal_other_than_401_is_not_retried() {
-        let (result, posts, announcements) = sync_with_answers(vec![Some(500)], true);
-
-        assert_eq!(result, Err(STYLE_NOT_ON_SITE.to_owned()));
-        assert_eq!(posts, 1, "only a 401 means the session is missing");
-        assert_eq!(announcements, 0, "nothing to announce for a real refusal");
     }
 }

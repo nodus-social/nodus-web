@@ -10,6 +10,7 @@ use nodus_client_sdk::instance_api::{Instance, InstanceApi};
 use nodus_client_sdk::protocol::Protocol;
 use nodus_client_sdk::state::Session;
 use nodus_mastodon::{BrowserInstance, GlooTransport};
+use nodus_web::shared::account_state::Announcement;
 use wasm_bindgen::JsCast as _;
 
 use self::record::StoredSession;
@@ -313,6 +314,9 @@ pub fn clear_session() {
     // believes they closed. `forget_admin_token` reads the host from the SDK, which is
     // still the old session at this point, so it is called before anything is reset.
     super::forget_admin_token();
+    // A sign-out also deletes the host's cookie, so the pair recorded here is stale: the
+    // next sign-in must announce even when it resumes the same token.
+    ANNOUNCEMENT.with_borrow_mut(|slot| *slot = None);
     record::clear();
     super::forget_feed_id();
     // An impression names a user who is signing out; the count would be against
@@ -401,18 +405,55 @@ pub(super) fn scopes() -> Vec<String> {
 /// The `sessionStorage` key that keeps the one reload from becoming a loop.
 const SSR_RELOADED: &str = "nodus-ssr-announced";
 
+thread_local! {
+    /// The one `POST /api/session` this tab has started, keyed by the pair it announces.
+    /// Sign-in, restore and account switch all call [`announce_to_server`]; reusing the
+    /// entry is what keeps a style sync from sending a second announcement.
+    static ANNOUNCEMENT: std::cell::RefCell<Option<(String, String, Announcement)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The announcement for `host`/`token`, starting it on first use.
+fn announcement(host: &str, token: &str) -> Announcement {
+    ANNOUNCEMENT.with_borrow_mut(|slot| {
+        if let Some((known_host, known_token, announcement)) = slot.as_ref()
+            && known_host == host
+            && known_token == token
+        {
+            return announcement.clone();
+        }
+        let announcement = Announcement::default();
+        *slot = Some((host.to_owned(), token.to_owned(), announcement.clone()));
+        let (host, token) = (host.to_owned(), token.to_owned());
+        let answering = announcement.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            answering.resolve(ensure_announced(&host, &token).await);
+        });
+        announcement
+    })
+}
+
+/// Waits for the announcement that installs this browser's cookie.
+///
+/// The style sync awaits this before its first `POST /api/session/style`: the route
+/// answers 401 only while that cookie is absent, so joining the sign-in's own request
+/// (rather than racing it) is what makes the retry a backstop instead of the normal path.
+pub(crate) async fn await_announcement(host: &str, token: &str) -> bool {
+    announcement(host, token).wait().await
+}
+
 /// Hands the session to the SSR host, which keeps it behind an opaque cookie.
 ///
 /// The request is same-origin (`/api/session`), so the cookie it sets is `HttpOnly` and
 /// invisible to this code — the point. If the deployment has no SSR host, the request
 /// 404s and nothing changes.
 fn announce_to_server(host: &str, token: &str) {
-    let (host, token) = (host.to_owned(), token.to_owned());
+    let announcement = announcement(host, token);
     wasm_bindgen_futures::spawn_local(async move {
         let Some(window) = web_sys::window() else {
             return;
         };
-        if !ensure_announced(&host, &token).await {
+        if !announcement.wait().await {
             return;
         }
         // Only reload when the client has not already adopted a session; otherwise

@@ -3,7 +3,12 @@
 //! Kept free of `web_sys` and `wasm_bindgen` so both the wasm client and native unit
 //! tests exercise the exact same switching, token-tracking, and cache-isolation rules.
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::rc::Rc;
+use std::task::{Context, Poll, Waker};
 
 /// Key identifying a signed-in account on a specific instance: `(host, account_id)`.
 pub type AccountKey = (String, String);
@@ -85,6 +90,98 @@ pub const fn style_sync_step(attempt: u8, status: u16) -> StyleSyncStep {
         200..=299 => StyleSyncStep::Done,
         401 if attempt == 0 => StyleSyncStep::AnnounceAndRetry,
         _ => StyleSyncStep::Failed,
+    }
+}
+
+/// One `POST /api/session` in flight, and the callers waiting for the cookie it installs.
+///
+/// The announcement is fire-and-forget at the call site, but the style sync cannot send
+/// its own POST until the host holds the session; every watcher awaits the same handle, so
+/// waiting never sends a second announcement. Resolving twice is a no-op.
+#[derive(Clone, Default)]
+pub struct Announcement {
+    state: Rc<AnnouncementState>,
+}
+
+#[derive(Default)]
+struct AnnouncementState {
+    answered: Cell<Option<bool>>,
+    waiters: RefCell<Vec<Waker>>,
+}
+
+impl Announcement {
+    /// Records what the host answered and wakes every waiter.
+    pub fn resolve(&self, accepted: bool) {
+        if self.state.answered.get().is_some() {
+            return;
+        }
+        self.state.answered.set(Some(accepted));
+        let waiters: Vec<Waker> = self.state.waiters.borrow_mut().drain(..).collect();
+        for waker in waiters {
+            waker.wake();
+        }
+    }
+
+    /// A future that settles when this announcement is answered.
+    #[must_use]
+    pub fn wait(&self) -> AnnouncementWait {
+        AnnouncementWait {
+            announcement: self.clone(),
+        }
+    }
+}
+
+/// Awaits one [`Announcement`]; see [`Announcement`] for why it is shared.
+pub struct AnnouncementWait {
+    announcement: Announcement,
+}
+
+impl Future for AnnouncementWait {
+    type Output = bool;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<bool> {
+        if let Some(answered) = self.announcement.state.answered.get() {
+            return Poll::Ready(answered);
+        }
+        let mut waiters = self.announcement.state.waiters.borrow_mut();
+        if !waiters.iter().any(|waker| waker.will_wake(cx.waker())) {
+            waiters.push(cx.waker().clone());
+        }
+        Poll::Pending
+    }
+}
+
+/// Sends the style only after the session announcement has settled, then applies the one
+/// 401 retry.
+///
+/// `POST /api/session/style` answers 401 exactly when the host has no cookie, so posting
+/// before `wait` resolves is the first-load race this function exists to rule out. The
+/// announcement is awaited even when it failed: the post is what reports the refusal, and
+/// the 401 path still re-announces as a backstop.
+pub async fn sync_style_after_announce<W, P, PF, A, AF>(
+    wait: W,
+    mut post: P,
+    mut announce: A,
+) -> Result<(), String>
+where
+    W: Future,
+    P: FnMut() -> PF,
+    PF: Future<Output = Option<u16>>,
+    A: FnMut() -> AF,
+    AF: Future<Output = bool>,
+{
+    let _ = wait.await;
+    match post().await.map(|status| style_sync_step(0, status)) {
+        Some(StyleSyncStep::Done) => return Ok(()),
+        Some(StyleSyncStep::AnnounceAndRetry) => {}
+        None | Some(StyleSyncStep::Failed) => return Err(STYLE_NOT_ON_SITE.to_owned()),
+    }
+    if !announce().await {
+        return Err(STYLE_NOT_ON_SITE.to_owned());
+    }
+    match post().await.map(|status| style_sync_step(1, status)) {
+        Some(StyleSyncStep::Done) => Ok(()),
+        _ => Err(STYLE_NOT_ON_SITE.to_owned()),
     }
 }
 
@@ -387,5 +484,111 @@ mod tests {
     fn a_refusal_other_than_401_is_not_retried() {
         assert_eq!(style_sync_step(0, 500), StyleSyncStep::Failed);
         assert_eq!(style_sync_step(0, 403), StyleSyncStep::Failed);
+    }
+
+    /// Runs a future whose parts never pend to completion.
+    fn block_on<F: Future>(future: F) -> F::Output {
+        let mut future = core::pin::pin!(future);
+        let waker = Waker::noop();
+        let mut context = Context::from_waker(waker);
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(output) => output,
+            Poll::Pending => panic!("nothing in this future pends"),
+        }
+    }
+
+    fn sync_with_answers(
+        answers: Vec<Option<u16>>,
+        announce_succeeds: bool,
+    ) -> (Result<(), String>, u32, u32) {
+        let posts = Rc::new(Cell::new(0_u32));
+        let announcements = Rc::new(Cell::new(0_u32));
+        let answers: Rc<RefCell<Vec<Option<u16>>>> = Rc::new(RefCell::new(answers));
+        let (post_calls, announce_calls) = (Rc::clone(&posts), Rc::clone(&announcements));
+        let result = block_on(sync_style_after_announce(
+            core::future::ready(true),
+            || {
+                post_calls.set(post_calls.get() + 1);
+                let answer = answers.borrow_mut().remove(0);
+                core::future::ready(answer)
+            },
+            || {
+                announce_calls.set(announce_calls.get() + 1);
+                core::future::ready(announce_succeeds)
+            },
+        ));
+        (result, posts.get(), announcements.get())
+    }
+
+    #[test]
+    fn a_style_post_is_not_sent_before_the_announcement_answers() {
+        let announcement = Announcement::default();
+        let posts = Rc::new(Cell::new(0_u32));
+        let counted = Rc::clone(&posts);
+        let mut future = Box::pin(sync_style_after_announce(
+            announcement.wait(),
+            move || {
+                counted.set(counted.get() + 1);
+                core::future::ready(Some(200))
+            },
+            || core::future::ready(true),
+        ));
+        let waker = Waker::noop();
+        let mut context = Context::from_waker(waker);
+
+        assert!(
+            future.as_mut().poll(&mut context).is_pending(),
+            "the announcement is still in flight"
+        );
+        assert_eq!(posts.get(), 0, "the post must wait for the cookie it needs");
+
+        announcement.resolve(true);
+        assert_eq!(future.as_mut().poll(&mut context), Poll::Ready(Ok(())));
+        assert_eq!(posts.get(), 1, "the resolved cookie earns the post");
+    }
+
+    #[test]
+    fn a_401_is_announced_once_and_the_post_repeated_once() {
+        let (result, posts, announcements) = sync_with_answers(vec![Some(401), Some(200)], true);
+
+        assert_eq!(result, Ok(()), "the second post is what saved the style");
+        assert_eq!(posts, 2, "the post is repeated exactly once");
+        assert_eq!(announcements, 1, "the session is announced exactly once");
+    }
+
+    #[test]
+    fn a_successful_first_post_sends_no_second_announcement() {
+        let (result, posts, announcements) = sync_with_answers(vec![Some(200)], true);
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(posts, 1);
+        assert_eq!(
+            announcements, 0,
+            "the sign-in's announcement is the only one this page sends"
+        );
+    }
+
+    #[test]
+    fn two_401s_leave_the_site_copy_unsaved_and_say_so() {
+        let (result, posts, announcements) = sync_with_answers(vec![Some(401), Some(401)], true);
+
+        assert_eq!(result, Err(STYLE_NOT_ON_SITE.to_owned()));
+        assert_eq!(posts, 2, "the retry is not a loop");
+        assert_eq!(announcements, 1, "the session is announced exactly once");
+        let sentence = result.expect_err("both answers refused the style");
+        assert!(
+            sentence.contains("the site's copy was not saved")
+                && sentence.contains("first paint still show the previous one"),
+            "the sentence names what did not happen: {sentence}"
+        );
+    }
+
+    #[test]
+    fn a_refusal_after_the_announcement_is_not_retried() {
+        let (result, posts, announcements) = sync_with_answers(vec![Some(500)], true);
+
+        assert_eq!(result, Err(STYLE_NOT_ON_SITE.to_owned()));
+        assert_eq!(posts, 1, "only a 401 means the session is missing");
+        assert_eq!(announcements, 0, "nothing to announce for a real refusal");
     }
 }
