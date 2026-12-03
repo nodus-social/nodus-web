@@ -1,8 +1,17 @@
-//! The settings sections and the strip that switches between them.
+//! The settings sections and the sidebar that switches between them.
 //!
 //! The list mirrors Mastodon's own settings, and every section but the shell's own forms
-//! names the capability it needs. A tab is a promise that the page behind it works; drawing
-//! one for a name the server never published is how a settings page fills with blank tabs.
+//! names the capability it needs. A link is a promise that the page behind it works; drawing
+//! one for a name the server never published is how a settings page fills with blank panels.
+//!
+//! Sixteen sections is past the five a view switcher can carry, so this is a sidebar list of
+//! links rather than a tab strip (HIG `patterns/nav/view-switchers.html` and
+//! `patterns/nav/tabs.html`). A list of links is not a composite widget: Tab and the
+//! browser's own link order are the keyboard model, and no arrow-key handler is needed. The
+//! current link carries `aria-current="page"`; there is no `role="tab"` and no selected
+//! state to keep in step. Wide screens get the grouped list as a column beside the cards;
+//! below the breakpoint the same list collapses into a `<details>` disclosure, the way the
+//! rail becomes a menu on the same widths.
 
 use leptos::prelude::*;
 
@@ -200,57 +209,171 @@ impl SettingsSection {
     }
 }
 
-/// The tab strip at the top of Settings.
+/// A named group of sections in the settings sidebar.
+///
+/// Sixteen flat rows are hard to scan, and the rail already answers the same problem with
+/// titled cards. The groups are data so the narrow and wide paints draw the same order;
+/// a group with no drawn section is skipped rather than left as a bare heading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsGroup {
+    Account,
+    Content,
+    Security,
+    Data,
+    Server,
+}
+
+impl SettingsGroup {
+    pub const ALL: [Self; 5] = [
+        Self::Account,
+        Self::Content,
+        Self::Security,
+        Self::Data,
+        Self::Server,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Account => "Account",
+            Self::Content => "Content",
+            Self::Security => "Security",
+            Self::Data => "Your data",
+            Self::Server => "This server",
+        }
+    }
+
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::Account => "account",
+            Self::Content => "content",
+            Self::Security => "security",
+            Self::Data => "data",
+            Self::Server => "server",
+        }
+    }
+}
+
+impl SettingsSection {
+    /// The group this section is listed under.
+    pub const fn group(self) -> SettingsGroup {
+        match self {
+            Self::Account
+            | Self::Profile
+            | Self::Appearance
+            | Self::Notifications
+            | Self::Preferences => SettingsGroup::Account,
+            Self::Filters
+            | Self::Muted
+            | Self::Blocked
+            | Self::DomainBlocks
+            | Self::Lists
+            | Self::FeaturedTags => SettingsGroup::Content,
+            Self::Sessions | Self::TwoFactor => SettingsGroup::Security,
+            Self::Export | Self::Media => SettingsGroup::Data,
+            Self::Instance => SettingsGroup::Server,
+        }
+    }
+}
+
+/// The settings sidebar: grouped links on wide screens, a disclosure below them.
+///
+/// The same list is painted twice so each breakpoint gets the element its interaction
+/// needs — a `<nav>` column and a `<details>` summary — and only one of them is displayed.
+/// Both copies mark the current section with `aria-current="page"`; the hidden one is not
+/// exposed, so the duplicate costs a little markup and no confusion.
 #[component]
-pub fn SettingsTabs(
+pub fn SettingsNav(
     #[prop(into)] section: Signal<SettingsSection>,
     #[prop(optional_no_strip)] on_navigate: Option<Callback<SettingsSection>>,
 ) -> impl IntoView {
     let at = crate::capabilities::serves();
+    let groups = Memo::new(move |_| {
+        let at = at.get();
+        SettingsGroup::ALL
+            .into_iter()
+            .filter_map(|group| {
+                let sections = SettingsSection::ALL
+                    .into_iter()
+                    .filter(|item| {
+                        item.group() == group && item.offered() && item.drawn(at.as_ref())
+                    })
+                    .collect::<Vec<_>>();
+                (!sections.is_empty()).then_some((group, sections))
+            })
+            .collect::<Vec<_>>()
+    });
+
     view! {
-        <div
-            role="tablist"
+        <nav
             aria-label="Settings"
-            class="tabs tabs-box mb-4 w-full flex-wrap sm:w-fit"
+            class="hidden xl:sticky xl:top-4 xl:block"
         >
-            <For
-                each=move || {
-                    SettingsSection::ALL
-                        .into_iter()
-                        .filter(|item| {
-                            item.offered()
-                                && item.drawn(at.get().as_ref())
-                        })
-                        .collect::<Vec<_>>()
-                }
-                key=|item| item.slug()
-                let:item
-            >
-                {
-                    let href = format!("/settings/{}", item.slug());
-                    view! {
-                        <a
-                            role="tab"
-                            class="tab"
-                            class:tab-active=move || section.get() == item
-                            aria-selected=move || {
-                                if section.get() == item { "true" } else { "false" }
-                            }
-                            href=href
-                            title=item.hint()
-                            on:click=move |event| {
-                                if let Some(on_navigate) = on_navigate {
-                                    event.prevent_default();
-                                    on_navigate.run(item);
+            <div class="flex flex-col gap-3">{settings_links(groups, section, on_navigate)}</div>
+        </nav>
+        <details class="rounded-box bg-base-100 shadow-sm xl:hidden">
+            <summary class="flex cursor-pointer items-center gap-2 px-3 py-2">
+                <span class="text-sm font-medium">"Settings sections"</span>
+                <span class="ml-auto text-xs opacity-60">{move || section.get().label()}</span>
+            </summary>
+            <div class="border-t border-base-200 p-1">
+                {settings_links(groups, section, on_navigate)}
+            </div>
+        </details>
+    }
+}
+
+/// The grouped links, shared by the wide sidebar and the narrow disclosure.
+fn settings_links(
+    groups: Memo<Vec<(SettingsGroup, Vec<SettingsSection>)>>,
+    section: Signal<SettingsSection>,
+    on_navigate: Option<Callback<SettingsSection>>,
+) -> impl IntoView {
+    view! {
+        <For each=move || groups.get() key=|entry| entry.0.slug() let:entry>
+            {
+                let (group, sections) = entry;
+                view! {
+                    <section>
+                        <h2 class="px-2 pt-2 pb-1 text-xs font-medium opacity-60">
+                            {group.label()}
+                        </h2>
+                        <ul role="list" class="flex flex-col gap-0.5">
+                            <For
+                                each=move || sections.clone()
+                                key=|item| item.slug()
+                                let:item
+                            >
+                                {
+                                    let href = format!("/settings/{}", item.slug());
+                                    view! {
+                                        <li>
+                                            <a
+                                                href=href
+                                                aria-current=move || {
+                                                    (section.get() == item).then_some("page")
+                                                }
+                                                class="flex items-center rounded-lg px-2 py-1.5 text-sm"
+                                                class:bg-base-200=move || section.get() == item
+                                                class:font-semibold=move || section.get() == item
+                                                title=item.hint()
+                                                on:click=move |event| {
+                                                    if let Some(on_navigate) = on_navigate {
+                                                        event.prevent_default();
+                                                        on_navigate.run(item);
+                                                    }
+                                                }
+                                            >
+                                                {item.label()}
+                                            </a>
+                                        </li>
+                                    }
                                 }
-                            }
-                        >
-                            {item.label()}
-                        </a>
-                    }
+                            </For>
+                        </ul>
+                    </section>
                 }
-            </For>
-        </div>
+            }
+        </For>
     }
 }
 

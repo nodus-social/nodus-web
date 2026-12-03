@@ -1,4 +1,4 @@
-//! The strip's one rule: a tab is drawn exactly when the session's answer can pay for it.
+//! The sidebar's one rule: a link is drawn exactly when the session's answer can pay for it.
 
 use super::*;
 
@@ -161,4 +161,22 @@ fn every_section_has_a_slug_that_round_trips() {
         assert_eq!(SettingsSection::of(section.slug()), section);
     }
     assert_eq!(SettingsSection::of("nodus"), SettingsSection::Account);
+}
+
+/// The sidebar paints groups in `SettingsGroup::ALL` order, so every section must belong to
+/// exactly one of them: a missing group drops a working settings page from every server,
+/// and a duplicate lists it twice.
+#[test]
+fn every_section_is_listed_under_exactly_one_group() {
+    let mut grouped = Vec::new();
+    for group in SettingsGroup::ALL {
+        for section in SettingsSection::ALL
+            .into_iter()
+            .filter(|section| section.group() == group)
+        {
+            assert!(!grouped.contains(&section), "{section:?} is in two groups");
+            grouped.push(section);
+        }
+    }
+    assert_eq!(grouped, SettingsSection::ALL);
 }

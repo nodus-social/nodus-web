@@ -162,14 +162,18 @@ test('a delete the server refuses is shown in that row, not as a toast', async (
   expect(deletes).toEqual(['/api/v1/media/library/9'])
 })
 
-test('the settings strip offers the media tab, and it opens the library', async ({ page }) => {
+test('the settings sidebar offers the media link, and it opens the library', async ({ page }) => {
   await stubApi(page)
   await stubLibrary(page)
   await signedIn(page)
   await page.goto('/settings/account')
   await hydrated(page)
 
-  const media = page.locator('a[role="tab"][href="/settings/media"]')
+  // Below the wide breakpoint the same links live in a closed disclosure.
+  const disclosure = page.locator('details').filter({ hasText: 'Settings sections' })
+  if (await disclosure.isVisible()) await disclosure.locator('summary').click()
+
+  const media = page.locator('a[href="/settings/media"]:visible')
   await expect(media).toBeVisible()
   await media.click()
   await hydrated(page)
@@ -178,13 +182,13 @@ test('the settings strip offers the media tab, and it opens the library', async 
   await expect(page.getByText('3 pictures, 2 unused')).toBeVisible()
 })
 
-test('a session that does not publish media_library offers no media tab', async ({ page }) => {
+test('a session that does not publish media_library offers no media link', async ({ page }) => {
   const features = FEATURES.filter((name) => name !== 'media_library')
   await stubApi(page, { features })
   await signedIn(page)
   await page.goto('/settings/account')
   await hydrated(page)
 
-  await expect(page.locator('a[role="tab"][href="/settings/media"]')).toHaveCount(0)
-  await expect(page.locator('a[role="tab"]').first()).toBeVisible()
+  await expect(page.locator('a[href="/settings/media"]')).toHaveCount(0)
+  await expect(page.locator('a[href^="/settings/"]:visible').first()).toBeVisible()
 })

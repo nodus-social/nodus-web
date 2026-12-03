@@ -98,7 +98,7 @@ test('a server without the capability explains itself instead of an empty list',
   await expect(
     page.getByText('This instance does not serve a list of signed-in sessions.'),
   ).toBeVisible()
-  await expect(page.locator('a[role="tab"][href="/settings/sessions"]')).toHaveCount(0)
+  await expect(page.locator('a[href="/settings/sessions"]')).toHaveCount(0)
   await expect(page.locator('[data-session-row]')).toHaveCount(0)
   expect(revokes).toEqual([])
 })
