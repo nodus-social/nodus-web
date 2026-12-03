@@ -41,11 +41,17 @@ fn painted<V: leptos::IntoView>(view: impl FnOnce() -> V) -> String {
     Owner::new().with(|| view().to_html())
 }
 
+/// A read-only screen painted by the shared shell tree.
+///
+/// The seed carries the fetched page and the reader, the route is the one the client
+/// resolves from the same path, and the cards are the client's own view, so the nodes the
+/// browser adopts are the nodes the client would have mounted. The switch decides only
+/// whether the document advertises adoption, never what is painted.
 #[expect(
     clippy::too_many_arguments,
-    reason = "one route renderer needs the request facts, fetched page, and session style"
+    reason = "one route renderer needs the request facts, fetched page, style, and switch"
 )]
-fn render_route(
+fn render_shell_pages_with_style(
     assets: &document::Assets,
     acct: &str,
     staff: bool,
@@ -56,26 +62,47 @@ fn render_route(
     entry: PageEntry,
     island: serde_json::Value,
     style: Option<&SessionStyle>,
+    hydrated: bool,
 ) -> String {
+    let reader = document::Reader::of_handle(acct);
+    let (staff, notices) = document::shell_answers(&reader, staff);
+    let seed = nodus_shell::ShellSeed {
+        signed_in: true,
+        path: path.to_owned(),
+        profile: Some(reader.card()),
+        style: style.cloned(),
+        staff,
+        notices,
+        ..nodus_shell::ShellSeed::default()
+    };
     let runtime = StaticRuntime::pages([(kind, entry)]);
-    let inner = painted(|| {
-        nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
+    let viewer = reader.account_id.clone();
+    let body = painted(|| {
+        let card: nodus_ui::components::card_renderer::CardRenderer =
+            Arc::new(move |status| crate::rows::status_card_view(&status, Some(&viewer)));
+        nodus_shell::ShellPage(nodus_shell::ShellPageProps {
+            seed: seed.clone(),
             runtime,
-            route,
-            card: card(),
+            route: leptos::prelude::Signal::stored(route),
+            card,
+            // The screen draws its own `PageHeader`; shared chrome would name it twice.
             header: None,
-            banner: None,
+            on_home: None,
+            staff: None,
+            notices: None,
+            // The host has no navigation to answer: the paint is the only screen.
+            screen: None,
         })
     });
-    document::page_of_with_style(
+    document::page_of_shell(
         assets,
-        &document::Reader::of_handle(acct),
-        staff,
-        path,
+        &reader,
         title,
-        &inner,
+        &body,
         Some(island.to_string()),
         style,
+        &seed,
+        hydrated,
     )
 }
 
@@ -256,11 +283,22 @@ pub(crate) async fn read_page_with_style(
                     items,
                     cursor,
                     style,
+                    document::hydrating(),
                 )
             })
             .ok(),
         ScreenKind::Saved { bookmarks } => {
-            read_saved(client, assets, acct, staff, path, bookmarks, style).await
+            read_saved(
+                client,
+                assets,
+                acct,
+                staff,
+                path,
+                bookmarks,
+                style,
+                document::hydrating(),
+            )
+            .await
         }
         // The one screen whose whole tree is painted by `nodus-shell`, so the browser can
         // adopt it instead of swapping the paint out. The seed is the data the document
@@ -282,46 +320,31 @@ pub(crate) async fn read_page_with_style(
             .scheduled()
             .await
             .map(|items| {
-                render_route(
+                render_scheduled_with_style(
                     assets,
                     acct,
                     staff,
                     path,
                     screen.title,
-                    Route::Scheduled,
-                    PageKind::Scheduled,
-                    PageEntry {
-                        items: PageItems::Scheduled(items.clone()),
-                        cursor: None,
-                        fetched_at: None,
-                    },
-                    serde_json::json!({ "kind": "scheduled", "items": items, "cursor": null }),
+                    items,
                     style,
+                    document::hydrating(),
                 )
             })
             .ok(),
         ScreenKind::Directory => client
             .directory(true)
             .await
-            .map(|mut items| {
-                for account in &mut items {
-                    nodus_ui::html::sanitize_account(account);
-                }
-                render_route(
+            .map(|items| {
+                render_directory_with_style(
                     assets,
                     acct,
                     staff,
                     path,
                     screen.title,
-                    Route::Directory,
-                    PageKind::Directory(true),
-                    PageEntry {
-                        items: PageItems::Accounts(items.clone()),
-                        cursor: None,
-                        fetched_at: None,
-                    },
-                    serde_json::json!({ "kind": "directory", "items": items, "cursor": null }),
+                    items,
                     style,
+                    document::hydrating(),
                 )
             })
             .ok(),
@@ -498,22 +521,14 @@ fn render_notifications_with_style(
     )
 }
 
-#[cfg(test)]
-fn render_conversations(
-    assets: &document::Assets,
-    acct: &str,
-    staff: bool,
-    path: &str,
-    title: &str,
-    items: Vec<nodus_client_core::model::Conversation>,
-    cursor: Option<String>,
-) -> String {
-    render_conversations_with_style(assets, acct, staff, path, title, items, cursor, None)
-}
-
+/// `/messages`, painted from the shared shell tree.
+///
+/// The conversation rows carry only data the paint can know: the preview text, the unread
+/// state and the relative age. `muted` starts empty on both sides because it is a browser
+/// read; the row shape itself is the client's own.
 #[expect(
     clippy::too_many_arguments,
-    reason = "matches render_route signature with SSR style context"
+    reason = "one route renderer needs the request facts, fetched conversations, style, and switch"
 )]
 fn render_conversations_with_style(
     assets: &document::Assets,
@@ -524,6 +539,7 @@ fn render_conversations_with_style(
     mut items: Vec<nodus_client_core::model::Conversation>,
     cursor: Option<String>,
     style: Option<&SessionStyle>,
+    hydrated: bool,
 ) -> String {
     for item in &mut items {
         nodus_ui::html::sanitize_conversation(item);
@@ -533,7 +549,7 @@ fn render_conversations_with_style(
         "items": items,
         "cursor": cursor,
     });
-    render_route(
+    render_shell_pages_with_style(
         assets,
         acct,
         staff,
@@ -548,6 +564,86 @@ fn render_conversations_with_style(
         },
         island,
         style,
+        hydrated,
+    )
+}
+
+/// `/scheduled`, painted from the shared shell tree.
+///
+/// The age is the one datum that differs between paint and mount: the rows carry the
+/// created timestamp and the client recomputes the age against its own clock. That is a
+/// text node, so adoption compares the row structure, not the minute.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one route renderer needs the request facts, fetched posts, style, and switch"
+)]
+pub fn render_scheduled_with_style(
+    assets: &document::Assets,
+    acct: &str,
+    staff: bool,
+    path: &str,
+    title: &str,
+    items: Vec<nodus_client_core::model::ScheduledStatus>,
+    style: Option<&SessionStyle>,
+    hydrated: bool,
+) -> String {
+    render_shell_pages_with_style(
+        assets,
+        acct,
+        staff,
+        path,
+        title,
+        Route::Scheduled,
+        PageKind::Scheduled,
+        PageEntry {
+            items: PageItems::Scheduled(items.clone()),
+            cursor: None,
+            fetched_at: None,
+        },
+        serde_json::json!({ "kind": "scheduled", "items": items, "cursor": null }),
+        style,
+        hydrated,
+    )
+}
+
+/// `/directory`, painted from the shared shell tree.
+///
+/// The local scope is the one the reader without a scope control sees: `DirectoryScreen`
+/// starts `local_only` at `true` and derives its page from the same key, so the paint seeds
+/// the local page and the client's first render asks for exactly that page.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one route renderer needs the request facts, fetched accounts, style, and switch"
+)]
+pub fn render_directory_with_style(
+    assets: &document::Assets,
+    acct: &str,
+    staff: bool,
+    path: &str,
+    title: &str,
+    mut items: Vec<nodus_client_core::model::Account>,
+    style: Option<&SessionStyle>,
+    hydrated: bool,
+) -> String {
+    for account in &mut items {
+        nodus_ui::html::sanitize_account(account);
+    }
+    render_shell_pages_with_style(
+        assets,
+        acct,
+        staff,
+        path,
+        title,
+        Route::Directory,
+        PageKind::Directory(true),
+        PageEntry {
+            items: PageItems::Accounts(items.clone()),
+            cursor: None,
+            fetched_at: None,
+        },
+        serde_json::json!({ "kind": "directory", "items": items, "cursor": null }),
+        style,
+        hydrated,
     )
 }
 
@@ -777,6 +873,10 @@ async fn read_entity_pre_pages<R: EntityReads>(
 }
 
 /// Favourites or bookmarks: one screen, two shelves, the same shape.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the read needs the request facts and the arm's switch answer"
+)]
 pub(crate) async fn read_saved(
     client: &Client,
     assets: &document::Assets,
@@ -785,10 +885,32 @@ pub(crate) async fn read_saved(
     path: &str,
     bookmarks: bool,
     style: Option<&SessionStyle>,
+    hydrated: bool,
 ) -> Option<String> {
+    let (statuses, cursor) = client.saved(bookmarks, PAGE).await.ok()?;
+    Some(render_saved_with_style(
+        assets, acct, staff, path, bookmarks, statuses, cursor, style, hydrated,
+    ))
+}
+
+/// `/saved/favourites` and `/saved/bookmarks`: one screen, two shelves, the same shell.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one route renderer needs the request facts, fetched statuses, style, and switch"
+)]
+pub fn render_saved_with_style(
+    assets: &document::Assets,
+    acct: &str,
+    staff: bool,
+    path: &str,
+    bookmarks: bool,
+    mut statuses: Vec<nodus_client_core::model::Status>,
+    cursor: Option<String>,
+    style: Option<&SessionStyle>,
+    hydrated: bool,
+) -> String {
     use nodus_pages::pages::saved::shelf::Shelf;
 
-    let (mut statuses, cursor) = client.saved(bookmarks, PAGE).await.ok()?;
     for status in &mut statuses {
         nodus_ui::html::sanitize_status(status);
     }
@@ -802,7 +924,7 @@ pub(crate) async fn read_saved(
     } else {
         PageKind::Favourites
     };
-    Some(render_route(
+    render_shell_pages_with_style(
         assets,
         acct,
         staff,
@@ -821,10 +943,15 @@ pub(crate) async fn read_saved(
             "cursor": cursor,
         }),
         style,
-    ))
+        hydrated,
+    )
 }
 
 /// The search page, the one route whose argument comes from the query string.
+///
+/// It stays hand-painted: `Route::from_path` sees only the path, so the client's route
+/// carries no query and would draw a different screen than the paint. Adoption waits for a
+/// route that carries the query itself.
 pub(crate) async fn read_search(
     client: &Client,
     assets: &document::Assets,
@@ -1167,6 +1294,211 @@ mod painting {
         );
         assert!(marked.contains("\"kind\":\"notifications\""), "{marked}");
         assert!(marked.contains("\"path\":\"/notifications\""), "{marked}");
+    }
+
+    /// Both saved shelves are read-only lists whose shape the paint knows, so they adopt
+    /// the shell. The card must be the client's view, not the plain row, or the browser
+    /// will meet a share button the paint never drew.
+    #[test]
+    fn the_saved_shelves_claim_hydration_only_when_the_switch_allows_it() {
+        let assets = crate::document::Assets {
+            script: "/nodus-web.js".to_owned(),
+            wasm: "/nodus-web_bg.wasm".to_owned(),
+            stylesheet: None,
+            stylesheet_css: None,
+        };
+        let account = test_account("1", "Ada", "bio");
+        let status = test_status("10", "saved", &account);
+
+        for (bookmarks, path, kind) in [
+            (false, "/saved/favourites", "favourites"),
+            (true, "/saved/bookmarks", "bookmarks"),
+        ] {
+            let plain = super::render_saved_with_style(
+                &assets,
+                "ada",
+                false,
+                path,
+                bookmarks,
+                vec![status.clone()],
+                None,
+                None,
+                false,
+            );
+            assert!(!plain.contains("data-hydrate"), "{plain}");
+            assert!(!plain.contains("data-shell"), "{plain}");
+            // The switch-off body is still the shell paint; only its claim is withheld.
+            assert!(plain.contains("id=\"nodus-shell\""), "{plain}");
+            assert!(
+                plain.contains("aria-label=\"Copy link\""),
+                "the painted card must carry the client's share slot: {plain}"
+            );
+
+            let marked = super::render_saved_with_style(
+                &assets,
+                "ada",
+                false,
+                path,
+                bookmarks,
+                vec![status.clone()],
+                None,
+                None,
+                true,
+            );
+            assert!(
+                marked.contains("id=\"app\" data-hydrate data-shell"),
+                "{marked}"
+            );
+            assert!(marked.contains(&format!("\"kind\":\"{kind}\"")), "{marked}");
+            assert!(marked.contains(&format!("\"path\":\"{path}\"")), "{marked}");
+        }
+    }
+
+    /// The conversation list is painted from data both sides know; `muted` is the only
+    /// browser read and it starts empty on both sides, so the row nodes match.
+    #[test]
+    fn the_messages_shell_claims_hydration_only_when_the_switch_allows_it() {
+        let assets = crate::document::Assets {
+            script: "/nodus-web.js".to_owned(),
+            wasm: "/nodus-web_bg.wasm".to_owned(),
+            stylesheet: None,
+            stylesheet_css: None,
+        };
+        let conversation = nodus_client_core::model::Conversation {
+            id: "c1".to_owned(),
+            unread: true,
+            accounts: vec![test_account("1", "Ada", "bio")],
+            last_status: None,
+        };
+
+        let plain = super::render_conversations_with_style(
+            &assets,
+            "ada",
+            false,
+            "/messages",
+            "Messages",
+            vec![conversation.clone()],
+            Some("conv-next-77".to_owned()),
+            None,
+            false,
+        );
+        assert!(!plain.contains("data-hydrate"), "{plain}");
+        assert!(!plain.contains("data-shell"), "{plain}");
+        assert!(plain.contains("id=\"nodus-shell\""), "{plain}");
+        assert!(plain.contains("Ada"), "{plain}");
+
+        let marked = super::render_conversations_with_style(
+            &assets,
+            "ada",
+            false,
+            "/messages",
+            "Messages",
+            vec![conversation],
+            Some("conv-next-77".to_owned()),
+            None,
+            true,
+        );
+        assert!(
+            marked.contains("id=\"app\" data-hydrate data-shell"),
+            "{marked}"
+        );
+        assert!(marked.contains("\"kind\":\"conversations\""), "{marked}");
+        assert!(marked.contains("\"path\":\"/messages\""), "{marked}");
+        assert!(marked.contains("\"cursor\":\"conv-next-77\""), "{marked}");
+    }
+
+    /// Scheduled posts are a plain read-only list; the only paint/mount difference is the
+    /// text of the relative age, which adoption does not compare.
+    #[test]
+    fn the_scheduled_shell_claims_hydration_only_when_the_switch_allows_it() {
+        let assets = crate::document::Assets {
+            script: "/nodus-web.js".to_owned(),
+            wasm: "/nodus-web_bg.wasm".to_owned(),
+            stylesheet: None,
+            stylesheet_css: None,
+        };
+        let status = nodus_client_core::model::ScheduledStatus {
+            id: "s1".to_owned(),
+            scheduled_at: "2026-01-01T00:00:00Z".to_owned(),
+            params: nodus_client_core::model::ScheduledParams {
+                text: "later".to_owned(),
+                ..nodus_client_core::model::ScheduledParams::default()
+            },
+        };
+
+        let plain = super::render_scheduled_with_style(
+            &assets,
+            "ada",
+            false,
+            "/scheduled",
+            "Scheduled",
+            vec![status.clone()],
+            None,
+            false,
+        );
+        assert!(!plain.contains("data-hydrate"), "{plain}");
+        assert!(!plain.contains("data-shell"), "{plain}");
+        assert!(plain.contains("id=\"nodus-shell\""), "{plain}");
+
+        let marked = super::render_scheduled_with_style(
+            &assets,
+            "ada",
+            false,
+            "/scheduled",
+            "Scheduled",
+            vec![status],
+            None,
+            true,
+        );
+        assert!(
+            marked.contains("id=\"app\" data-hydrate data-shell"),
+            "{marked}"
+        );
+        assert!(marked.contains("\"kind\":\"scheduled\""), "{marked}");
+        assert!(marked.contains("\"path\":\"/scheduled\""), "{marked}");
+    }
+
+    /// The directory paints the local page, which is the page `DirectoryScreen` starts on.
+    #[test]
+    fn the_directory_shell_claims_hydration_only_when_the_switch_allows_it() {
+        let assets = crate::document::Assets {
+            script: "/nodus-web.js".to_owned(),
+            wasm: "/nodus-web_bg.wasm".to_owned(),
+            stylesheet: None,
+            stylesheet_css: None,
+        };
+        let account = test_account("1", "Ada", "bio");
+
+        let plain = super::render_directory_with_style(
+            &assets,
+            "ada",
+            false,
+            "/directory",
+            "Directory",
+            vec![account.clone()],
+            None,
+            false,
+        );
+        assert!(!plain.contains("data-hydrate"), "{plain}");
+        assert!(!plain.contains("data-shell"), "{plain}");
+        assert!(plain.contains("id=\"nodus-shell\""), "{plain}");
+
+        let marked = super::render_directory_with_style(
+            &assets,
+            "ada",
+            false,
+            "/directory",
+            "Directory",
+            vec![account],
+            None,
+            true,
+        );
+        assert!(
+            marked.contains("id=\"app\" data-hydrate data-shell"),
+            "{marked}"
+        );
+        assert!(marked.contains("\"kind\":\"directory\""), "{marked}");
+        assert!(marked.contains("\"path\":\"/directory\""), "{marked}");
     }
 
     /// The other routes are hand-painted chrome that the client swaps out, so they must
@@ -1840,7 +2172,7 @@ mod painting {
         assert_eq!(notif_island["kind"], "notifications");
         assert_eq!(notif_island["cursor"], "notif-next-42");
 
-        let conversations_html = super::render_conversations(
+        let conversations_html = super::render_conversations_with_style(
             &assets,
             "me@example.org",
             false,
@@ -1853,6 +2185,8 @@ mod painting {
                 last_status: None,
             }],
             Some("conv-next-77".to_owned()),
+            None,
+            false,
         );
         let (_, after_conv) = conversations_html
             .split_once("<script id=\"nodus-page\" type=\"application/json\">")
