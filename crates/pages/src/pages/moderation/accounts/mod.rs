@@ -856,7 +856,7 @@ fn detail_panel(
                     "Close"
                 </button>
                 <button
-                    class="btn btn-error btn-sm ml-auto"
+                    class="btn btn-outline btn-error btn-sm ml-auto"
                     disabled=move || on_purge.is_none() || !write.get() || !deletable.get()
                     title=move || {
                         if !deletable.get() {

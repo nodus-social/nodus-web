@@ -366,7 +366,7 @@ pub fn DrivePage(
                                                     />
                                                     <button
                                                         type="button"
-                                                        class="btn btn-primary btn-xs"
+                                                        class="btn btn-outline btn-sm"
                                                         disabled=move || on_rename_folder.is_none()
                                                         on:click=move |_| {
                                                             if let Some((id, draft)) = renaming_folder.get_untracked()
@@ -392,7 +392,7 @@ pub fn DrivePage(
                                                     <div class="flex gap-1 pt-1">
                                                         <button
                                                             type="button"
-                                                            class="btn btn-error btn-xs"
+                                                            class="btn btn-outline btn-error btn-sm"
                                                             data-testid="confirm-folder-delete"
                                                             on:click=move |_| {
                                                                 if let Some((id, _)) = deleting_folder.get_untracked()
@@ -704,7 +704,7 @@ pub fn DrivePage(
                                                         </select>
                                                         <button
                                                             type="button"
-                                                            class="btn btn-primary btn-xs"
+                                                            class="btn btn-outline btn-sm"
                                                             data-testid="mint-share-link"
                                                             disabled=move || {
                                                                 share_busy.get() || on_share.is_none()
@@ -836,7 +836,7 @@ pub fn DrivePage(
                                                     />
                                                     <button
                                                         type="button"
-                                                        class="btn btn-primary btn-xs"
+                                                        class="btn btn-outline btn-sm"
                                                         disabled=move || on_rename_file.is_none()
                                                         on:click=move |_| {
                                                             if let Some((id, draft)) = renaming_file.get_untracked()
@@ -862,7 +862,7 @@ pub fn DrivePage(
                                                     <div class="flex gap-1 pt-1">
                                                         <button
                                                             type="button"
-                                                            class="btn btn-error btn-xs"
+                                                            class="btn btn-outline btn-error btn-sm"
                                                             data-testid="confirm-file-delete"
                                                             on:click=move |_| {
                                                                 if let Some((id, _)) = deleting_file.get_untracked()

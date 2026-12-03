@@ -337,7 +337,7 @@ pub fn RulesPage(
                                                         </p>
                                                         <div class="mt-1 flex gap-2">
                                                             <button
-                                                                class="btn btn-error btn-xs"
+                                                                class="btn btn-outline btn-error btn-sm"
                                                                 disabled=move || busy.get() || on_delete.is_none()
                                                                 on:click={
                                                                     let id = id.clone();
@@ -410,7 +410,7 @@ pub fn RulesPage(
                                             ></textarea>
                                             <div class="flex items-center gap-2">
                                                 <button
-                                                    class="btn btn-primary btn-xs"
+                                                    class="btn btn-outline btn-sm"
                                                     disabled=move || busy.get() || testing_here.get() || on_test.is_none()
                                                     on:click={
                                                         let id = id.get_value();

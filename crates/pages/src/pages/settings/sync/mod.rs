@@ -57,6 +57,10 @@ impl SyncIntent {
     }
 
     /// The button style: destroying data is not a primary action.
+    ///
+    /// Each intent is a different confirmation of the same consent, and only one
+    /// intent paints at a time (the row, or the dialog it opens), so a view never
+    /// shows both a suggested and a destructive button.
     fn confirm_class(self) -> &'static str {
         match self {
             Self::Enable => "btn btn-primary btn-sm",
@@ -117,6 +121,9 @@ pub fn SyncRows(
             </span>
         </p>
         <div class="card-actions justify-end">
+            // One action in two states: the label and the intent come from the
+            // current consent, and the dialog above is the only other place the
+            // same action paints.
             <button
                 class=move || if state.get() == Some(true) {
                     "btn btn-ghost btn-sm"

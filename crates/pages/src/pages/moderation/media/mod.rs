@@ -257,7 +257,7 @@ pub fn MediaPage(
                                         </div>
                                         <div class="flex flex-wrap items-center gap-4">
                                             <button
-                                                class="btn btn-sm btn-error"
+                                                class="btn btn-sm btn-outline btn-error"
                                                 disabled=move || busy.get() || on_decide.is_none() || !write.get()
                                                 on:click=move |_| set_intent.set(Some(false))
                                             >
@@ -304,7 +304,7 @@ pub fn MediaPage(
                                                     if intent.get() == Some(true) {
                                                         "btn btn-sm btn-primary"
                                                     } else {
-                                                        "btn btn-sm btn-error"
+                                                        "btn btn-sm btn-outline btn-error"
                                                     }
                                                 }
                                                 disabled=move || {

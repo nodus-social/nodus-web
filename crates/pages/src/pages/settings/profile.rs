@@ -33,12 +33,16 @@ pub fn ClockCard(
             title="Clock"
             description="Times in the composer and the schedule panel follow this. Nothing is sent to the instance either way."
         >
-            <div class="flex gap-2">
+            // A linked toggle group, not two suggested buttons: exactly one half is
+            // pressed at a time, and `aria-pressed` plus `btn-active` say which.
+            <div class="join" role="group" aria-label="Clock style">
                 <button
                     type="button"
-                    class="btn btn-sm"
-                    class:btn-primary=move || selected.get() == ClockStyle::TwentyFour
-                    class:btn-outline=move || selected.get() != ClockStyle::TwentyFour
+                    class="btn btn-sm join-item"
+                    class:btn-active=move || selected.get() == ClockStyle::TwentyFour
+                    aria-pressed=move || {
+                        if selected.get() == ClockStyle::TwentyFour { "true" } else { "false" }
+                    }
                     disabled=on_select.is_none()
                     on:click=move |_| pick(ClockStyle::TwentyFour)
                 >
@@ -46,9 +50,11 @@ pub fn ClockCard(
                 </button>
                 <button
                     type="button"
-                    class="btn btn-sm"
-                    class:btn-primary=move || selected.get() == ClockStyle::Twelve
-                    class:btn-outline=move || selected.get() != ClockStyle::Twelve
+                    class="btn btn-sm join-item"
+                    class:btn-active=move || selected.get() == ClockStyle::Twelve
+                    aria-pressed=move || {
+                        if selected.get() == ClockStyle::Twelve { "true" } else { "false" }
+                    }
                     disabled=on_select.is_none()
                     on:click=move |_| pick(ClockStyle::Twelve)
                 >

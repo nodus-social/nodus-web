@@ -225,7 +225,7 @@ pub fn RulesPage(
                                                         "Delete this rule? Reports that cited it keep the reference."
                                                     </p>
                                                     <button
-                                                        class="btn btn-error btn-xs"
+                                                        class="btn btn-outline btn-error btn-sm"
                                                         disabled=move || on_delete.is_none()
                                                         on:click=move |_| {
                                                             if let Some(on_delete) = on_delete {
@@ -264,7 +264,7 @@ pub fn RulesPage(
                                             ></textarea>
                                             <div class="flex gap-2">
                                                 <button
-                                                    class="btn btn-primary btn-xs"
+                                                    class="btn btn-outline btn-sm"
                                                     disabled=move || busy.get() || on_save_edit.is_none() || !write.get()
                                                     on:click=move |_| {
                                                         if let Some(on_save_edit) = on_save_edit {

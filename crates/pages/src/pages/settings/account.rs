@@ -302,7 +302,7 @@ pub fn SessionStyleCard(
                             </span>
                         </div>
                         <a
-                            class="btn btn-primary btn-sm"
+                            class="btn btn-ghost btn-sm"
                             href="/settings/styling"
                             data-edit-session-style=""
                             on:click=move |event| {

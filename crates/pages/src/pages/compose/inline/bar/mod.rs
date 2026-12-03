@@ -11,8 +11,6 @@
 use leptos::prelude::*;
 use nodus_client_core::model::Visibility;
 
-use crate::components::icons::{Icon, Icon::Image, Icon::List};
-
 /// The bar and the two buttons it ends with.
 #[component]
 #[expect(
@@ -94,11 +92,12 @@ pub fn ComposerBar(
 
     view! {
         <div class="flex flex-wrap items-center gap-2">
+            // Labels, not icons: B1 lets a header bar carry an icon-only action, but
+            // these sit in the composer's content row, where a button says what it
+            // does in words.
             <button
                 type="button"
-                class="btn btn-outline btn-sm gap-1 border-dashed max-sm:btn-square"
-                title="Add images, video or audio"
-                aria-label="Add images, video or audio"
+                class="btn btn-outline btn-sm border-dashed"
                 disabled=move || busy.get() || on_add_media.is_none()
                 on:click=move |_| {
                     if let Some(on_add_media) = on_add_media {
@@ -106,15 +105,12 @@ pub fn ComposerBar(
                     }
                 }
             >
-                    <Icon icon=Image/>
-                    <span class="max-sm:hidden">"Media"</span>
-                </button>
+                "Media"
+            </button>
 
             <button
                 type="button"
-                class="btn btn-outline btn-sm gap-1 border-dashed max-sm:btn-square"
-                title="Choose from your drive"
-                aria-label="Choose from your drive"
+                class="btn btn-outline btn-sm border-dashed"
                 disabled=move || busy.get() || on_add_drive.is_none()
                 on:click=move |_| {
                     if let Some(on_add_drive) = on_add_drive {
@@ -122,15 +118,12 @@ pub fn ComposerBar(
                     }
                 }
             >
-                <Icon icon=Image/>
-                <span class="max-sm:hidden">"Drive"</span>
+                "Drive"
             </button>
 
             <button
                 type="button"
-                class="btn btn-outline btn-sm gap-1 border-dashed max-sm:btn-square"
-                title="Add a poll"
-                aria-label="Add a poll"
+                class="btn btn-outline btn-sm border-dashed"
                 disabled=move || busy.get() || on_add_poll.is_none()
                 on:click=move |_| {
                     if let Some(on_add_poll) = on_add_poll {
@@ -138,8 +131,7 @@ pub fn ComposerBar(
                     }
                 }
             >
-                <Icon icon=List/>
-                <span class="max-sm:hidden">"Poll"</span>
+                "Poll"
             </button>
 
             <VisibilityPicker visibility=visibility on_visibility=on_visibility/>

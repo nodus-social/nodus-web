@@ -455,23 +455,36 @@ pub fn RemoteAccountsPage(
                                 </Show>
                                 <p class="text-xs opacity-60">{attribution.clone()}</p>
                                 <div class="flex flex-wrap items-center gap-2">
-                                    <select
-                                        class="select select-bordered select-xs"
-                                        aria-label=select_label
-                                        disabled=move || on_apply.is_none() || !write.get()
-                                        title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
-                                        on:change=move |event| {
-                                            let action = RemoteAction::of(&event_target_value(&event));
-                                            draft.update_value(|draft| draft.action = action);
-                                        }
-                                    >
-                                        <option value="silence" selected=account.action == RemoteAction::Silence>
+                                    // Silence and suspend are two exclusive choices, so
+                                    // they are linked toggles rather than a drop-down.
+                                    <div class="join" role="group" aria-label=select_label>
+                                        <button
+                                            type="button"
+                                            class="btn btn-sm join-item"
+                                            class:btn-active=move || draft.get_value().action == RemoteAction::Silence
+                                            aria-pressed=move || if draft.get_value().action == RemoteAction::Silence { "true" } else { "false" }
+                                            disabled=move || on_apply.is_none() || !write.get()
+                                            title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
+                                            on:click=move |_| {
+                                                draft.update_value(|draft| draft.action = RemoteAction::Silence);
+                                            }
+                                        >
                                             "Silence"
-                                        </option>
-                                        <option value="suspend" selected=account.action == RemoteAction::Suspend>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="btn btn-sm join-item"
+                                            class:btn-active=move || draft.get_value().action == RemoteAction::Suspend
+                                            aria-pressed=move || if draft.get_value().action == RemoteAction::Suspend { "true" } else { "false" }
+                                            disabled=move || on_apply.is_none() || !write.get()
+                                            title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
+                                            on:click=move |_| {
+                                                draft.update_value(|draft| draft.action = RemoteAction::Suspend);
+                                            }
+                                        >
                                             "Suspend"
-                                        </option>
-                                    </select>
+                                        </button>
+                                    </div>
                                     <input
                                         class="input input-bordered input-xs w-56"
                                         placeholder="Reason"
@@ -522,7 +535,7 @@ pub fn RemoteAccountsPage(
                                                 "Keep"
                                             </button>
                                             <button
-                                                class="btn btn-error btn-xs"
+                                                class="btn btn-outline btn-error btn-sm"
                                                 disabled=move || busy.get() || on_lift.is_none() || !write.get()
                                                 on:click=move |_| {
                                                     if let Some(on_lift) = on_lift {

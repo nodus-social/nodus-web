@@ -157,7 +157,7 @@ pub fn RepliesPage(
                                             ></textarea>
                                             <div class="flex gap-2">
                                                 <button
-                                                    class="btn btn-primary btn-xs"
+                                                    class="btn btn-outline btn-sm"
                                                     disabled=move || busy.get() || on_save_edit.is_none() || !write.get()
                                                     on:click=move |_| {
                                                         if let Some(on_save_edit) = on_save_edit {

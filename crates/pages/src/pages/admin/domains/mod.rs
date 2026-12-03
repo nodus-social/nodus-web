@@ -234,7 +234,7 @@ pub fn RemoteBlocksPage(
                                                             "Cancel"
                                                         </button>
                                                         <button
-                                                            class="btn btn-error btn-xs"
+                                                            class="btn btn-outline btn-error btn-sm"
                                                             disabled=move || busy.get()
                                                             on:click=move |_| {
                                                                 if let Some(on_clear) = on_clear {
@@ -685,20 +685,38 @@ pub fn BlockSubscriptionsPage(
                         }
                     }
                 />
-                <select
-                    class="select select-bordered select-sm"
-                    aria-label="List format"
-                    prop:value=move || format.get()
-                    disabled=on_format.is_none()
-                    on:change=move |event| {
-                        if let Some(on_format) = on_format {
-                            on_format.run(event_target_value(&event));
+                // Two formats is below the three a drop-down needs, so the choice is a
+                // linked pair of toggle buttons.
+                <div class="join" role="group" aria-label="List format">
+                    <button
+                        type="button"
+                        class="btn btn-sm join-item"
+                        class:btn-active=move || format.get() == "csv"
+                        aria-pressed=move || if format.get() == "csv" { "true" } else { "false" }
+                        disabled=on_format.is_none()
+                        on:click=move |_| {
+                            if let Some(on_format) = on_format {
+                                on_format.run("csv".to_owned());
+                            }
                         }
-                    }
-                >
-                    <option value="csv">"CSV"</option>
-                    <option value="json">"JSON"</option>
-                </select>
+                    >
+                        "CSV"
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-sm join-item"
+                        class:btn-active=move || format.get() == "json"
+                        aria-pressed=move || if format.get() == "json" { "true" } else { "false" }
+                        disabled=on_format.is_none()
+                        on:click=move |_| {
+                            if let Some(on_format) = on_format {
+                                on_format.run("json".to_owned());
+                            }
+                        }
+                    >
+                        "JSON"
+                    </button>
+                </div>
                 <button
                     class="btn btn-ghost btn-sm"
                     disabled=move || busy.get() || on_add.is_none() || !write.get()

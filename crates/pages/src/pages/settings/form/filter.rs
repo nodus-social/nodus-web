@@ -68,9 +68,17 @@ pub fn FilterFields(
                 />
                 <span class="label-text">"Hide these posts instead of warning"</span>
             </label>
+            // The suggested action of the Filters view. "Feature" below is the
+            // suggested action of the Featured tags view; the two components never
+            // paint together, so each view still has one suggested action.
             <button
                 class="btn btn-primary btn-sm self-start"
-                disabled=move || busy.get() || on_add.is_none()
+                disabled=move || {
+                    busy.get()
+                        || on_add.is_none()
+                        || name.get().trim().is_empty()
+                        || phrases.get().trim().is_empty()
+                }
                 on:click=move |_| {
                     if let Some(on_add) = on_add {
                         on_add.run(());
@@ -113,9 +121,12 @@ pub fn FeaturedTagField(
                     }
                 }
             />
+            // The suggested action of the Featured tags view; see FilterFields.
             <button
                 class="btn btn-primary btn-sm"
-                disabled=move || busy.get() || on_add.is_none()
+                disabled=move || {
+                    busy.get() || on_add.is_none() || name.get().trim().is_empty()
+                }
                 on:click=move |_| {
                     if let Some(on_add) = on_add {
                         on_add.run(());

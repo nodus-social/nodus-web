@@ -144,7 +144,7 @@ pub fn AnnouncementsPage(
                                             ></textarea>
                                             <div class="flex gap-2">
                                                 <button
-                                                    class="btn btn-primary btn-xs"
+                                                    class="btn btn-outline btn-sm"
                                                     disabled=move || busy.get() || on_save_edit.is_none() || !may.get()
                                                     title=move || crate::props::refusal(write, administrator)
                                                     on:click=move |_| {

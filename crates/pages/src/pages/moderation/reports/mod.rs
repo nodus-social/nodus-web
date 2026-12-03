@@ -357,7 +357,7 @@ fn state_button(
     let active = move || applied.get_value().state == value;
     view! {
         <button
-            class=move || if active() { "btn btn-xs btn-primary" } else { "btn btn-xs btn-ghost" }
+            class=move || if active() { "btn btn-sm btn-active" } else { "btn btn-sm btn-ghost" }
             disabled=on_query.is_none()
             on:click=move |_| {
                 let mut next = submit();
@@ -656,7 +656,7 @@ fn detail(
                 ></textarea>
                 <div class="flex flex-wrap gap-1">
                     <button
-                        class="btn btn-primary btn-xs"
+                        class="btn btn-outline btn-sm"
                         disabled=on_resolve.is_none()
                         on:click=move |_| {
                             if let Some(on_resolve) = on_resolve {

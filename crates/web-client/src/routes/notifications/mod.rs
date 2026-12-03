@@ -159,7 +159,7 @@ fn ClearAll() -> impl IntoView {
                         "Clear every notification?"
                     </span>
                     <button
-                        class="btn btn-error btn-sm"
+                        class="btn btn-outline btn-error btn-sm"
                         data-clear-confirm
                         disabled=move || busy.get()
                         on:click=move |_| clear()
