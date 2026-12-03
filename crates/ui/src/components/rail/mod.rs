@@ -35,6 +35,7 @@ pub fn icon_of(label: &str) -> Icon {
         "Saved" => Icon::Bookmark,
         "Scheduled" => Icon::Clock,
         "Lists" => Icon::List,
+        "Libraries" => Icon::Image,
         "Compose" => Icon::Pen,
         "Moderation" | "Administration" => Icon::Shield,
         _ => Icon::Settings,

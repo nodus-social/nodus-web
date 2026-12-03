@@ -320,3 +320,11 @@ fn a_served_notification_probe_draws_the_bell_and_its_count() {
     assert!(compact.contains("data-notice-count"), "{unread}");
     assert!(compact.contains(">3<"), "{unread}");
 }
+
+/// Libraries is a destination of its own; the gear is Settings, and a shelf must not borrow
+/// the bookmark (Saved) or the lines (Lists).
+#[test]
+fn libraries_draws_the_shelf_icon_not_the_settings_gear() {
+    assert_eq!(super::icon_of("Libraries"), Icon::Image);
+    assert_ne!(super::icon_of("Libraries"), super::icon_of("Settings"));
+}
