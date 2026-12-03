@@ -21,7 +21,7 @@ use crate::pages::settings::instance_card::InstanceCard;
 use crate::pages::settings::lists::{FeaturedTagsCard, FilterItem, FiltersCard, TagItem};
 use crate::pages::settings::nav::SettingsSection;
 use crate::pages::settings::page::SettingsPage;
-use crate::pages::settings::profile::{ClockCard, ClockStyle, SensitiveCard};
+use crate::pages::settings::profile::{ClockCard, ClockStyle, ProfileBannersCard, SensitiveCard};
 use crate::pages::settings::sync::SyncRows;
 use crate::pages::settings::two_factor::TwoFactorCard;
 
@@ -158,6 +158,7 @@ pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> im
                             progress=Signal::derive(|| None::<u8>)
                             message=no_error
                         />
+                        <ProfileBannersCard style=style_signal on_edit=None/>
                         <ClockCard
                             selected=Signal::derive(|| ClockStyle::TwentyFour)
                             sample=Signal::derive(String::new)

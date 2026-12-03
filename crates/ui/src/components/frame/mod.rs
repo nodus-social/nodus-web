@@ -3,7 +3,9 @@
 use leptos::prelude::*;
 
 use super::rail::{ExtraDoors, NoticeDoor, Rail, RightRail, SessionBanner};
-use crate::session_style::{BannerRegionKind, PictureTarget, SessionStyle, StyleEditor};
+use crate::session_style::{
+    BannerRegionKind, PictureTarget, PublishedStyle, SessionStyle, StyleEditor,
+};
 
 #[component]
 #[expect(
@@ -58,6 +60,13 @@ pub fn Frame(
     /// the rail's own entry, which is what the server paints.
     #[prop(optional_no_strip)]
     notices: Option<Signal<NoticeDoor>>,
+    /// The banners the account on show published for readers, when the address names one.
+    ///
+    /// The page they belong to is inside `inner`, in the centre column, and cannot reach the
+    /// gutter tracks; the frame owns those tracks, so the root hands it the published style
+    /// instead. Absent (the server, and every address that is not a profile) draws none.
+    #[prop(optional_no_strip)]
+    published: Option<Signal<Option<PublishedStyle>>>,
 ) -> impl IntoView {
     let inner = StoredValue::new(inner);
     let active_style = Signal::derive(move || style.map(|s| s.get()).unwrap_or_default());
@@ -116,9 +125,24 @@ pub fn Frame(
                 // The tall pictures are the outer edges of the page: left picture, rail,
                 // column, right rail, right picture. They are real grid columns rather than
                 // fixed strips, so the gutter is the picture's width at every viewport.
-                <Show when=move || signed_in.get()>
-                    <SessionBanner region=left_region kind=BannerRegionKind::Left editor=editor on_pick=on_pick/>
-                </Show>
+                // One column per side, holding the reader's own picture and then whatever
+                // the account on show published: the shell's chrome leads the page it frames,
+                // and the profile's side banners still reach the gutter instead of stacking
+                // under its top banner.
+                <div class="hidden min-w-0 xl:col-start-1 xl:flex xl:flex-col xl:gap-3">
+                    <Show when=move || signed_in.get()>
+                        <SessionBanner region=left_region kind=BannerRegionKind::Left editor=editor on_pick=on_pick/>
+                    </Show>
+                    {published
+                        .map(|published| {
+                            view! {
+                                <crate::PublishedGutterBanner
+                                    kind=BannerRegionKind::Left
+                                    style=published
+                                />
+                            }
+                        })}
+                </div>
                 <div class=centre_class>
                     <Show when=move || signed_in.get()>
                         <Rail
@@ -143,9 +167,20 @@ pub fn Frame(
                         />
                     </Show>
                 </div>
-                <Show when=move || signed_in.get()>
-                    <SessionBanner region=right_region kind=BannerRegionKind::Right editor=editor on_pick=on_pick/>
-                </Show>
+                <div class="hidden min-w-0 xl:col-start-3 xl:ml-auto xl:flex xl:flex-col xl:gap-3">
+                    <Show when=move || signed_in.get()>
+                        <SessionBanner region=right_region kind=BannerRegionKind::Right editor=editor on_pick=on_pick/>
+                    </Show>
+                    {published
+                        .map(|published| {
+                            view! {
+                                <crate::PublishedGutterBanner
+                                    kind=BannerRegionKind::Right
+                                    style=published
+                                />
+                            }
+                        })}
+                </div>
             </div>
             {editor.map(|edit| {
                 view! {

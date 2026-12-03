@@ -358,6 +358,9 @@ fn chrome_with_style(
             // always has, and the client replaces it once it knows whether the instance
             // serves notifications at all.
             notices: None,
+            // Published banners are a browser read; the paint draws none, and the browser's
+            // first render after hydration is the same absence.
+            published: None,
             extra: staff_doors_shown.then(move || nodus_ui::ExtraDoors {
                 present: Signal::stored(staff_doors_shown),
                 rows: std::sync::Arc::new(move || {
@@ -563,6 +566,8 @@ fn shell_feed_with_style(
             notices: None,
             // The host has no navigation to answer: the paint is the only screen.
             screen: None,
+            // No transport, so no published banners: the browser adds them after its read.
+            published: None,
         })
         .to_html()
     });

@@ -63,6 +63,8 @@ impl Runtime for VisitorRuntime {
                 SdkField::new("Blog", "https://example.test").verified_at("2026-01-01T00:00:00Z"),
                 SdkField::new("Pronouns", "they/them"),
             ],
+            also_known_as: Vec::new(),
+            moved_to: None,
         })
     }
 }

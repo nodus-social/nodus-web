@@ -676,10 +676,6 @@ impl Runtime for ClientRuntime {
         crate::state::bridge::seed::painted_relationship(id)
     }
 
-    fn profile_editor(&self) -> Option<nodus_pages::profile::ProfileEditor> {
-        Some(crate::state::bridge::profile_media::editor())
-    }
-
     fn profile_banners(&self) -> Option<nodus_pages::profile::ProfileBanners> {
         Some(crate::state::bridge::profile_banners::reader())
     }

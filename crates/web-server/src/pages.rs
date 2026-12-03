@@ -92,6 +92,8 @@ fn render_shell_pages_with_style(
             notices: None,
             // The host has no navigation to answer: the paint is the only screen.
             screen: None,
+            // No transport, so no published banners: the browser adds them after its read.
+            published: None,
         })
     });
     document::page_of_shell(
@@ -208,6 +210,8 @@ pub fn render_lists_with_style(
             notices: None,
             // The host has no navigation to answer: the paint is the only screen.
             screen: None,
+            // No transport, so no published banners: the browser adds them after its read.
+            published: None,
         })
     });
     document::page_of_shell(
@@ -505,6 +509,8 @@ fn render_notifications_with_style(
             notices: None,
             // The host has no navigation to answer: the paint is the only screen.
             screen: None,
+            // No transport, so no published banners: the browser adds them after its read.
+            published: None,
         })
     });
     document::page_of_shell(

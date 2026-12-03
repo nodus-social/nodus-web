@@ -1,11 +1,16 @@
-//! The banners an account published for other readers, drawn in the profile's content column.
+//! The banners an account published for other readers, drawn where a gutter exists.
 //!
-//! A published banner belongs to the account's page, not to the reader's shell: it sits in
-//! normal flow above the profile card, never fixed and never in a gutter, because a reader
-//! scrolling past the account should leave its banner behind with the rest of the page. The
-//! cover a sensitive slot wears is the shell's own session-slot cover — blur, overlay,
-//! "show" button — but the reveal signal is this view's: it is per view, and nothing about
-//! it is written back.
+//! A published banner belongs to the account's page, not to the reader's shell, so it lives
+//! in the page's normal flow and scrolls away with it. The two that lie sideways are not
+//! more rows under the top one: they take the frame's outer gutter columns, one region per
+//! column, and exist only from `xl` up where a gutter exists at all. Below that they are not
+//! drawn, because a side picture squeezed into a strip under the top banner is exactly the
+//! confusion this split exists to remove.
+//!
+//! A published banner is also not the account's `header`: that picture is the account's own
+//! and stays inside the profile card. The cover a sensitive slot wears is the shell's own
+//! session-slot cover — blur, overlay, "show" button — but the reveal signal is this view's:
+//! it is per view, and nothing about it is written back.
 
 use leptos::prelude::*;
 
@@ -14,30 +19,51 @@ use crate::session_style::{
     BannerRegion, BannerRegionKind, ImageSlot, PublishedStyle, SplitDirection,
 };
 
-/// The published banners of one account, or nothing while it has published none.
+/// The published top banner, drawn above the profile card.
 ///
 /// Drawing nothing for `None` is deliberate: a 404, a failed read and an instance without
-/// the capability all look like this, and none of them is a broken profile.
+/// the capability all look like this, and none of them is a broken profile. A region that is
+/// hidden, empty or unrenderable draws nothing either, so it leaves no gap.
 #[component]
-pub fn PublishedBanners(#[prop(into)] style: Signal<Option<PublishedStyle>>) -> impl IntoView {
-    view! {
-        <div class="flex w-full flex-col gap-3" data-profile-banners="">
-            {move || {
-                style
-                    .get()
-                    .map(|style| {
-                        view! {
-                            {drawable(&style.top)
-                                .then(|| view! { <PublishedRegion kind=BannerRegionKind::Top region=style.top /> })}
-                            {drawable(&style.left)
-                                .then(|| view! { <PublishedRegion kind=BannerRegionKind::Left region=style.left /> })}
-                            {drawable(&style.right)
-                                .then(|| view! { <PublishedRegion kind=BannerRegionKind::Right region=style.right /> })}
-                        }
-                    })
-            }}
-        </div>
-    }
+pub fn PublishedTopBanner(#[prop(into)] style: Signal<Option<PublishedStyle>>) -> impl IntoView {
+    view! {{move || {
+        style
+            .get()
+            .filter(|style| drawable(&style.top))
+            .map(|style| view! { <PublishedRegion kind=BannerRegionKind::Top region=style.top /> })
+    }}}
+}
+
+/// One published side banner, drawn in the page's gutter column for `kind`.
+///
+/// The frame owns the column; this component only fills it. The column is the same one the
+/// shell gives its own side pictures, and it exists from `xl` up, so the region is drawn
+/// there and nowhere else.
+#[component]
+pub fn PublishedGutterBanner(
+    kind: BannerRegionKind,
+    #[prop(into)] style: Signal<Option<PublishedStyle>>,
+) -> impl IntoView {
+    view! {{
+        move || {
+            let kind = kind;
+            style
+                .get()
+                .map(|style| match kind {
+                    BannerRegionKind::Left => style.left,
+                    BannerRegionKind::Right => style.right,
+                    BannerRegionKind::Top => style.top,
+                })
+                .filter(drawable)
+                .map(|region| {
+                    view! {
+                        <div class="hidden w-full min-w-0 max-w-[43rem] xl:flex xl:flex-col">
+                            <PublishedRegion kind=kind region=region />
+                        </div>
+                    }
+                })
+        }
+    }}
 }
 
 /// Whether a region has a picture a reader may draw.
@@ -58,8 +84,8 @@ fn PublishedRegion(kind: BannerRegionKind, region: BannerRegion) -> impl IntoVie
         .collect::<Vec<_>>();
     let hidden = region.hidden || slots.is_empty();
     // The two side banners are read as columns even when the stored split says horizontal:
-    // they occupy a reading column here, not a gutter, and a row of full-width pictures
-    // would shrink each one to a thumbnail. The top banner keeps the owner's split.
+    // a gutter is tall and narrow, and a row of full-width pictures would shrink each one to
+    // a thumbnail. The top banner keeps the owner's split.
     let split = match kind {
         BannerRegionKind::Top => region.split,
         BannerRegionKind::Left | BannerRegionKind::Right => SplitDirection::Vertical,
@@ -133,8 +159,11 @@ fn banner_name(kind: BannerRegionKind) -> &'static str {
 mod tests {
     use leptos::prelude::{Owner, RenderHtml as _, Signal};
 
-    use super::{PublishedBanners, PublishedBannersProps};
-    use crate::session_style::{BannerRegion, ImageSlot, PublishedStyle};
+    use super::{
+        PublishedGutterBanner, PublishedGutterBannerProps, PublishedTopBanner,
+        PublishedTopBannerProps,
+    };
+    use crate::session_style::{BannerRegion, BannerRegionKind, ImageSlot, PublishedStyle};
 
     fn slot(url: &str, sensitive: bool) -> ImageSlot {
         let mut slot = ImageSlot::new(url, Some("A banner"), None).expect("the test URL is safe");
@@ -142,19 +171,47 @@ mod tests {
         slot
     }
 
-    fn painted(style: PublishedStyle) -> String {
+    fn top(style: PublishedStyle) -> String {
         Owner::new().with(|| {
-            PublishedBanners(PublishedBannersProps {
+            PublishedTopBanner(PublishedTopBannerProps {
                 style: Signal::derive(move || Some(style.clone())),
             })
             .to_html()
         })
     }
 
-    /// Both published banners are drawn in the page, and an empty published style draws no
+    fn gutter(kind: BannerRegionKind, style: PublishedStyle) -> String {
+        Owner::new().with(|| {
+            PublishedGutterBanner(PublishedGutterBannerProps {
+                kind,
+                style: Signal::derive(move || Some(style.clone())),
+            })
+            .to_html()
+        })
+    }
+
+    /// The top banner is drawn where it always was, and an empty published style draws no
     /// banner at all — the shape a never-published account returns.
     #[test]
-    fn published_banners_are_drawn_in_the_content_column() {
+    fn the_published_top_banner_is_drawn_above_the_card() {
+        let mut style = PublishedStyle::default();
+        style
+            .top
+            .add_slot(slot("https://cdn.example/top.png", false));
+        let html = top(style);
+        assert!(html.contains(r#"data-profile-banner="top""#), "{html}");
+        assert!(html.contains("https://cdn.example/top.png"), "{html}");
+        assert!(!html.contains("fixed"), "{html}");
+        assert!(!html.contains("sticky"), "{html}");
+
+        let empty = top(PublishedStyle::default());
+        assert!(!empty.contains("data-profile-banner=\""), "{empty}");
+    }
+
+    /// A side banner goes into the gutter column and only exists from `xl` up: it is not a
+    /// strip under the top banner, and it is not drawn at all where there is no gutter.
+    #[test]
+    fn a_published_side_banner_is_drawn_in_the_gutter_only() {
         let mut style = PublishedStyle::default();
         style
             .left
@@ -162,16 +219,31 @@ mod tests {
         style
             .right
             .add_slot(slot("https://cdn.example/right.png", false));
-        let html = painted(style);
-        assert!(html.contains(r#"data-profile-banner="left""#), "{html}");
-        assert!(html.contains(r#"data-profile-banner="right""#), "{html}");
-        assert!(html.contains("https://cdn.example/left.png"), "{html}");
-        assert!(html.contains("https://cdn.example/right.png"), "{html}");
-        assert!(!html.contains("fixed"), "{html}");
-        assert!(!html.contains("sticky"), "{html}");
 
-        let empty = painted(PublishedStyle::default());
-        assert!(!empty.contains("data-profile-banner=\""), "{empty}");
+        let left = gutter(BannerRegionKind::Left, style.clone());
+        assert!(left.contains(r#"data-profile-banner="left""#), "{left}");
+        assert!(left.contains("https://cdn.example/left.png"), "{left}");
+        assert!(!left.contains("right.png"), "{left}");
+        assert!(left.contains("hidden"), "{left}");
+        assert!(left.contains("xl:flex"), "{left}");
+        assert!(!left.contains("fixed"), "{left}");
+        assert!(!left.contains("sticky"), "{left}");
+
+        let right = gutter(BannerRegionKind::Right, style);
+        assert!(right.contains(r#"data-profile-banner="right""#), "{right}");
+        assert!(right.contains("https://cdn.example/right.png"), "{right}");
+        assert!(!right.contains("left.png"), "{right}");
+
+        // The page above the card draws the top banner only, never the sides.
+        let page = top(PublishedStyle {
+            left: BannerRegion {
+                split: Default::default(),
+                hidden: false,
+                slots: vec![slot("https://cdn.example/left.png", false)],
+            },
+            ..PublishedStyle::default()
+        });
+        assert!(!page.contains(r#"data-profile-banner="left""#), "{page}");
     }
 
     /// The cover is the session slot's: blurred, labelled, and revealed only by the button.
@@ -182,7 +254,7 @@ mod tests {
         style
             .left
             .add_slot(slot("https://cdn.example/left.png", true));
-        let html = painted(style);
+        let html = gutter(BannerRegionKind::Left, style);
         assert!(html.contains("data-style-sensitive"), "{html}");
         assert!(html.contains("blur-2xl"), "{html}");
         assert!(html.contains("Sensitive picture — show"), "{html}");
@@ -203,8 +275,11 @@ mod tests {
             ..ImageSlot::new("https://cdn.example/x.png", None, None).expect("safe URL")
         });
         style.left = unsafe_region;
-        let html = painted(style);
-        assert!(!html.contains("data-profile-banner=\""), "{html}");
-        assert!(!html.contains("javascript:"), "{html}");
+        let page = top(style.clone());
+        assert!(!page.contains("data-profile-banner=\""), "{page}");
+        assert!(!page.contains("javascript:"), "{page}");
+        let side = gutter(BannerRegionKind::Left, style);
+        assert!(!side.contains("data-profile-banner=\""), "{side}");
+        assert!(!side.contains("javascript:"), "{side}");
     }
 }

@@ -459,12 +459,6 @@ pub trait Runtime: Send + Sync + 'static {
         nodus_ui::session_style::SessionStyle::default()
     }
 
-    /// The owner's controls for the profile pictures and side banners, when this paint can
-    /// write them. A stateless paint has no session, so it has no editor.
-    fn profile_editor(&self) -> Option<nodus_pages::profile::ProfileEditor> {
-        None
-    }
-
     /// Reads the banners an account published for its readers.
     ///
     /// A stateless paint has no transport, so it has no reader and draws no banners; the

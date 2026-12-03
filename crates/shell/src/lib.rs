@@ -18,7 +18,7 @@ use nodus_route::route::{RouteView, Runtime};
 use nodus_ui::components::CardRenderer;
 use nodus_ui::components::rail::{NoticeDoor, ProfileCardData};
 use nodus_ui::components::sidebar::SidebarData;
-use nodus_ui::session_style::SessionStyle;
+use nodus_ui::session_style::{PublishedStyle, SessionStyle};
 use nodus_web::shared::router::Route;
 use serde::{Deserialize, Serialize};
 
@@ -170,6 +170,14 @@ pub fn ShellPage(
     /// already carries, so its first render stays the paint's, node for node.
     #[prop(optional_no_strip)]
     screen: Option<ScreenFn>,
+    /// The banners the account on show published, for the frame's gutter tracks.
+    ///
+    /// The profile screen cannot reach those tracks from inside the centre column, so its
+    /// published style is handed to the frame through here. Absent on the host, which has no
+    /// transport and therefore draws no published banner — the browser's first render after
+    /// hydration is the same absence, because the read answers later.
+    #[prop(optional_no_strip)]
+    published: Option<Signal<Option<PublishedStyle>>>,
 ) -> impl IntoView {
     let signed_in = seed.signed_in;
     let path = seed.path.clone();
@@ -241,6 +249,7 @@ pub fn ShellPage(
         on_cancel: None,
         on_pick: None,
         notice: None,
+        published,
     })
 }
 

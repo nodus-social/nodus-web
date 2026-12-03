@@ -12,40 +12,15 @@
 //! transport behind each verb. They arrive as slots, and the page owns their order — header,
 //! tabs, the status list, then whatever the screen adds under it.
 
-use crate::pages::settings::form::{ProfileField, ProfileImage, is_link};
+use crate::pages::settings::form::{ProfileField, is_link};
 use crate::pages::settings::migration::MovedTarget;
 use leptos::prelude::*;
 use nodus_client_core::model::{Account, Relationship, Status};
-use nodus_ui::session_style::{BannerRegionKind, PublishedStyle};
+use nodus_ui::session_style::PublishedStyle;
 
 use crate::components::CardRenderer;
 use crate::display_name;
 use crate::status_card::StatusCard;
-
-/// What the reader can change about their own profile, and nothing else.
-///
-/// The profile picture and the account header are two different pictures on the account
-/// document. The side banners are the reader's session artwork, painted outside the
-/// profile card by the shell. One struct carries all four so the page can show them as one
-/// group of owner-only controls, while the client keeps the two transports apart: account
-/// pictures travel through the media endpoint, side banners through the style editor.
-#[derive(Clone, Copy, Debug)]
-pub struct ProfileEditor {
-    /// Asks the browser for a picture. The answer is handed back through the callback.
-    pub pick_picture: Callback<(ProfileImage, Callback<Account>)>,
-    /// Opens the style editor at one side banner.
-    pub edit_banner: Callback<BannerRegionKind>,
-    /// The account picture already being uploaded, if any.
-    pub busy: Signal<Option<ProfileImage>>,
-    /// The last save's sentence: `Ok` when it landed, `Err` when the instance refused it.
-    pub message: Signal<Option<Result<String, String>>>,
-    /// Whether the left side banner already holds a picture.
-    pub left_banner: Signal<bool>,
-    /// Whether the right side banner already holds a picture.
-    pub right_banner: Signal<bool>,
-    /// Hands the account the instance answered with back to the screen that paints it.
-    pub on_saved: Callback<Account>,
-}
 
 /// How a profile reads the banners an account published for other readers.
 ///
@@ -113,8 +88,10 @@ pub fn ProfilePage(
     /// a visitor's page has no session to attribute them to.
     #[prop(optional)]
     fields: Option<Signal<Vec<ProfileField>>>,
-    /// The owner's picture and banner controls, or `None` on anyone else's profile.
-    editor: Option<ProfileEditor>,
+    /// Whether the reader owns this profile. The owner gets one door into Settings, where
+    /// the account pictures and the published banners are edited; nobody edits on the page.
+    #[prop(default = false)]
+    owner: bool,
     /// How this paint reads the banners the account published for readers. Absent on the
     /// server, which has no transport and draws no banners.
     banners: Option<ProfileBanners>,
@@ -226,7 +203,7 @@ pub fn ProfilePage(
 
     view! {
         <crate::Screen>
-            <nodus_ui::PublishedBanners style=Signal::derive(move || published.get()) />
+            <nodus_ui::PublishedTopBanner style=Signal::derive(move || published.get()) />
             <header class="card overflow-hidden border border-base-300 bg-base-100 shadow-sm">
                 {has_header.then(|| view! {
                     // The banner fills the header's width. Its published shape supplies
@@ -274,7 +251,7 @@ pub fn ProfilePage(
                             <p class="mt-2 text-xs opacity-60">{counts}</p>
                         </div>
                     </div>
-                    {editor.map(editor_controls)}
+                    {owner.then(owner_door)}
                     {has_bio
                         .then(|| {
                             view! {
@@ -302,83 +279,22 @@ pub fn ProfilePage(
     }
 }
 
-/// The owner's four controls, under the name and counts.
+/// The owner's one door out of the page: Settings, where pictures and banners are edited.
 ///
-/// Two account pictures and two session banners sit in one row because that is what the
-/// reader is choosing between, but each button names its own target: a profile picture is not
-/// a header image, and neither is a side banner. The row is absent on every profile but the
-/// reader's own; the page receives no editor there.
-fn editor_controls(editor: ProfileEditor) -> AnyView {
-    let pick = editor.pick_picture;
-    let saved = editor.on_saved;
-    let busy = editor.busy;
-    let message = editor.message;
-    let edit_banner = editor.edit_banner;
-    let left_banner = editor.left_banner;
-    let right_banner = editor.right_banner;
+/// The controls used to live here, in one row that mixed the account's own pictures with
+/// the artwork published for readers. Editing a profile on the profile is how those two
+/// configurations came to look like one; this link is what is left of it on the page.
+fn owner_door() -> AnyView {
     view! {
-        <div class="flex flex-wrap items-center gap-2" aria-label="Profile pictures and banners">
-            <button
-                class="btn btn-outline btn-xs"
-                type="button"
-                aria-label="Change profile picture"
-                disabled=move || busy.get().is_some()
-                on:click=move |_| pick.run((ProfileImage::Avatar, saved))
-            >
-                "Change profile picture"
-            </button>
-            <button
-                class="btn btn-outline btn-xs"
-                type="button"
-                aria-label="Change header image"
-                disabled=move || busy.get().is_some()
-                on:click=move |_| pick.run((ProfileImage::Header, saved))
-            >
-                "Change header image"
-            </button>
-            // The side regions exist only from `xl` (the rail is `hidden xl:flex`, and the
-            // banners hang from it), so the two buttons that open them are offered only where
-            // there is something to look at. A button leading to an editor whose target cannot
-            // be drawn reports a place the reader cannot see.
-            <div class="hidden items-center gap-2 xl:flex">
-                <button
-                    class="btn btn-ghost btn-xs"
-                    type="button"
-                    aria-label=move || banner_label("left", left_banner.get())
-                    on:click=move |_| edit_banner.run(BannerRegionKind::Left)
-                >
-                    {move || banner_label("left", left_banner.get())}
-                </button>
-                <button
-                    class="btn btn-ghost btn-xs"
-                    type="button"
-                    aria-label=move || banner_label("right", right_banner.get())
-                    on:click=move |_| edit_banner.run(BannerRegionKind::Right)
-                >
-                    {move || banner_label("right", right_banner.get())}
-                </button>
-            </div>
-        </div>
-        {move || match message.get() {
-            Some(Ok(sentence)) => {
-                view! { <p class="text-xs text-success" role="status">{sentence}</p> }.into_any()
-            }
-            Some(Err(sentence)) => {
-                view! { <p class="text-xs text-error" role="alert">{sentence}</p> }.into_any()
-            }
-            None => ().into_any(),
-        }}
+        <p class="text-xs opacity-70" data-profile-owner-door="">
+            "Your "
+            <a class="link" href="/settings/profile">"profile pictures"</a>
+            " and your "
+            <a class="link" href="/settings/styling/editor">"top and side banners"</a>
+            " are edited in Settings."
+        </p>
     }
     .into_any()
-}
-
-/// The sentence a side-banner button carries: add an empty one, edit one with a picture.
-fn banner_label(side: &str, has_picture: bool) -> String {
-    if has_picture {
-        format!("Edit {side} side banner")
-    } else {
-        format!("Add a {side} side banner")
-    }
 }
 
 /// The profile picture, in the rounded box the account row draws.
@@ -536,16 +452,11 @@ fn default_card(status: Status, age_of: Option<Callback<String, String>>) -> Any
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use leptos::prelude::{Callback, Owner, RenderHtml as _, Signal};
+    use leptos::prelude::{Owner, RenderHtml as _, Signal};
     use nodus_client_core::model::{Account, MovedAccount};
-    use nodus_ui::session_style::BannerRegionKind;
+    use std::sync::Arc;
 
-    use crate::pages::settings::form::ProfileImage;
-
-    use super::{ProfileEditor, ProfilePage, ProfilePageProps};
+    use super::{ProfilePage, ProfilePageProps};
 
     fn render_profile(account: Account) -> String {
         Owner::new().with(|| {
@@ -565,42 +476,15 @@ mod tests {
                 on_avatar: None,
                 show_verbs: false,
                 fields: None,
-                editor: None,
+                owner: false,
                 banners: None,
             })
             .to_html()
         })
     }
 
-    fn owner_editor(
-        message: Option<Result<String, String>>,
-        left_banner: bool,
-        right_banner: bool,
-        picks: Arc<AtomicUsize>,
-    ) -> ProfileEditor {
-        ProfileEditor {
-            pick_picture: Callback::new(
-                move |(_kind, _done): (ProfileImage, Callback<Account>)| {
-                    picks.fetch_add(1, Ordering::Relaxed);
-                },
-            ),
-            edit_banner: Callback::new(|_region: BannerRegionKind| {}),
-            busy: Signal::derive(|| None),
-            message: Signal::derive(move || message.clone()),
-            left_banner: Signal::derive(move || left_banner),
-            right_banner: Signal::derive(move || right_banner),
-            on_saved: Callback::new(|_account: Account| {}),
-        }
-    }
-
-    fn render_own_profile(
-        message: Option<Result<String, String>>,
-        left_banner: bool,
-        right_banner: bool,
-    ) -> String {
-        let picks = Arc::new(AtomicUsize::new(0));
-        let editor = owner_editor(message, left_banner, right_banner, picks.clone());
-        let html = Owner::new().with(|| {
+    fn render_owned_profile() -> String {
+        Owner::new().with(|| {
             let statuses = Signal::derive(Vec::new);
             ProfilePage(ProfilePageProps {
                 account: account_with_picture(),
@@ -617,17 +501,11 @@ mod tests {
                 on_avatar: None,
                 show_verbs: false,
                 fields: None,
-                editor: Some(editor),
+                owner: true,
                 banners: None,
             })
             .to_html()
-        });
-        assert_eq!(
-            picks.load(Ordering::Relaxed),
-            0,
-            "painting the controls must not ask for a file"
-        );
-        html
+        })
     }
 
     fn account_with_picture() -> Account {
@@ -758,58 +636,44 @@ mod tests {
     }
 
     #[test]
-    fn own_profile_names_the_profile_picture_the_header_and_both_side_banners() {
-        let html = render_own_profile(None, false, true);
-        assert!(html.contains("Change profile picture"), "{html}");
-        assert!(html.contains("Change header image"), "{html}");
-        assert!(html.contains("Add a left side banner"), "{html}");
-        assert!(html.contains("Edit right side banner"), "{html}");
-        assert_eq!(
-            html.matches("aria-label=\"Change profile picture\"")
-                .count(),
-            1,
+    fn the_owner_gets_one_door_into_settings_and_no_controls_on_the_page() {
+        let html = render_owned_profile();
+        assert!(html.contains(r#"data-profile-owner-door"#), "{html}");
+        assert!(html.contains(r#"href="/settings/profile""#), "{html}");
+        assert!(
+            html.contains(r#"href="/settings/styling/editor""#),
             "{html}"
         );
+        // The four controls are gone; only the door into Settings is left, so a reader who
+        // wants to change a picture or a banner has exactly one place to go.
+        for control in [
+            "Change profile picture",
+            "Change header image",
+            "Add a left side banner",
+            "Add a right side banner",
+            "aria-label=\"Profile pictures and banners\"",
+        ] {
+            assert!(
+                !html.contains(control),
+                "{control} still on the page: {html}"
+            );
+        }
     }
 
     #[test]
-    fn a_profile_without_an_editor_paints_none_of_the_four_controls() {
+    fn a_strangers_profile_paints_no_door_and_no_controls() {
         let html = render_profile(account_with_picture());
+        assert!(!html.contains("data-profile-owner-door"), "{html}");
         for label in [
             "Change profile picture",
             "Change header image",
-            "side banner",
+            "Add a left side banner",
+            "Add a right side banner",
         ] {
             assert!(
                 !html.contains(label),
                 "{label} on a stranger's profile: {html}"
             );
         }
-    }
-
-    #[test]
-    fn a_refused_save_paints_its_message_in_place() {
-        let html = render_own_profile(
-            Some(Err("The instance refused that picture.".to_owned())),
-            false,
-            false,
-        );
-        assert!(
-            html.contains("role=\"alert\"") && html.contains("The instance refused that picture."),
-            "{html}"
-        );
-    }
-
-    #[test]
-    fn a_landed_save_paints_its_sentence_as_status() {
-        let html = render_own_profile(
-            Some(Ok("Profile picture updated.".to_owned())),
-            false,
-            false,
-        );
-        assert!(
-            html.contains("role=\"status\"") && html.contains("Profile picture updated."),
-            "{html}"
-        );
     }
 }

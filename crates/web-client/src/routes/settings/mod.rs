@@ -9,7 +9,9 @@ use leptos::prelude::*;
 use nodus_pages::Note;
 use nodus_pages::pages::settings::account::SessionStyleCard;
 use nodus_pages::pages::settings::nav::SettingsSection;
+use nodus_pages::pages::settings::profile::ProfileBannersCard;
 use nodus_pages::pages::settings::two_factor::TwoFactorCard;
+use nodus_ui::session_style::BannerRegionKind;
 
 use crate::router::{self, Route};
 use crate::routes::settings::notifications::NotificationsCard;
@@ -99,6 +101,15 @@ pub fn SettingsBody(section: SettingsSection) -> impl IntoView {
 
             <Show when=move || section == SettingsSection::Profile>
                 <ProfileCard/>
+                <Show when=move || extensions.get()>
+                    <ProfileBannersCard
+                        style=bridge_style::active_style_signal()
+                        on_edit=Some(Callback::new(move |kind: BannerRegionKind| {
+                            bridge_style::focus_region(kind);
+                            router::navigate(Route::StyleEditor);
+                        }))
+                    />
+                </Show>
                 <ClockCard/>
                 <SensitiveCard/>
             </Show>

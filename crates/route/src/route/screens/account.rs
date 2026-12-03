@@ -184,11 +184,6 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
             .map(|profile| profile_rows(&profile.fields))
             .unwrap_or_default()
     });
-    // The controls exist only on the reader's own profile, and only when the running paint
-    // can write. The account the instance answers with replaces the one this screen holds,
-    // so a new picture paints without a second read.
-    let available_editor = runtime.get_value().profile_editor();
-
     let age_of = StoredValue::new(Callback::new(move |created_at: String| {
         crate::relative_age(&created_at, runtime.get_value().now_millis())
     }));
@@ -206,14 +201,9 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
     view! {
         {move || account.get().map(|profile| {
             let id = profile.id.clone();
-            let editor = own_profile
-                .get()
-                .then_some(available_editor)
-                .flatten()
-                .map(|editor| nodus_pages::profile::ProfileEditor {
-                    on_saved: Callback::new(move |fresh: Account| account.set(Some(fresh))),
-                    ..editor
-                });
+            // The owner gets a door into Settings, where the pictures and the published
+            // banners are edited; nobody edits on the page itself.
+            let owner = own_profile.get();
             view! {
                 <crate::profile::ProfilePage
                     account=profile
@@ -267,7 +257,7 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
                         }
                     })
                     fields=fields
-                    editor=editor
+                    owner=owner
                     banners=runtime.get_value().profile_banners()
                     on_avatar=on_avatar
                 />
@@ -320,26 +310,11 @@ mod tests {
 
     use leptos::prelude::{Callback, IntoAny as _, Owner, RenderHtml as _, Signal};
     use nodus_client_core::model::{Account, Relationship, Status};
-    use nodus_ui::session_style::BannerRegionKind;
 
     use super::{AccountScreen, AccountScreenProps};
     use crate::components::CardRenderer;
     use crate::route::{Runtime, SessionView, TimelineKind, TimelineReply};
     use nodus_client_core::model::ProfileField as SdkField;
-    use nodus_pages::pages::settings::form::ProfileImage;
-    use nodus_pages::profile::ProfileEditor;
-
-    fn test_editor(message: Option<Result<String, String>>) -> ProfileEditor {
-        ProfileEditor {
-            pick_picture: Callback::new(|(_kind, _done): (ProfileImage, Callback<Account>)| {}),
-            edit_banner: Callback::new(|_region: BannerRegionKind| {}),
-            busy: Signal::derive(|| None),
-            message: Signal::derive(move || message.clone()),
-            left_banner: Signal::derive(|| false),
-            right_banner: Signal::derive(|| false),
-            on_saved: Callback::new(|_account: Account| {}),
-        }
-    }
 
     struct HeldAccountRuntime;
 
@@ -389,13 +364,9 @@ mod tests {
                 indexable: None,
                 noindex: None,
                 fields: Vec::new(),
+                also_known_as: Vec::new(),
+                moved_to: None,
             })
-        }
-
-        fn profile_editor(&self) -> Option<ProfileEditor> {
-            // Deliberately present even without a session: the screen, not the runtime, owns
-            // the "this is my profile" gate.
-            Some(test_editor(None))
         }
     }
 
@@ -422,7 +393,6 @@ mod tests {
     /// The signed-in reader of the stub instance, holding the rows given to it.
     struct OwnProfileRuntime {
         fields: Vec<SdkField>,
-        message: Option<Result<String, String>>,
         relationship: Option<Relationship>,
         /// The account the session belongs to; `42` is the profile the screen opens.
         viewer: &'static str,
@@ -466,10 +436,6 @@ mod tests {
             (id == "42").then(|| self.relationship.clone()).flatten()
         }
 
-        fn profile_editor(&self) -> Option<ProfileEditor> {
-            Some(test_editor(self.message.clone()))
-        }
-
         fn account(&self, id: &str) -> Option<Account> {
             (id == "42").then(|| Account {
                 id: "42".to_owned(),
@@ -490,6 +456,8 @@ mod tests {
                 indexable: None,
                 noindex: None,
                 fields: self.fields.clone(),
+                also_known_as: Vec::new(),
+                moved_to: None,
             })
         }
     }
@@ -507,7 +475,6 @@ mod tests {
             AccountScreen(AccountScreenProps {
                 runtime: Arc::new(OwnProfileRuntime {
                     fields,
-                    message: None,
                     relationship,
                     viewer: "42",
                 }),
@@ -556,15 +523,21 @@ mod tests {
     }
 
     #[test]
-    fn own_profile_offers_the_picture_the_header_and_both_side_banners() {
+    fn own_profile_offers_one_door_into_settings_instead_of_inline_controls() {
         let html = render_own_profile(Vec::new());
+        assert!(html.contains("data-profile-owner-door"), "{html}");
+        assert!(html.contains(r#"href="/settings/profile""#), "{html}");
+        assert!(
+            html.contains(r#"href="/settings/styling/editor""#),
+            "{html}"
+        );
         for label in [
             "Change profile picture",
             "Change header image",
             "Add a left side banner",
             "Add a right side banner",
         ] {
-            assert!(html.contains(label), "{label} missing: {html}");
+            assert!(!html.contains(label), "{label} still on the page: {html}");
         }
     }
 
@@ -579,33 +552,11 @@ mod tests {
             })
             .to_html()
         });
+        assert!(!html.contains("data-profile-owner-door"), "{html}");
         assert!(!html.contains("Change profile picture"), "{html}");
         assert!(!html.contains("Change header image"), "{html}");
-        assert!(!html.contains("side banner"), "{html}");
-    }
-
-    #[test]
-    fn a_refused_picture_save_paints_its_message_in_place() {
-        let message = Some(Err("The instance refused that picture.".to_owned()));
-        let card: CardRenderer = Arc::new(|_status: Status| ().into_any());
-        let html = Owner::new().with(|| {
-            AccountScreen(AccountScreenProps {
-                runtime: Arc::new(OwnProfileRuntime {
-                    fields: Vec::new(),
-                    message,
-                    relationship: None,
-                    viewer: "42",
-                }),
-                id: "42".to_owned(),
-                card,
-            })
-            .to_html()
-        });
-        assert!(html.contains(r#"role="alert""#), "{html}");
-        assert!(
-            html.contains("The instance refused that picture."),
-            "{html}"
-        );
+        assert!(!html.contains("Add a left side banner"), "{html}");
+        assert!(!html.contains("Add a right side banner"), "{html}");
     }
 
     #[test]
@@ -630,7 +581,6 @@ mod tests {
             AccountScreen(AccountScreenProps {
                 runtime: Arc::new(OwnProfileRuntime {
                     fields: Vec::new(),
-                    message: None,
                     relationship: Some(plain_relationship()),
                     viewer: "7",
                 }),

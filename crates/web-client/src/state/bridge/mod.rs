@@ -493,7 +493,6 @@ pub fn install_reactive_root() {
     admin::install();
     feed_ui();
     posts::install();
-    profile_media::install();
     // The banner reader carries ProfilePage's "one read per account" guard, so minting it
     // per render minted a fresh guard and a fresh request; one reader, created here.
     profile_banners::install();
