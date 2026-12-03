@@ -16,6 +16,7 @@ use nodus_client_core::model::MediaAttachment;
 use nodus_pages::pages::compose::attachments::{
     Attachments as AttachmentList, AttachmentsProps as AttachmentListProps,
 };
+use nodus_ui::Dialog;
 use nodus_ui::icons::Icon;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
@@ -271,16 +272,16 @@ pub fn Attachments(
                 on:click=move |_| open_drive.run(())
             ></button>
 
-            <Show when=move || open.get()>
-                <div
-                    class="fixed inset-0 z-50 flex items-center justify-center bg-base-300/60 p-4"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label="Choose From Your Drive"
-                >
-                    <div class="card w-full max-w-md gap-2 bg-base-100 p-4 shadow-xl">
+            <Dialog
+                open=open
+                label=Signal::derive(|| "Choose From Your Drive".to_owned())
+                initial_focus=Signal::derive(|| Some("drive-picker-search".to_owned()))
+                on_close=Callback::new(move |()| set_open.set(false))
+                panel_class="card w-full max-w-md gap-2 bg-base-100 p-4 shadow-xl"
+            >
                         <h2 class="text-sm font-semibold">"Choose From Your Drive"</h2>
                         <input
+                            id="drive-picker-search"
                             class="input input-bordered input-sm w-full"
                             type="search"
                             placeholder="Search your drive"
@@ -334,9 +335,7 @@ pub fn Attachments(
                                 "Cancel"
                             </button>
                         </div>
-                    </div>
-                </div>
-            </Show>
+            </Dialog>
         }
         .into_any()
     }) as ChildrenFn;

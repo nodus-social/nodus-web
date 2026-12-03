@@ -28,6 +28,7 @@ pub use components::chrome;
 pub use components::chrome::tab_list::{Tab, TabList, TabListProps};
 pub use components::chrome::{AppFooter, Note};
 pub use components::composer_card::*;
+pub use components::dialog::Dialog;
 pub use components::field_box::FieldBox;
 pub use components::format::{describe_notification, display_name, relative_age, unix_seconds};
 pub use components::frame::*;

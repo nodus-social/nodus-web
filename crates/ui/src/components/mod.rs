@@ -9,6 +9,7 @@ pub mod card_renderer;
 pub mod charts;
 pub mod chrome;
 pub mod composer_card;
+pub mod dialog;
 pub mod field_box;
 pub mod format;
 pub mod frame;

@@ -41,6 +41,8 @@ web-sys = { version = "0.3", features = [
     "HtmlElement",
     # The motion preference the pictures follow is a media query, read where a browser is.
     "MediaQueryList",
+    "Node",
+    "NodeList",
     "Response",
     "Window",
 ] }

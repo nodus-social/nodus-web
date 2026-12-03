@@ -11,6 +11,7 @@
 //! never named would be a limit invented in the browser.
 
 use leptos::prelude::*;
+use nodus_ui::Dialog;
 
 use crate::components::panel::Panel;
 use crate::{PageHeader, Screen, Width};
@@ -665,20 +666,28 @@ pub fn DrivePage(
                                                 </button>
                                             </div>
 
-                                            <Show when=move || {
-                                                sharing_file.get().as_deref() == Some(id_dialog_show.as_str())
-                                            }>
-                                                <div
-                                                    class="rounded-box border border-base-300 bg-base-200 p-2 text-xs"
-                                                    role="dialog"
-                                                    aria-label=format!("Share {filename_dialog}")
-                                                    data-testid="share-dialog"
-                                                >
+                                            <Dialog
+                                                open=move || {
+                                                    sharing_file.get().as_deref()
+                                                        == Some(id_dialog_show.as_str())
+                                                }
+                                                label=move || format!("Share {filename_dialog}")
+                                                initial_focus=Signal::derive(|| {
+                                                    Some("share-dialog-span".to_owned())
+                                                })
+                                                on_close=Callback::new(move |()| {
+                                                    sharing_file.set(None);
+                                                    share_busy.set(false);
+                                                })
+                                                panel_class="rounded-box border border-base-300 bg-base-200 p-2 text-xs w-full max-w-md"
+                                                panel_testid="share-dialog"
+                                            >
                                                     <p class="font-medium">
                                                         "How long should the link work for?"
                                                     </p>
                                                     <div class="flex flex-wrap items-center gap-1 pt-1">
                                                         <select
+                                                            id="share-dialog-span"
                                                             class="select select-xs select-bordered"
                                                             aria-label="Link lifetime"
                                                             prop:value=move || share_span.get().to_string()
@@ -807,8 +816,7 @@ pub fn DrivePage(
                                                             _ => ().into_any(),
                                                         }
                                                     }}
-                                                </div>
-                                            </Show>
+                                            </Dialog>
 
                                             <Show when=move || {
                                                 renaming_file.get().map(|(id, _)| id) == Some(id_show_rename.clone())

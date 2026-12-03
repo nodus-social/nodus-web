@@ -6,10 +6,12 @@
 //! made. And the button only asks; the caller's confirmation runs the write, because this
 //! crate has no transport.
 //!
-//! The dialog is a `modal-open` div rather than a `<dialog>`, so it needs no imperative
-//! `show_modal()` call and re-renders with the rest of the view.
+//! The confirmation is the shared [`nodus_ui::Dialog`], so Escape, the focus trap and the
+//! return of focus to the button that opened it are the same here as on every other
+//! surface.
 
 use leptos::prelude::*;
+use nodus_ui::Dialog;
 
 /// What the operator is about to do, and what it costs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,8 +157,11 @@ pub fn SyncRows(
     }
 }
 
-/// The modal itself: a `modal-open` div rather than a `<dialog>`, so it needs no
-/// imperative `show_modal()` call and re-renders with the rest of the view.
+/// The confirmation for either direction.
+///
+/// Focus lands on the button the reader most likely wants: the affirmative one when
+/// turning sync on, Cancel when turning it off, because "Delete my token" should not be
+/// one Enter away from a dialog that opened by accident.
 #[component]
 pub fn ConfirmDialog(
     /// What is being confirmed, or `None` when nothing is.
@@ -169,55 +174,70 @@ pub fn ConfirmDialog(
     #[prop(optional_no_strip)]
     on_confirm: Option<Callback<SyncIntent>>,
 ) -> impl IntoView {
+    let close = Callback::new(move |()| {
+        if let Some(on_cancel) = on_cancel {
+            on_cancel.run(());
+        }
+    });
+    let initial_focus = Signal::derive(move || {
+        confirming.get().map(|intent| {
+            if intent.enables() {
+                "sync-dialog-confirm"
+            } else {
+                "sync-dialog-cancel"
+            }
+        })
+    });
+
     view! {
-        <Show when=move || confirming.get().is_some()>
-            <div class="modal modal-open" role="dialog" aria-modal="true">
-                <div class="modal-box max-w-lg">
-                    <h3 class="text-lg font-semibold">
-                        {move || confirming.get().map_or("", SyncIntent::title)}
-                    </h3>
-                    <ul class="mt-3 flex list-disc flex-col gap-1 pl-5 text-sm opacity-80">
-                        <For
-                            each=move || {
-                                confirming
-                                    .get()
-                                    .map_or(&[][..], SyncIntent::consequences)
-                                    .to_vec()
-                            }
-                            key=|line| *line
-                            let:line
-                        >
-                            <li>{line}</li>
-                        </For>
-                    </ul>
-                    <div class="modal-action">
-                        <button
-                            class="btn btn-ghost btn-sm"
-                            on:click=move |_| {
-                                if let Some(on_cancel) = on_cancel {
-                                    on_cancel.run(());
-                                }
-                            }
-                        >
-                            "Cancel"
-                        </button>
-                        <button
-                            class=move || {
-                                confirming.get().map_or("btn btn-primary btn-sm", SyncIntent::confirm_class)
-                            }
-                            on:click=move |_| {
-                                if let (Some(intent), Some(on_confirm)) =
-                                    (confirming.get_untracked(), on_confirm)
-                                {
-                                    on_confirm.run(intent);
-                                }
-                            }
-                        >
-                            {move || confirming.get().map_or("", SyncIntent::confirm_label)}
-                        </button>
-                    </div>
-                </div>
+        <Dialog
+            open=move || confirming.get().is_some()
+            label=move || confirming.get().map_or("", SyncIntent::title).to_owned()
+            initial_focus=initial_focus
+            on_close=close
+            panel_class="modal-box max-w-lg"
+        >
+            <h3 class="text-lg font-semibold">
+                {move || confirming.get().map_or("", SyncIntent::title)}
+            </h3>
+            <ul class="mt-3 flex list-disc flex-col gap-1 pl-5 text-sm opacity-80">
+                <For
+                    each=move || {
+                        confirming
+                            .get()
+                            .map_or(&[][..], SyncIntent::consequences)
+                            .to_vec()
+                    }
+                    key=|line| *line
+                    let:line
+                >
+                    <li>{line}</li>
+                </For>
+            </ul>
+            <div class="modal-action">
+                <button
+                    id="sync-dialog-cancel"
+                    class="btn btn-ghost btn-sm"
+                    on:click=move |_| close.run(())
+                >
+                    "Cancel"
+                </button>
+                <button
+                    id="sync-dialog-confirm"
+                    class=move || {
+                        confirming.get().map_or("btn btn-primary btn-sm", SyncIntent::confirm_class)
+                    }
+                    on:click=move |_| {
+                        if let (Some(intent), Some(on_confirm)) =
+                            (confirming.get_untracked(), on_confirm)
+                        {
+                            on_confirm.run(intent);
+                        }
+                    }
+                >
+                    {move || confirming.get().map_or("", SyncIntent::confirm_label)}
+                </button>
             </div>
-        </Show>
+        </Dialog>
     }
 }
