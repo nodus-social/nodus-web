@@ -94,7 +94,7 @@ pub fn Frame(
         >
             <Show when=move || !signed_in.get()>
                 <nav class="absolute right-4 top-4 hidden items-center gap-3 text-sm xl:flex">
-                    <a class="opacity-70 hover:opacity-100" href="/">"Home"</a>
+                    <a class="opacity-70 hover:opacity-100 focus-visible:opacity-100" href="/">"Home"</a>
                     <a class="btn btn-sm" href="/sign-in">"Sign in"</a>
                 </nav>
             </Show>
@@ -113,7 +113,7 @@ pub fn Frame(
                     }>"Nodus"</a>
                 <Show when=move || !signed_in.get()>
                     <nav class="flex items-center gap-3 text-sm">
-                        <a class="opacity-70 hover:opacity-100" href="/">"Home"</a>
+                        <a class="opacity-70 hover:opacity-100 focus-visible:opacity-100" href="/">"Home"</a>
                         <a class="btn btn-sm" href="/sign-in">"Sign in"</a>
                     </nav>
                 </Show>

@@ -680,12 +680,12 @@ fn nav_item_row(
                     view! {
                         <Show when=move || edit.is_active()>
                             <span
-                                class="absolute inset-y-0 right-0 hidden items-center gap-0.5 rounded-box bg-base-200 pl-2 group-hover:flex"
+                                class="absolute inset-y-0 right-0 flex items-center gap-0.5 rounded-box bg-base-200 pl-2 opacity-0 pointer-events-none transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
                                 data-style-controls="nav-item"
                             >
                                 <button
                                     type="button"
-                                    class="btn btn-ghost btn-sm"
+                                    class="btn btn-ghost btn-sm focus-visible:ring-2 focus-visible:ring-primary"
                                     title="Pin this entry to the top of its rail"
                                     on:click=move |_| {
                                         edit.toggle_nav_pin(&id.get_untracked());
@@ -699,7 +699,7 @@ fn nav_item_row(
                                 <Show when=move || !is_required_nav_item(&id.get())>
                                     <button
                                         type="button"
-                                        class="btn btn-ghost btn-sm"
+                                        class="btn btn-ghost btn-sm focus-visible:ring-2 focus-visible:ring-primary"
                                         title="Hide this entry"
                                         on:click=move |_| {
                                             edit.hide_nav_item(&id.get_untracked());

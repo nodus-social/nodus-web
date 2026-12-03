@@ -384,7 +384,7 @@ fn StatusChips(
             </For>
             {url.filter(|href| crate::html::safe_url(href)).map(|url| view! {
                 <a
-                    class="ml-auto flex items-center gap-1 text-xs opacity-60 hover:opacity-100"
+                    class="ml-auto flex items-center gap-1 text-xs opacity-60 hover:opacity-100 focus-visible:opacity-100"
                     href=url
                     target="_blank"
                     rel="nofollow noopener noreferrer"
