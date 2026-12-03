@@ -41,6 +41,9 @@ pub(crate) fn ProfileImagesCard() -> impl IntoView {
     let (uploading, set_uploading) = signal(None::<ProfileImage>);
     let (percent, set_percent) = signal(None::<u8>);
     let (message, set_message) = signal(None::<String>);
+    // Whether the last answer was a refusal: a live region keeps the same node, so the
+    // role has to change with the answer rather than with the presence of one.
+    let (failed, set_failed) = signal(false);
     let (seeded, set_seeded) = signal(false);
     let (fetching, set_fetching) = signal(false);
 
@@ -76,7 +79,10 @@ pub(crate) fn ProfileImagesCard() -> impl IntoView {
                         set_header.set(current.header);
                         set_seeded.set(true);
                     }
-                    Err(message) => set_message.set(Some(message)),
+                    Err(message) => {
+                        set_failed.set(true);
+                        set_message.set(Some(message));
+                    }
                 }
             });
         });
@@ -89,6 +95,7 @@ pub(crate) fn ProfileImagesCard() -> impl IntoView {
         set_uploading.set(Some(kind));
         set_percent.set(Some(0));
         set_message.set(None);
+        set_failed.set(false);
 
         spawn_local(async move {
             let progress = move |value: u8| alive.if_alive(|| set_percent.set(Some(value)));
@@ -114,6 +121,7 @@ pub(crate) fn ProfileImagesCard() -> impl IntoView {
             alive.if_alive(|| {
                 set_uploading.set(None);
                 set_percent.set(None);
+                set_failed.set(answer.is_err());
                 set_message.set(Some(match answer {
                     Ok(message) => message,
                     Err(message) => message,
@@ -170,6 +178,7 @@ pub(crate) fn ProfileImagesCard() -> impl IntoView {
                 busy=Signal::derive(move || uploading.get().is_some() || fetching.get())
                 progress=Signal::derive(move || percent.get())
                 message=Signal::derive(move || message.get())
+                failed=Signal::derive(move || failed.get())
                 picker=Some(picker)
             />
         </nodus_ui::components::panel::Panel>

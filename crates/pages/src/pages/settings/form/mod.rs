@@ -83,6 +83,9 @@ pub fn ProfileImages(
     /// The last upload's answer, when there was one.
     #[prop(into)]
     message: Signal<Option<String>>,
+    /// Whether that answer was a refusal, so the message is announced as one.
+    #[prop(optional)]
+    failed: Option<Signal<bool>>,
     /// Draws the picker for one picture.
     #[prop(optional_no_strip)]
     picker: Option<ProfileImagePicker>,
@@ -104,6 +107,7 @@ pub fn ProfileImages(
 
     let avatar_shape = avatar_shape.unwrap_or_else(|| Signal::derive(|| None));
     let header_shape = header_shape.unwrap_or_else(|| Signal::derive(|| None));
+    let failed = failed.unwrap_or_else(|| Signal::derive(|| false));
 
     let avatar_image = move |priority: bool| {
         view! {
@@ -181,7 +185,18 @@ pub fn ProfileImages(
                     "Pictures are applied as soon as they upload."
                 }}
             </p>
-            <span class="text-sm">{move || message.get().unwrap_or_default()}</span>
+            <span
+                class=move || {
+                    if failed.get() {
+                        "text-sm text-error"
+                    } else {
+                        "text-sm text-success"
+                    }
+                }
+                role=move || if failed.get() { "alert" } else { "status" }
+            >
+                {move || message.get().unwrap_or_default()}
+            </span>
         </div>
     }
 }
@@ -214,6 +229,7 @@ mod tests {
                 busy: Signal::derive(|| false),
                 progress: Signal::derive(|| None),
                 message: Signal::derive(|| None),
+                failed: None,
                 avatar_shape: None,
                 header_shape: None,
                 picker: None,
