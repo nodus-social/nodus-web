@@ -543,9 +543,39 @@ pub fn install() {
     if already {
         return;
     }
+    install_drag_cancel();
     if let Some(style) = read_ssr_style_island() {
         style_rw().set(style);
     }
+}
+
+/// Escape cancels an in-progress pointer move.
+///
+/// HIG is explicit that a pointer operation must be cancellable without completing it, and
+/// a drag has no visible Cancel button wherever it started. The drag itself is remembered
+/// in one signal, so one document listener can end any of them — rail entries, banners,
+/// staff slots and library pictures — and say that it did, because a move that silently
+/// disappears looks like a lost click.
+fn install_drag_cancel() {
+    let handler = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(
+        move |event: web_sys::KeyboardEvent| {
+            if event.key() != "Escape" {
+                return;
+            }
+            let editor = editor();
+            if editor.drag_signal().get_untracked().is_none() {
+                return;
+            }
+            event.prevent_default();
+            editor.drag_end();
+            notice().set(Some("Move cancelled.".to_owned()));
+        },
+    );
+    if let Some(window) = web_sys::window() {
+        let _ =
+            window.add_event_listener_with_callback("keydown", handler.as_ref().unchecked_ref());
+    }
+    handler.forget();
 }
 
 /// Stores the SSR-painted style island under the restored/active `(host, account_id)` once known.
