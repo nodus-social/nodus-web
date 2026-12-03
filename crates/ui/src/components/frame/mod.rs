@@ -92,6 +92,16 @@ pub fn Frame(
             class:style-editing=editor.is_some()
             data-style-editing=editor.is_some().to_string()
         >
+            // The rail comes before the page in reading order, so a keyboard reader tabs
+            // through its whole link list on every route. This is the standard bypass:
+            // first in the document, hidden until focused, and it puts focus on the main
+            // region rather than merely scrolling to it.
+            <a
+                href="#main"
+                class="sr-only rounded bg-base-100 px-3 py-2 text-base-content ring-2 ring-primary focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50"
+            >
+                "Skip to content"
+            </a>
             <Show when=move || !signed_in.get()>
                 <nav class="absolute right-4 top-4 hidden items-center gap-3 text-sm xl:flex">
                     <a class="opacity-70 hover:opacity-100 focus-visible:opacity-100" href="/">"Home"</a>
@@ -155,7 +165,11 @@ pub fn Frame(
                             notices=notices
                         />
                     </Show>
-                    <main class="min-w-0 flex-1 pb-[calc(5.5rem+env(safe-area-inset-bottom))] xl:pb-0">
+                    <main
+                        id="main"
+                        tabindex="-1"
+                        class="min-w-0 flex-1 pb-[calc(5.5rem+env(safe-area-inset-bottom))] outline-none xl:pb-0"
+                    >
                         {move || inner.with_value(|inner| inner())}
                     </main>
                     <Show when=move || signed_in.get()>
@@ -443,5 +457,33 @@ mod tests {
         .to_html();
 
         assert!(!html.contains("https://cdn.example/top.png"));
+    }
+    /// A keyboard reader must be able to leave the rail without tabbing through it, and
+    /// the jump has to land on a region that can take focus.
+    #[test]
+    fn the_frame_offers_a_skip_link_to_the_main_region() {
+        let html = Owner::new().with(|| {
+            view! {
+                <Frame
+                    signed_in=true
+                    path=String::from("/home")
+                    extra=None
+                    inner=Arc::new(|| view! { <p>"Body"</p> }.into_any())
+                />
+            }
+            .to_html()
+        });
+
+        assert!(html.contains(r##"href="#main""##));
+        assert!(html.contains("Skip to content"));
+        assert!(html.contains(r##"id="main""##));
+        assert!(html.contains(r#"tabindex="-1""#));
+        // The bypass has to come before the rail's links, or it is the same tab order.
+        let skip = html.find("Skip to content").expect("skip link");
+        let rail = html
+            .find("data-rail-profile")
+            .or_else(|| html.find("rail"))
+            .expect("rail");
+        assert!(skip < rail, "skip link must precede the rail");
     }
 }
