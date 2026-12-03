@@ -7,7 +7,7 @@
 
 import { expect, test } from '@playwright/test'
 
-import { granted, hydrated, signedIn, stubApi } from '../fixtures.mjs'
+import { adminApi, granted, hydrated, signedIn, stubApi } from '../fixtures.mjs'
 
 const CORS = {
   'access-control-allow-origin': '*',
@@ -92,6 +92,7 @@ async function stubRelays(page, { relays = [], refusal = null } = {}) {
 /** Open the relays screen with a signed-in administrator and its stub in place. */
 async function openRelays(page, options = {}) {
   await stubApi(page)
+  await adminApi(page)
   const state = await stubRelays(page, options)
   await signedIn(page)
   await granted(page)
