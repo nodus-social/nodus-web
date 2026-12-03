@@ -161,7 +161,7 @@ pub fn DomainPausesPage(
     view! {
         <Panel
             title="Paused domains"
-            description="Domains this instance has stopped delivering to and hidden from timelines, for a while, without telling them."
+            description="Domains this instance has stopped delivering to and hidden from timelines, for a while, without telling them"
         >
             <Note class="text-sm opacity-80" attr:data-testid="pause-versus-block">
                 {PAUSE_VERSUS_BLOCK}

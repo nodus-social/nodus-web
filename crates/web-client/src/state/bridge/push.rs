@@ -203,7 +203,7 @@ fn keys(subscription: &PushSubscription) -> Result<(String, String), String> {
             .get_key(name)
             .map_err(|error| js_error(&error))?
             .ok_or_else(|| {
-                String::from("the browser's subscription is missing an encryption key")
+                String::from("the browser’s subscription is missing an encryption key")
             })?;
         Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD
             .encode(js_sys::Uint8Array::new(&buffer).to_vec()))

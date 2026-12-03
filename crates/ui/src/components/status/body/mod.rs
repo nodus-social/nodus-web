@@ -295,7 +295,7 @@ fn translation_control(
                     on:click=move |_| start.run(())
                 >
                     {move || match (translating.get(), translated.get().is_some()) {
-                        (true, _) => "Translating...".to_owned(),
+                        (true, _) => "Translating…".to_owned(),
                         (false, true) => "Show original".to_owned(),
                         (false, false) => "Translate".to_owned(),
                     }}

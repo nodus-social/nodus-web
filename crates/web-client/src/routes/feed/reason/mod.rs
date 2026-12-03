@@ -101,7 +101,7 @@ pub(super) fn follower_label(count: i64) -> String {
 /// an error that stops the user.
 pub(crate) fn degraded_line(reason: Degraded) -> &'static str {
     match reason {
-        Degraded::ColdStart => "Too few signals yet: these are the instance's cold-start picks.",
+        Degraded::ColdStart => "Too few signals yet: these are the instance’s cold-start picks.",
         Degraded::StaleSimilarity => {
             "The similarity data is a few hours old, so the order may be off."
         }

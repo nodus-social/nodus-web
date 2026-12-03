@@ -286,7 +286,7 @@ pub fn ScannersPage(
                 </Show>
             </Panel>
 
-            <Panel title="Add a scanner" description="The service must answer the Nodus scanner contract; its manifest supplies the labels.">
+            <Panel title="Add a scanner" description="The service must answer the Nodus scanner contract; its manifest supplies the labels">
                 <div class="grid gap-2 sm:grid-cols-2">
                     <input
                         class="input input-bordered input-sm"

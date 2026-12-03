@@ -74,7 +74,7 @@ pub fn AnnouncementsPage(
                     {crate::props::ADMIN_ONLY}
                 </crate::components::chrome::Note>
             </Show>
-            <Panel title="Announcements" description="Messages this instance shows to its members.">
+            <Panel title="Announcements" description="Messages this instance shows to its members">
                 <Show when=move || error.get().is_some()>
                     <p class="alert alert-error alert-soft py-1 text-sm">
                         {move || error.get().unwrap_or_default()}
@@ -179,7 +179,7 @@ pub fn AnnouncementsPage(
                 </Show>
             </Panel>
 
-            <Panel title="New announcement" description="Text is shown as written.">
+            <Panel title="New announcement" description="Text is shown as written">
                 <form
                     class="flex flex-col gap-2"
                     on:submit=move |event| {

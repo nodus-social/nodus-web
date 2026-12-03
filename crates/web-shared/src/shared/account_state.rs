@@ -76,7 +76,7 @@ pub enum StyleSyncStep {
 }
 
 /// The one sentence the editor shows when the host's copy stayed stale.
-pub const STYLE_NOT_ON_SITE: &str = "Your style is in this tab, but the site's copy was not \
+pub const STYLE_NOT_ON_SITE: &str = "Your style is in this tab, but the site’s copy was not \
      saved, so other readers and the first paint still show the previous one.";
 
 /// Decides the single retry the style sync performs.

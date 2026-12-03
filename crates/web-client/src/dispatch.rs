@@ -206,7 +206,7 @@ impl Screens {
             }
             Route::Drive if !drive_on.get() => unavailable(
                 "Drive",
-                "The drive is served by Nodus, and this session's grant does not \
+                "The drive is served by Nodus, and this session’s grant does not \
                  include it. Signing in again asks the instance for the drive \
                  scopes.",
             ),
@@ -219,7 +219,7 @@ impl Screens {
             }
             Route::Libraries | Route::Library(_) if !libraries_on.get() => unavailable(
                 "Libraries",
-                "Libraries are served by Nodus, and this session's instance does not \
+                "Libraries are served by Nodus, and this session’s instance does not \
                  publish the capability. Mastodon has no equivalent, so there is no \
                  shelf to show here.",
             ),
@@ -234,15 +234,15 @@ impl Screens {
             }
             Route::Admin(_) if !extensions.get() || !admin_on.get() => unavailable(
                 "Administration",
-                "The console is served by Nodus, and this instance's \
+                "The console is served by Nodus, and this instance’s \
                  /api/v1/meta answer does not name the admin capability. On \
-                 Mastodon it lives in the instance's own web interface.",
+                 Mastodon it lives in the instance’s own web interface.",
             ),
             Route::Moderation(_) if !extensions.get() || !moderation_on.get() => unavailable(
                 "Moderation",
-                "Moderation is served by Nodus, and this instance's \
+                "Moderation is served by Nodus, and this instance’s \
                  /api/v1/meta answer does not name the moderation \
-                 capability. On Mastodon it lives in the instance's own web \
+                 capability. On Mastodon it lives in the instance’s own web \
                  interface.",
             ),
             // The reader's own notifications, drawn by the client because half of a row is

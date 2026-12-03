@@ -63,7 +63,7 @@ pub fn FeedsCard(
             </div>
 
             <p class="mt-2 text-xs opacity-60">
-                "Home stays: it is where a sign-in lands, and the timeline every client has. The Feed is this client's own recommendation screen, and it can be closed like the others."
+                "Home stays: it is where a sign-in lands, and the timeline every client has. The Feed is this client’s own recommendation screen, and it can be closed like the others."
             </p>
         </Panel>
     }

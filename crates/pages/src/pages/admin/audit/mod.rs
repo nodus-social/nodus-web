@@ -36,7 +36,7 @@ pub fn AuditPage(
     view! {
         <Panel
             title="Audit log"
-            description="Administrative and moderation actions recorded by this server, narrowed by who did what to which kind of thing."
+            description="Administrative and moderation actions recorded by this server, narrowed by who did what to which kind of thing"
         >
             <div class="mb-3 grid gap-2 sm:grid-cols-3">
                 <input

@@ -134,7 +134,7 @@ pub fn stop_line(row: &Delivery) -> String {
     let host = &row.host;
     match row.last_status_code {
         Some(code) if (400..500).contains(&code) => format!(
-            "{host} answered {code}: the peer refused the delivery after {}. A 401 or 403 on a signed request means it will not accept our signature, and retrying alone will not fix that — the peer's copy of our key has to agree first.",
+            "{host} answered {code}: the peer refused the delivery after {}. A 401 or 403 on a signed request means it will not accept our signature, and retrying alone will not fix that — the peer’s copy of our key has to agree first.",
             attempts_line(row.attempts)
         ),
         Some(code) if (500..600).contains(&code) => format!(
@@ -233,7 +233,7 @@ pub fn DeliveriesPage(
     view! {
         <Panel
             title="Federation delivery"
-            description="What this instance still has to deliver to its peers, and why a delivery stopped."
+            description="What this instance still has to deliver to its peers, and why a delivery stopped"
         >
             <Show when=move || error.get().is_some()>
                 <p class="alert alert-error alert-soft py-1 text-sm" role="alert" data-testid="delivery-error">

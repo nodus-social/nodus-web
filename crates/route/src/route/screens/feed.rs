@@ -90,7 +90,7 @@ pub fn FeedScreen(
     view! {
         <FeedPage
             title="Feed"
-            description="People this instance suggests, and what they are posting."
+            description="People this instance suggests, and what they are posting"
             empty_note="Suggested posts arrive after the recommender has fetched some timelines."
             header=header
             error=Signal::derive(move || posts.get().error.clone())

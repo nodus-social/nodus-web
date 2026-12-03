@@ -745,7 +745,7 @@ pub fn RouteView(
             <crate::Screen>
                 <crate::PageHeader
                     title="Drive"
-                    description="Your own files, in folders only you can see."
+                    description="Your own files, in folders only you can see"
                 />
                 <crate::Note>
                     "The drive is read with your session, which this render does not have. 
@@ -760,7 +760,7 @@ pub fn RouteView(
             <crate::Screen>
                 <crate::PageHeader
                     title="Libraries"
-                    description="Your own posts, arranged into books."
+                    description="Your own posts, arranged into books"
                 />
                 <crate::Note>
                     "Libraries are read with your session, which this render does not have. 

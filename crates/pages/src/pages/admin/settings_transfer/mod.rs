@@ -290,7 +290,7 @@ pub fn SettingsTransferPage(
 
             <Panel
                 title="Bring settings in"
-                description="Paste a document or choose the file. It is counted first: every section's rows, and every row the instance would refuse, before anything is written."
+                description="Paste a document or choose the file. It is counted first: every section’s rows, and every row the instance would refuse, before anything is written."
             >
                 <textarea
                     class="textarea textarea-bordered min-h-32 font-mono text-xs"

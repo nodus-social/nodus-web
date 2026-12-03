@@ -108,7 +108,7 @@ impl SettingsSection {
             Self::TwoFactor => "A second proof when you sign in.",
             Self::Export => "A copy of what this instance holds about you.",
             Self::Media => "Every picture you uploaded, and what still holds each one.",
-            Self::Instance => "What this server says about itself, and this app's sync and feeds.",
+            Self::Instance => "What this server says about itself, and this app’s sync and feeds.",
         }
     }
 

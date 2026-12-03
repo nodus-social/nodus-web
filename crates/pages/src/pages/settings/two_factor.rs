@@ -19,14 +19,14 @@ use crate::components::panel::Panel;
 #[component]
 pub fn TwoFactorCard() -> impl IntoView {
     view! {
-        <Panel description="A second proof at sign-in, kept and proved by this instance.">
+        <Panel description="A second proof at sign-in, kept and proved by this instance">
             <p class="text-sm opacity-70">
                 "Enrol an authenticator, read the recovery codes and turn the factor off on \
-                 this instance's own settings page. The code is asked for by the instance's \
+                 this instance’s own settings page. The code is asked for by the instance’s \
                  login, not by this app."
             </p>
             <a class="btn btn-sm w-fit" href="/auth/2fa">
-                "Open this instance's two-factor settings"
+                "Open this instance’s two-factor settings"
             </a>
         </Panel>
     }
@@ -47,11 +47,11 @@ mod tests {
             "the instance's own page is linked: {html}"
         );
         assert!(
-            html.contains("this instance's own settings page"),
+            html.contains("this instance’s own settings page"),
             "the link is named for what it opens: {html}"
         );
         assert!(
-            html.contains("asked for by the instance's login"),
+            html.contains("asked for by the instance’s login"),
             "the second factor's owner is stated: {html}"
         );
     }

@@ -93,7 +93,7 @@ pub fn BrowserPushCard(
     view! {
         <Panel
             title="Notifications in this browser"
-            description="Receive notifications for new activity even when this tab is not open."
+            description="Receive notifications for new activity even when this tab is not open"
         >
             <Show when=move || !supported.get()>
                 <p class="text-sm opacity-70">{UNSUPPORTED}</p>

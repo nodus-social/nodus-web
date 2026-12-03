@@ -90,7 +90,7 @@ pub mod download {
         let blob = web_sys::Blob::new_with_u8_array_sequence(&parts)
             .map_err(|_| "Could not build the file.".to_owned())?;
         let url = web_sys::Url::create_object_url_with_blob(&blob)
-            .map_err(|_| "Could not build the file's address.".to_owned())?;
+            .map_err(|_| "Could not build the file’s address.".to_owned())?;
         let document = web_sys::window()
             .and_then(|window| window.document())
             .ok_or_else(|| "There is no page to download into.".to_owned())?;

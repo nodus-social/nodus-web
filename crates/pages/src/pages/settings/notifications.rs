@@ -263,7 +263,7 @@ pub fn NotificationPolicyCard(
     view! {
         <Panel
             title="Notification policy"
-            description="Filter keeps a notification behind the filtered view instead of discarding it."
+            description="Filter keeps a notification behind the filtered view instead of discarding it"
         >
             {groups}
             <Show when=move || saved.get()>

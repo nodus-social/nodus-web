@@ -53,7 +53,7 @@ pub fn SearchPage(
         <Screen>
             <PageHeader
                 title="Search"
-                description="Accounts, posts and hashtags, including ones this instance does not host."
+                description="Accounts, posts and hashtags, including ones this instance does not host"
             />
             <form
                 class="flex items-center gap-2"

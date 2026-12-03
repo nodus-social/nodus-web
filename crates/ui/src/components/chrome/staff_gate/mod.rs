@@ -119,7 +119,7 @@ pub fn StaffGate(
                     </button>
                     <Show when=move || pending.get()>
                         <p class="text-xs opacity-60">
-                            "Approve the request in the instance's own window; this page comes back here when it is done."
+                            "Approve the request in the instance’s own window; this page comes back here when it is done."
                         </p>
                     </Show>
                 </div>

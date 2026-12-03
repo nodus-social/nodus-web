@@ -38,7 +38,7 @@ impl ProfileImage {
         match self {
             Self::Avatar => "Square works best: it is cropped to a circle.",
             Self::Header => {
-                "Wide works best: it is cropped to a shallow strip. This is the account's banner, drawn by every client of this instance; a published profile banner is a different picture, under Profile banners."
+                "Wide works best: it is cropped to a shallow strip. This is the account’s banner, drawn by every client of this instance; a published profile banner is a different picture, under Profile banners."
             }
         }
     }

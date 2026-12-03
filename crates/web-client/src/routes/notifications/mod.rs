@@ -49,7 +49,7 @@ pub fn NotificationsView() -> impl IntoView {
             <div class="flex items-start justify-between gap-3">
                 <PageHeader
                     title="Notifications"
-                    description="Mentions, boosts, favourites, follows and anything a moderator has said to this account."
+                    description="Mentions, boosts, favourites, follows and anything a moderator has said to this account"
                 />
                 <div class="flex flex-col items-end gap-2">
                     <Show when=move || rows.get()>

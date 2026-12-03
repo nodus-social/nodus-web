@@ -203,7 +203,7 @@ pub fn ModerationPage(
         <Screen>
             <PageHeader
                 title="Moderation"
-                description="Decisions about people: reports, accounts, registrations and blocked domains."
+                description="Decisions about people: reports, accounts, registrations and blocked domains"
             />
 
             <StaffGate

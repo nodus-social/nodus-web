@@ -77,7 +77,7 @@ pub fn ListsPage(
         <Screen>
             <PageHeader
                 title="Lists"
-                description="Hand-picked accounts, each with a timeline of its own."
+                description="Hand-picked accounts, each with a timeline of its own"
             />
             <NewListForm title=title busy=busy on_title=on_title on_create=on_create/>
 

@@ -80,7 +80,7 @@ pub fn NotificationsPage(
         <Screen>
             <PageHeader
                 title="Notifications"
-                description="Mentions, boosts, favourites and follow requests for this account."
+                description="Mentions, boosts, favourites and follow requests for this account"
             />
             {banner.map(|banner| banner())}
 

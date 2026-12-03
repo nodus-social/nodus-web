@@ -84,7 +84,7 @@ pub fn RepliesPage(
 
             <Panel
                 title="Canned replies"
-                description="Sentences a moderator can attach to a decision instead of writing them again."
+                description="Sentences a moderator can attach to a decision instead of writing them again"
             >
                 <ul class="flex flex-col gap-2">
                     <For each=move || presets.get() key=|preset| preset.id.clone() let:preset>
@@ -191,7 +191,7 @@ pub fn RepliesPage(
                 </Show>
             </Panel>
 
-            <Panel title="Write one" description="A short title is what the dropdown shows; the text is what the reported person reads.">
+            <Panel title="Write one" description="A short title is what the dropdown shows; the text is what the reported person reads">
                 <div class="flex flex-col gap-2">
                     <input
                         class="input input-bordered input-sm"

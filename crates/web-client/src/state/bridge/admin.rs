@@ -401,12 +401,12 @@ async fn read_meta(transport: &nodus_mastodon::BrowserInstance) -> Result<MetaAn
         .map_err(|error| match error {
             nodus_client_core::Error::Unauthorized => MetaProblem::Refused,
             other => MetaProblem::Failed(format!(
-                "The instance did not answer with the console's metadata: {other}"
+                "The instance did not answer with the console’s metadata: {other}"
             )),
         })?;
     let envelope: MetaEnvelope = serde_json::from_slice(&bytes).map_err(|error| {
         MetaProblem::Failed(format!(
-            "The instance's console metadata could not be read: {error}"
+            "The instance’s console metadata could not be read: {error}"
         ))
     })?;
     Ok(MetaAnswer {
@@ -466,7 +466,7 @@ async fn meta_answer() -> Result<MetaAnswer, MetaProblem> {
         gloo_timers::future::TimeoutFuture::new(16).await;
     }
     Err(MetaProblem::Failed(
-        "The instance's console metadata could not be read.".to_owned(),
+        "The instance’s console metadata could not be read.".to_owned(),
     ))
 }
 
@@ -929,7 +929,7 @@ pub async fn settings_import(
             let Some(value) = held.get(key) else { continue };
             let outcome =
                 serde_json::from_value::<SettingsOutcome>(value.clone()).map_err(|error| {
-                    format!("The instance's answer for {key} is not an import report: {error}")
+                    format!("The instance’s answer for {key} is not an import report: {error}")
                 })?;
             outcomes.push((key.to_owned(), outcome));
         }
@@ -1617,7 +1617,7 @@ pub async fn meta() -> Result<AdminMeta, String> {
         .map(|answer| answer.meta)
         .map_err(|problem| match problem {
             MetaProblem::Refused => {
-                "The instance refused this grant's console metadata.".to_owned()
+                "The instance refused this grant’s console metadata.".to_owned()
             }
             MetaProblem::Failed(problem) => problem,
         })
@@ -1812,7 +1812,7 @@ impl LogTail {
             .map_err(browser_error)?;
         let answer: web_sys::Response = answer
             .dyn_into()
-            .map_err(|_| "The instance's answer was not a response.".to_owned())?;
+            .map_err(|_| "The instance’s answer was not a response.".to_owned())?;
         if !answer.ok() {
             return Err(format!(
                 "The instance answered {} for the live log.",
@@ -1825,7 +1825,7 @@ impl LogTail {
         let reader: ReadableStreamDefaultReader = body
             .get_reader()
             .dyn_into()
-            .map_err(|_| "The answer's body could not be read.".to_owned())?;
+            .map_err(|_| "The answer’s body could not be read.".to_owned())?;
         *self.reader.borrow_mut() = Some(reader);
 
         let decoder = TextDecoder::new().map_err(browser_error)?;

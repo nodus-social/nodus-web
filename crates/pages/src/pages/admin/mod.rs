@@ -240,7 +240,7 @@ pub fn AdminPage(
         <Screen>
             <PageHeader
                 title="Administration"
-                description="This instance: what it counted, who it talks to, what it says."
+                description="This instance: what it counted, who it talks to, what it says"
             />
 
             <StaffGate

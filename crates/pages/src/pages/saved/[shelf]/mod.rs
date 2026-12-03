@@ -56,7 +56,7 @@ pub fn SavedPage(
 
     view! {
         <Screen>
-            <PageHeader title="Saved" description="Your favourites and bookmarks, newest first."/>
+            <PageHeader title="Saved" description="Your favourites and bookmarks, newest first"/>
 
             <div role="tablist" class="tabs tabs-box w-fit">
                 <For each=|| Shelf::ALL key=|which| which.slug() let:which>

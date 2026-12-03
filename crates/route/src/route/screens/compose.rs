@@ -24,7 +24,7 @@ pub fn ComposeScreen(runtime: Arc<dyn Runtime>, edit: Option<String>) -> impl In
                 class="min-h-24 w-full cursor-text text-sm leading-relaxed"
                 aria-label="Write a post"
             >
-                <p class="pointer-events-none opacity-50">"What's on your mind?"</p>
+                <p class="pointer-events-none opacity-50">"What’s on your mind?"</p>
             </div>
         }
         .into_any()

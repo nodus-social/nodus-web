@@ -133,7 +133,7 @@ pub fn InlineComposer(
                         text=text.read_only()
                         set_text=text.write_only()
                         emoji=emoji_catalogue
-                        placeholder="What's on your mind?"
+                        placeholder="What’s on your mind?"
                         on_submit=Callback::new(move |()| submit.submit())
                         query=query
                     />

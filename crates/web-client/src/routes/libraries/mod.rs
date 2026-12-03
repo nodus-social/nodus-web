@@ -290,7 +290,7 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
             <nodus_ui::Screen>
                 <nodus_ui::PageHeader
                     title="Libraries"
-                    description="The reader could not open this book."
+                    description="The reader could not open this book"
                 />
                 <p class="text-error text-sm">{move || error.get().unwrap_or_default()}</p>
                 <a class="link link-hover text-sm" href=Route::Libraries.path()>

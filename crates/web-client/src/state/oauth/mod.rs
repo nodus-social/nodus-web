@@ -157,7 +157,7 @@ async fn begin_with(
     window()?
         .location()
         .assign(&url)
-        .map_err(|_| "Could not open the instance's authorization page.".to_owned())
+        .map_err(|_| "Could not open the instance’s authorization page.".to_owned())
 }
 
 /// Completes the flow from the callback's query string.
@@ -191,19 +191,19 @@ pub async fn finish(search: &str) -> Result<Finished, String> {
     let code = params
         .get("code")
         .filter(|code| !code.is_empty())
-        .ok_or_else(|| "The instance's callback carried no authorization code.".to_owned())?;
+        .ok_or_else(|| "The instance’s callback carried no authorization code.".to_owned())?;
     let state = params.get("state").unwrap_or_default();
 
     let record = record.ok_or_else(|| {
         "This sign-in did not start in this tab, so there is no pending request to compare \
-         the instance's answer against. Start again from the sign-in page."
+         the instance’s answer against. Start again from the sign-in page."
             .to_owned()
     })?;
     // The CSRF check: only an instance that saw our authorization request can echo the
     // `state` this tab generated.
     if state != record.state {
         return Err(
-            "The callback's `state` does not match this tab's sign-in, so the answer \
+            "The callback’s `state` does not match this tab’s sign-in, so the answer \
                     was discarded. Start again from the sign-in page."
                 .to_owned(),
         );
@@ -266,7 +266,7 @@ fn authorize_url(
 pub(crate) fn normalise_host(input: &str) -> Result<Endpoint, String> {
     let raw = input.trim();
     if raw.is_empty() {
-        return Err("Enter your instance's domain, for example mastodon.social.".to_owned());
+        return Err("Enter your instance’s domain, for example mastodon.social.".to_owned());
     }
     if raw.contains("://") {
         endpoint_from_url(raw)
@@ -311,7 +311,7 @@ fn endpoint_from_url(raw: &str) -> Result<Endpoint, String> {
         }
         other => {
             return Err(format!(
-                "\"{other}://\" addresses are not supported. Enter the instance's domain, \
+                "“{other}://” addresses are not supported. Enter the instance’s domain, \
                  for example mastodon.social."
             ));
         }
@@ -329,7 +329,7 @@ fn reject_credentials_and_path(url: &Url, raw: &str) -> Result<(), String> {
     }
     if !matches!(url.path(), "" | "/") {
         return Err(format!(
-            "\"{raw}\" points at a page, not an instance. Enter just the domain, for \
+            "“{raw}” points at a page, not an instance. Enter just the domain, for \
              example mastodon.social."
         ));
     }
@@ -360,7 +360,7 @@ fn is_loopback(url: &Url) -> bool {
 
 fn unusable(raw: &str) -> String {
     format!(
-        "\"{raw}\" is not an instance domain. Enter just the domain, for example \
+        "“{raw}” is not an instance domain. Enter just the domain, for example \
          mastodon.social."
     )
 }
@@ -375,7 +375,7 @@ fn origin() -> Result<String, String> {
         Ok(origin)
     } else {
         Err(
-            "This page's origin cannot be used as a redirect target; serve the app over \
+            "This page’s origin cannot be used as a redirect target; serve the app over \
              http(s)."
                 .to_owned(),
         )

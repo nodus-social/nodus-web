@@ -72,7 +72,7 @@ pub fn MetadataFields(
                 <button
                     class="btn btn-outline btn-xs self-start"
                     disabled=add_disabled
-                    title="An instance accepts at most six metadata rows."
+                    title="An instance accepts at most six metadata rows"
                     on:click=move |_| {
                         if let Some(on_add_field) = on_add_field {
                             on_add_field.run(());

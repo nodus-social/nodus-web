@@ -291,7 +291,7 @@ pub fn EscalationPage(
 
             <Panel
                 title="Escalation"
-                description="What a number of live strikes adds to an account, rung by rung."
+                description="What a number of live strikes adds to an account, rung by rung"
             >
                 <Show when=move || busy.get() && policy.get().is_none()>
                     <p class="text-sm opacity-60">"Reading the policy…"</p>

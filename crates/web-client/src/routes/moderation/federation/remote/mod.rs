@@ -165,7 +165,7 @@ fn refresh_sentence(outcome: &admin::RefreshOutcome) -> String {
         } => {
             if changed.is_empty() {
                 return format!(
-                    "Refreshed {acct}: the peer's profile already matches what this instance holds, so nothing changed."
+                    "Refreshed {acct}: the peer’s profile already matches what this instance holds, so nothing changed."
                 );
             }
             let named = |fields: &[String]| {

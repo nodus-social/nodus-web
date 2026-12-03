@@ -124,7 +124,7 @@ const ACTIONS: [&str; 3] = ["flag", "silence", "suspend"];
 fn scope_line(scope: &str) -> &'static str {
     match scope {
         "inbound" => "posts arriving from other instances",
-        "local" => "posts this instance's members write",
+        "local" => "posts this instance’s members write",
         "both" => "every post either way",
         _ => "an unknown scope",
     }
@@ -437,7 +437,7 @@ pub fn RulesPage(
                 </ul>
             </Panel>
 
-            <Panel title="New rule" description="Every field is read by the instance, and a pattern that cannot compile is refused with the reason and where.">
+            <Panel title="New rule" description="Every field is read by the instance, and a pattern that cannot compile is refused with the reason and where">
                 <RuleForm
                     draft=draft
                     busy=busy
