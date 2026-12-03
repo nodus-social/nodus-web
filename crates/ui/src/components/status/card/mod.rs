@@ -124,11 +124,28 @@ pub fn StatusCard(
                     body.as_ref().map_or_else(
                         || {
                             view! {
-                                <div class="cursor-pointer" on:click=move |_| {
-                                    if let Some(on_open) = on_open {
-                                        on_open.run(id.get_value());
+                                <div
+                                    class="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    role="link"
+                                    tabindex="0"
+                                    on:click=move |_| {
+                                        if let Some(on_open) = on_open {
+                                            on_open.run(id.get_value());
+                                        }
                                     }
-                                }>
+                                    on:keydown=move |event| {
+                                        if event.key() != "Enter" && event.key() != " " {
+                                            return;
+                                        }
+                                        if key_from_control(&event) {
+                                            return;
+                                        }
+                                        event.prevent_default();
+                                        if let Some(on_open) = on_open {
+                                            on_open.run(id.get_value());
+                                        }
+                                    }
+                                >
                                     {StatusBody(StatusBodyProps {
                                         status: inner.clone(),
                                         on_open_media,
@@ -163,5 +180,32 @@ pub fn StatusCard(
                 {extra.with_value(|extra| extra.as_ref().map(|children| children()))}
             </div>
         </li>
+    }
+}
+
+/// Whether a key event belongs to a control inside the body rather than to the row.
+///
+/// A link to a hashtag, a poll option and a picture button all have their own Enter, so
+/// the row must not also open the post when one of them has focus.
+fn key_from_control(event: &leptos::ev::KeyboardEvent) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast as _;
+
+        return event
+            .target()
+            .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+            .and_then(|element| {
+                element
+                    .closest("a, button, input, textarea, select, summary, video, audio")
+                    .ok()
+                    .flatten()
+            })
+            .is_some();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = event;
+        false
     }
 }

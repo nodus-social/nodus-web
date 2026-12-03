@@ -53,7 +53,13 @@ pub fn SchedulePanel(
 
     view! {
         <>
-            <div class="fixed inset-0 z-20" on:click=move |_| close.run(())></div>
+            <button
+                type="button"
+                tabindex="-1"
+                class="fixed inset-0 z-20 cursor-default"
+                aria-label="Close the schedule panel"
+                on:click=move |_| close.run(())
+            ></button>
             <div class="absolute top-full right-0 z-30 mt-2 w-80 rounded-box border border-base-300 bg-base-100 p-2 shadow-xl">
                 <ul class="menu w-full gap-0 p-0">
                     <For each=move || quick.clone() key=|quick| quick.label.clone() let:quick>

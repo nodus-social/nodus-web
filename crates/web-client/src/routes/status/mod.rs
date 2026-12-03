@@ -139,12 +139,30 @@ pub fn StatusCard(status: Status) -> impl IntoView {
         let path = thread_path.get_value();
         view! {
             <div
-                class="cursor-pointer"
-                on:click=move |event: web_sys::MouseEvent| {
-                    if event.default_prevented() || inside_control(&event) {
-                        return;
+                class="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                role="link"
+                tabindex="0"
+                on:click={
+                    let path = path.clone();
+                    move |event: web_sys::MouseEvent| {
+                        if event.default_prevented() || inside_control(event.target()) {
+                            return;
+                        }
+                        router::link(event, Route::from_path(&path));
                     }
-                    router::link(event, Route::from_path(&path));
+                }
+                on:keydown={
+                    let path = path.clone();
+                    move |event: web_sys::KeyboardEvent| {
+                        if event.key() != "Enter" && event.key() != " " {
+                            return;
+                        }
+                        if inside_control(event.target()) {
+                            return;
+                        }
+                        event.prevent_default();
+                        router::navigate(Route::from_path(&path));
+                    }
                 }
             >
                 <StatusBody shown=shown set_shown=set_shown/>
@@ -211,11 +229,10 @@ pub fn StatusCard(status: Status) -> impl IntoView {
 /// The body wrapper opens the post on any press, which is what a reader expects from the
 /// text — but a picture, a poll option, a link or the "show content" summary all have a
 /// destination of their own, and stealing it made the card feel broken.
-fn inside_control(event: &web_sys::MouseEvent) -> bool {
+fn inside_control(target: Option<web_sys::EventTarget>) -> bool {
     use wasm_bindgen::JsCast as _;
 
-    event
-        .target()
+    target
         .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
         .and_then(|element| {
             element

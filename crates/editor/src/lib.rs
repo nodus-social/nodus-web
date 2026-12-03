@@ -233,6 +233,7 @@ pub fn RichEditor(
     });
 
     let mount_button = when_ready(std::rc::Rc::clone(&boot), handle, alive);
+    let key_boot = std::rc::Rc::clone(&boot);
 
     on_cleanup(move || {
         unmount_editor(alive, handle, element, closures);
@@ -267,9 +268,30 @@ pub fn RichEditor(
         <div
             id="nodus-composer-body"
             node_ref=element
-            class="min-h-24 w-full cursor-text text-sm leading-relaxed"
+            class="min-h-24 w-full cursor-text text-sm leading-relaxed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            role=move || if mounted.get_value() { "group" } else { "textbox" }
+            aria-multiline="true"
             aria-label="Write a post"
+            // Before the editor mounts this div *is* the field, so it takes a tab stop and
+            // Enter or Space mounts the editor. After the mount ProseMirror is the field:
+            // the wrapper steps out of the tab order and stops claiming to be a textbox.
+            tabindex=move || if mounted.get_value() { "-1" } else { "0" }
             on:mousedown=mount_button
+            on:keydown=move |event| {
+                if mounted.get_value() {
+                    return;
+                }
+                if event.key() != "Enter" && event.key() != " " {
+                    return;
+                }
+                event.prevent_default();
+                if handle.get_value().is_none() {
+                    let _ = key_boot();
+                }
+                if let Some(editor) = handle.get_value() {
+                    let _ = call_method(&editor.0, "focus", &[]);
+                }
+            }
             on:click=move |_| {
                 if let Some(editor) = handle.get_value() {
                     let _ = call_method(&editor.0, "focus", &[]);
