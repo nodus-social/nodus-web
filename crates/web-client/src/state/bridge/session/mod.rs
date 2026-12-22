@@ -16,7 +16,7 @@ use wasm_bindgen::JsCast as _;
 use self::record::StoredSession;
 use super::feed::load_first_page;
 use super::misskey::MisskeyBridge;
-use super::{WebSdkError, feed_ui, handle, install, provider};
+use super::{WebSdk, WebSdkError, feed_ui, handle, install, provider};
 
 mod record;
 /// What the signed-in account's own credentials document says about its staff role.
@@ -46,7 +46,7 @@ pub(super) fn restore_saved() {
     // pair, keeps the same session. Without this, every reload of `/home` paints the
     // signed-out landing page and the reader waits for the client to fetch the timeline.
     announce_to_server(&stored.host, &stored.token);
-    restore(stored);
+    restore(stored, instance);
 }
 
 /// Shows the remembered session before the instance has confirmed it.
@@ -324,12 +324,44 @@ pub fn clear_session() {
     super::impressions::forget();
 }
 
+/// Asks the instance who the stored token belongs to, in the dialect it speaks.
+///
+/// The SDK's own `sign_in` proves the token through its Mastodon client, which a Misskey
+/// server cannot answer; a Misskey session is proven through `/api/i` and then adopted,
+/// exactly as [`sign_in`] does it.
+async fn confirm_session(
+    sdk: &WebSdk,
+    instance: &Instance,
+    host: &str,
+    token: &str,
+    protocol: Protocol,
+) -> Result<Session, WebSdkError> {
+    match protocol {
+        Protocol::Misskey => {
+            let bridge = MisskeyBridge::with_transport(instance, token, GlooTransport::new());
+            let account = bridge
+                .verify_credentials()
+                .await
+                .map_err(WebSdkError::Instance)?;
+            let session = Session {
+                host: host.to_owned(),
+                account_id: account.id,
+                acct: account.acct,
+                scopes: scopes(),
+            };
+            sdk.adopt_session(session.clone());
+            Ok(session)
+        }
+        Protocol::Nodus | Protocol::Mastodon => sdk.sign_in(host, scopes()).await,
+    }
+}
+
 /// Re-establishes a stored session without blocking the first paint.
 ///
 /// The SDK's `Session` carries the account id, which a local record would be
 /// lying about if the account changed, so the restore asks the instance who the
-/// token belongs to (that is what `Sdk::sign_in` does) and then loads the feed.
-fn restore(stored: StoredSession) {
+/// token belongs to and then loads the feed.
+fn restore(stored: StoredSession, instance: Instance) {
     let Some(sdk) = handle() else {
         return;
     };
@@ -337,8 +369,13 @@ fn restore(stored: StoredSession) {
     ui.refreshing.set(true);
     wasm_bindgen_futures::spawn_local(async move {
         // A host that never answers must not hold the whole app on a placeholder: the
-        // account stays signed in and the screen says which instance is at fault.
-        let asking = sdk.sign_in(&stored.host, scopes());
+        // account stays signed in and the screen says which instance is at fault. The
+        // dialect is awaited first because a Misskey server answers no Mastodon
+        // `verify_credentials`, so the token has to be proven through the API it serves.
+        let asking = async {
+            let protocol = provider::ensure().await;
+            confirm_session(&sdk, &instance, &stored.host, &stored.token, protocol).await
+        };
         let answered = super::patience(asking, RESTORE_PATIENCE).await;
         match answered.unwrap_or_else(|| {
             Err(WebSdkError::Instance(

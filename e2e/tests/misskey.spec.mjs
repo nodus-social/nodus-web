@@ -11,7 +11,7 @@
 // guessing — a stub that echoed the same document would pass a client that never re-read.
 
 import { expect, test } from '@playwright/test'
-import { CORS, HOST, hydrated, signedIn, status, stubPublicApi } from '../fixtures.mjs'
+import { CORS, HOST, emptyFeed, hydrated, signedIn, status, stubPublicApi } from '../fixtures.mjs'
 
 /** A Misskey instance: a meta document it recognises, one note, and its verbs. */
 async function stubMisskey(page) {
@@ -26,6 +26,8 @@ async function stubMisskey(page) {
   }
   const sent = []
   const probes = []
+  const auth = []
+  const mastodonVerify = []
 
   const json = (value) => ({
     status: 200,
@@ -67,6 +69,23 @@ async function stubMisskey(page) {
       },
     })
   })
+  // The session restore's own document. A Misskey token is proven through `/api/i`; the
+  // Mastodon endpoint in front of a Misskey host is a 404 in production, and an answer
+  // there would let the old restore path look like it worked.
+  await page.route('**/api/i', (route) => {
+    auth.push({
+      method: route.request().method(),
+      body: route.request().postDataJSON(),
+    })
+    return route.fulfill(json({ id: '1', username: 'ada', name: 'Ada' }))
+  })
+  await page.route('**/api/v1/accounts/verify_credentials', (route) => {
+    mastodonVerify.push(route.request().method())
+    return route.fulfill({ status: 401, headers: CORS, json: { error: 'no such endpoint' } })
+  })
+  // The recommendation feed is same-origin, so the catch-all above would otherwise answer
+  // with an array the reader cannot decode and paint the reload's own failure card.
+  await page.route('**/api/v1/feed/**', (route) => route.fulfill(json(emptyFeed())))
   await page.route('**/api/notes/show', (route) => route.fulfill(json(note)))
   await page.route('**/api/notes/conversation', (route) => route.fulfill(json([])))
   await page.route('**/api/notes/children', (route) => route.fulfill(json([])))
@@ -104,7 +123,7 @@ async function stubMisskey(page) {
       : route.fallback(),
   )
 
-  return { note, sent, probes }
+  return { note, sent, probes, auth, mastodonVerify }
 }
 
 test('a Misskey note draws its reaction map, takes a reaction, gives it back, and stars through its own favourite verb', async ({
@@ -159,4 +178,27 @@ test('a Misskey note draws its reaction map, takes a reaction, gives it back, an
   await page.locator('button[title="Remove from favourites"]').click()
   await expect(page.locator('button[title="Add to favourites"]')).toBeVisible()
   expect(instance.sent[3]).toEqual({ verb: 'unfavourite', body: { noteId: 'n1' } })
+})
+
+test('a Misskey reload restores the session through /api/i, not Mastodon verify', async ({
+  page,
+}) => {
+  const instance = await stubMisskey(page)
+  await signedIn(page)
+  await page.goto('/home')
+  await hydrated(page)
+
+  await expect.poll(() => instance.auth.length, { timeout: 5000 }).toBe(1)
+  expect(instance.auth[0]).toEqual({ method: 'POST', body: { i: 'stub-token' } })
+  expect(instance.mastodonVerify).toEqual([])
+  await expect(page.locator('[data-trouble]')).toHaveCount(0)
+
+  await page.reload()
+  await hydrated(page)
+
+  await expect.poll(() => instance.auth.length, { timeout: 5000 }).toBe(2)
+  expect(instance.auth[1]).toEqual({ method: 'POST', body: { i: 'stub-token' } })
+  expect(instance.mastodonVerify).toEqual([])
+  await expect(page.locator('[data-trouble]')).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('nodus.session'))).toContain('stub-token')
 })

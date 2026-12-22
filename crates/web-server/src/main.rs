@@ -82,6 +82,25 @@ async fn public_feed(State(app): State<Arc<App>>, headers: HeaderMap, local: boo
     let style = resolve_style(&app, &session).await;
     // The reader the chrome draws: the session's own account, which sign-in already read.
     let reader = document::Reader::from(&session);
+    let (which, title, path) = if local {
+        ("local", "Local", "/home/local")
+    } else {
+        ("federated", "Federated", "/home/federated")
+    };
+    // This process reads through Mastodon's client API, which a Misskey server does not
+    // serve: painting an error as content would hide that, and refusing the page would
+    // lock the reader out of the timeline, so the chrome is painted from the session and
+    // the client fills the timeline from the same server.
+    if !session.protocol.reads_mastodon_api() {
+        return Html(document::shell_with_style(
+            &app.bundle(),
+            Some(&reader),
+            staff,
+            path,
+            Some(&style),
+        ))
+        .into_response();
+    }
     let client = match Client::new(&session.host, &session.token) {
         Ok(client) => client,
         Err(message) => {
@@ -94,11 +113,6 @@ async fn public_feed(State(app): State<Arc<App>>, headers: HeaderMap, local: boo
             ))
             .into_response();
         }
-    };
-    let (which, title, path) = if local {
-        ("local", "Local", "/home/local")
-    } else {
-        ("federated", "Federated", "/home/federated")
     };
     match client.feed(local, PAGE).await {
         Ok((statuses, cursor)) => Html(document::feed_page_with_style(
@@ -828,6 +842,19 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
     let staff = resolve_staff(&app, &session).await;
     let style = resolve_style(&app, &session).await;
     let assets = app.bundle();
+    // This process reads through Mastodon's client API. A Misskey session was proven
+    // against `/api/*`, which serves none of those reads, so painting the chrome avoids a
+    // wasted read per route and still hands the screen to the client that can fill it.
+    if !session.protocol.reads_mastodon_api() {
+        return Html(document::shell_with_style(
+            &assets,
+            Some(&document::Reader::from(&session)),
+            staff,
+            path,
+            Some(&style),
+        ))
+        .into_response();
+    }
     let painted = match Client::new(&session.host, &session.token) {
         Ok(client) => {
             read_page_with_style(
@@ -1190,6 +1217,23 @@ mod tests {
         let html = body_text(response).await;
         assert!(html.contains("href=\"/admin\""), "{html}");
         assert!(!html.contains("Timeline unavailable"), "{html}");
+    }
+
+    #[tokio::test]
+    async fn misskey_public_feeds_paint_the_shell_instead_of_a_mastodon_error_page() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let (app, _, user_id) = test_app_as(&host, protocol::Protocol::Misskey, false);
+
+        for (local, path) in [(true, "/home/local"), (false, "/home/federated")] {
+            let response =
+                public_feed(State(Arc::clone(&app)), cookie_headers(&user_id), local).await;
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            let html = body_text(response).await;
+            assert!(!html.contains("Timeline unavailable"), "{path}: {html}");
+            assert!(html.contains("/nodus-web.js"), "{path}: {html}");
+        }
     }
 
     #[tokio::test]
