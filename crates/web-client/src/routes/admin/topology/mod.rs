@@ -134,7 +134,13 @@ pub fn System() -> impl IntoView {
                     break;
                 }
                 match admin::node_logs(&name, &level, LOG_LIMIT).await {
-                    Ok(list) => alive.if_alive(|| set_logs.set(list)),
+                    Ok(list) => alive.if_alive(|| {
+                        if selected.get_untracked().as_deref() == Some(name.as_str())
+                            && min_level.get_untracked() == level
+                        {
+                            set_logs.set(list);
+                        }
+                    }),
                     Err(message) => {
                         alive.if_alive(|| {
                             set_error.set(Some(message));
@@ -171,14 +177,17 @@ pub fn System() -> impl IntoView {
             notice=notice
             on_trigger=Callback::new(move |(name, work): (String, String)| {
                 spawn_local(async move {
-                    match admin::trigger(&name, &work).await {
+                    let answer = admin::trigger(&name, &work).await;
+                    alive.if_alive(|| match answer {
                         Ok(answer) if answer.accepted => set_notice.set(Some(format!(
                             "{name} took the request: {}",
                             answer.detail,
                         ))),
                         Ok(answer) => set_notice.set(Some(format!("{name} said no: {}", answer.detail))),
-                        Err(message) => set_notice.set(Some(format!("{name} could not be asked: {message}"))),
-                    }
+                        Err(message) => {
+                            set_notice.set(Some(format!("{name} could not be asked: {message}")))
+                        }
+                    });
                 });
             })
             on_follow=Callback::new(move |follow: bool| set_live.set(follow))
