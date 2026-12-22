@@ -1,0 +1,39 @@
+# BuildKit's Dockerfile-specific ignore file for web/Dockerfile. Patterns are relative to
+# the build context root — the superproject-shaped tree holding web/, sdk/ and
+# nodus-backend/ — not to this directory.
+#
+# The image compiles web/ (the shell and the bundle), sdk/ and nodus-backend/crates/transport.
+# Everything else a full superproject checkout carries is left out of the context, and
+# inside those three trees the build output, caches and test artifacts are dropped too.
+
+# Allowlist: start from nothing and admit the three trees the build reads.
+**
+!web/
+!sdk/
+!nodus-backend/
+
+# Build output and tool caches: host-specific binaries (target/), and a stale host dist/
+# that must never shadow the bundle the bundle stage builds.
+**/target/
+**/target-bookworm/
+**/target-server/
+**/node_modules/
+**/dist/
+**/dist-admin/
+**/dist-debug/
+**/rust_out/
+
+# VCS metadata is never read by the build.
+**/.git/
+
+# Documentation is not compiled into the image.
+**/docs/
+
+# Playwright output: reports, traces and failure snapshots are large and local.
+**/test-results/
+**/playwright-report/
+**/.last-run.json
+
+# Local environment files: secrets do not belong in an image layer.
+**/.env
+**/.env.*
