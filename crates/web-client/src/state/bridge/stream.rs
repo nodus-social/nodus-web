@@ -18,10 +18,12 @@
 //! `EventSource` cannot set request headers: the constructor takes a URL and an options bag
 //! whose only switch is credentials, and there is no `Request` to hand it. A bearer token
 //! therefore has nowhere to go but the URL, which is exactly why the endpoint accepts
-//! `?access_token=…` as well as the header. The page is same-origin with the API in this
-//! deployment (Trunk proxies `/api` in development, Caddy serves it in production), so the
-//! token is not sent to a third party, and the server answers `cache-control: no-cache` so
-//! no intermediary keeps the URL as a cache key.
+//! `?access_token=…` as well as the header. That address is built from the account's own
+//! instance and never as a path relative to the page, because the token it carries belongs
+//! to that instance: a relative path resolves against whatever host serves the page, so a
+//! reader signed in on another Nodus instance would hand that instance's token to this one's
+//! access log. The instance answers `cache-control: no-cache` so no intermediary keeps the
+//! URL as a cache key.
 //!
 //! # Why only our own instance
 //!
@@ -35,15 +37,19 @@ use std::cell::{Cell, RefCell};
 use gloo_timers::future::TimeoutFuture;
 use nodus_client_core::model::Status;
 use nodus_client_sdk::Command;
+use nodus_mastodon::BrowserInstance;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen_futures::spawn_local;
 
 use super::notifications::{self, Notice};
-use super::{active_cache_key, dispatch, session_token, timeline};
+use super::{active_cache_key, dispatch, instance_transport, session_token, timeline};
 
-/// The endpoint, relative to this origin: the same base every other call in the bridge uses.
+/// The live endpoint, a path on the account's instance: the stream is a route of the server
+/// that issued the token, not of whichever host serves the page.
 const PATH: &str = "/api/v1/streaming";
+/// The one cheap read that tells a refused token from a network that blinked.
+const VERIFY: &str = "/api/v1/accounts/verify_credentials";
 /// The first retry waits about a second, the last about half a minute.
 const MIN_RETRY_MS: u32 = 1_000;
 const MAX_RETRY_MS: u32 = 30_000;
@@ -150,13 +156,36 @@ pub fn stop() {
     });
 }
 
+/// The live URL on the account's own instance, ready to hand to an `EventSource`.
+///
+/// The token is in the query string because it has nowhere else to go (see the module note),
+/// and it is this instance's token, so the host in the URL has to be this instance. A path
+/// relative to the page would send a remote account's token to the host serving the page.
+fn stream_url(transport: &BrowserInstance, token: &str) -> Option<url::Url> {
+    let mut url = transport.url(PATH).ok()?;
+    {
+        // `append_pair` percent-encodes value and name, because a token is opaque and one
+        // `+` or `&` would otherwise turn the rest of it into query keys.
+        let mut query = url.query_pairs_mut();
+        query.append_pair("stream", "user");
+        query.append_pair("access_token", token);
+    }
+    Some(url)
+}
+
 /// Builds the connection and attaches the handlers for one generation.
 fn connect(key: &str, token: &str, generation: u64) {
-    // The token has to be in the URL: see the module note. Percent-encoded because a token
-    // is opaque and one `+` or `&` would otherwise turn the rest of it into query keys.
-    let token = js_sys::encode_uri_component(token);
-    let url = format!("{PATH}?stream=user&access_token={token}");
-    let Ok(source) = web_sys::EventSource::new(&url) else {
+    // No transport is no signed-in instance: there is no stream to keep, and a retry would
+    // only ask again for an account that is gone.
+    let Some(transport) = instance_transport() else {
+        stop();
+        return;
+    };
+    let Some(url) = stream_url(&transport, token) else {
+        stop();
+        return;
+    };
+    let Ok(source) = web_sys::EventSource::new(url.as_str()) else {
         retry(generation);
         return;
     };
@@ -281,7 +310,10 @@ fn retry(generation: u64) {
 /// exactly why the answer has to be asked for rather than read off the failure.
 async fn still_allowed() -> Option<bool> {
     let token = session_token()?;
-    let request = gloo_net::http::Request::get("/api/v1/accounts/verify_credentials")
+    // The account's own instance, for the same reason the stream itself is: the header
+    // carries that instance's token, and no other host may see it.
+    let url = instance_transport()?.url(VERIFY).ok()?;
+    let request = gloo_net::http::Request::get(url.as_str())
         .header("authorization", &format!("Bearer {token}"))
         .build()
         .ok()?;
@@ -381,4 +413,67 @@ fn on_delete(event: &web_sys::Event) {
 
 fn complain(what: &str, error: &impl std::fmt::Display) {
     web_sys::console::warn_1(&format!("nodus: stream: {what}: {error}").into());
+}
+
+#[cfg(test)]
+mod tests {
+    use nodus_mastodon::Instance;
+
+    use super::*;
+
+    /// The transport of an account signed in on `base`.
+    fn transport(base: &str, token: &str) -> BrowserInstance {
+        BrowserInstance::new(&Instance::parse(base).expect("a valid instance"), token)
+    }
+
+    #[test]
+    fn the_stream_url_opens_on_the_accounts_instance() {
+        // The page would be served by another host: the endpoint is the instance the token
+        // belongs to, never the host serving this document.
+        let url = stream_url(
+            &transport("https://other.example", "secret-token"),
+            "secret-token",
+        )
+        .expect("the live endpoint resolves against the account's instance");
+        assert_eq!(url.scheme(), "https");
+        assert_eq!(url.host_str(), Some("other.example"));
+        assert_eq!(url.path(), PATH);
+        assert_eq!(url.query(), Some("stream=user&access_token=secret-token"));
+    }
+
+    #[test]
+    fn the_stream_url_keeps_an_instance_served_under_a_path() {
+        let url = stream_url(&transport("https://other.example/sub/", "tok"), "tok")
+            .expect("the live endpoint resolves against the account's instance");
+        assert_eq!(
+            url.as_str(),
+            "https://other.example/sub/api/v1/streaming?stream=user&access_token=tok"
+        );
+    }
+
+    #[test]
+    fn a_loopback_instance_keeps_its_own_port() {
+        // A different port is a different origin, so the dev deployment's instance is no
+        // more the page's origin than a remote host is.
+        let url = stream_url(&transport("http://localhost:3000", "tok"), "tok")
+            .expect("the live endpoint resolves against the account's instance");
+        assert_eq!(
+            url.as_str(),
+            "http://localhost:3000/api/v1/streaming?stream=user&access_token=tok"
+        );
+    }
+
+    #[test]
+    fn a_token_that_needs_encoding_is_one_query_value() {
+        let url = stream_url(&transport("https://other.example", "a+b&c=d"), "a+b&c=d")
+            .expect("the live endpoint resolves against the account's instance");
+        let query: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+        assert_eq!(
+            query,
+            vec![
+                ("stream".to_owned(), "user".to_owned()),
+                ("access_token".to_owned(), "a+b&c=d".to_owned()),
+            ]
+        );
+    }
 }

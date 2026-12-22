@@ -10,7 +10,7 @@
 // stream.
 
 import { expect, test } from '@playwright/test'
-import { hydrated, notification, signedIn, status, stubApi } from '../fixtures.mjs'
+import { HOST, hydrated, notification, signedIn, status, stubApi } from '../fixtures.mjs'
 
 /** The live endpoint, query string included. */
 const STREAM = '**/api/v1/streaming**'
@@ -71,6 +71,10 @@ test('a pushed notification appears without a reload', async ({ page }) => {
   // One read of the list: the row came down the stream, not from a second poll.
   expect(reads).toHaveLength(1)
   expect(streams).toHaveLength(1)
+  // The fixture signs in on `stub.instance` while the page is served from `127.0.0.1`, so
+  // the stream carries that instance's token: the URL has to name the instance, and the
+  // page's own origin can never be the one asked.
+  expect(new URL(streams[0]).host).toBe(HOST)
 })
 
 test('a deleted status leaves the list that was showing it', async ({ page }) => {
