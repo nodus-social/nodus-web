@@ -973,6 +973,7 @@ mod tests {
         HttpResponse {
             status,
             retry_after_s: None,
+            link: None,
             body: body.as_bytes().to_vec(),
         }
     }
