@@ -19,13 +19,14 @@ use crate::state::bridge::{actions, feature};
 #[component]
 pub fn StatusBody(shown: ReadSignal<Status>, set_shown: WriteSignal<Status>) -> impl IntoView {
     let (error, set_error) = signal(None::<String>);
+    let alive = Alive::new();
     // The gallery position is the driver's business, so the shared grid only reports the
     // press; opening the viewer stays here.
     let on_open = Callback::new(move |(pictures, position): (Vec<Picture>, usize)| {
         media::expand(pictures, position);
     });
     let on_vote = Callback::new(move |(poll_id, choices): (String, Vec<usize>)| {
-        vote(poll_id, choices, set_shown, set_error);
+        vote(poll_id, choices, set_shown, set_error, alive);
     });
     // Whether a veil starts open is a stored preference, so it is read once here and handed
     // to the shared body as its starting state.
@@ -73,8 +74,8 @@ fn vote(
     choices: Vec<usize>,
     set_shown: WriteSignal<Status>,
     set_error: WriteSignal<Option<String>>,
+    alive: Alive,
 ) {
-    let alive = Alive::new();
     set_error.set(None);
     spawn_local(async move {
         match actions::vote(&poll_id, &choices).await {

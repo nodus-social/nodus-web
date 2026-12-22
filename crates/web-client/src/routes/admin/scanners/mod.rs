@@ -200,7 +200,6 @@ pub fn Scanners(
     });
 
     let upload = {
-        let alive = Alive::new();
         view! {
                 <div class="flex flex-col gap-2">
                     <input

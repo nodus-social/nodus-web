@@ -59,10 +59,10 @@ pub fn Domains() -> impl IntoView {
     let (subscription_busy, set_subscription_busy) = signal(false);
     let (syncing, set_syncing) = signal(None::<String>);
     let (subscription_error, set_subscription_error) = signal(None::<String>);
+    let alive = Alive::new();
 
     Effect::new(move |_| {
         revision.get();
-        let alive = Alive::new();
         spawn_local(async move {
             match admin::domain_allows().await {
                 Ok(list) => alive.if_alive(|| set_items.set(list)),
@@ -76,7 +76,6 @@ pub fn Domains() -> impl IntoView {
             return;
         }
         revision.get();
-        let alive = Alive::new();
         spawn_local(async move {
             match admin::remote_blocks().await {
                 Ok(list) => alive.if_alive(|| {

@@ -68,30 +68,32 @@ pub fn RemoteAccountScreen(
         }
         let handle_host = load_host.clone();
         let done = Callback::new(move |result: Result<Account, String>| {
-            let Ok(account) = result else {
-                // The origin instance is unreachable or the id is gone: there is nothing to
-                // resolve, and the visitor's page will explain itself.
-                fallback.set(true);
-                return;
-            };
-            let handle = qualified_handle(&account.acct, &handle_host);
-            let wanted = handle.clone();
-            let done = Callback::new(move |result: Result<Vec<Account>, String>| {
-                alive.if_alive(|| match result {
-                    Ok(found) => match found
-                        .into_iter()
-                        .find(|held| matches_handle(&held.acct, &wanted))
-                    {
-                        Some(held) => local.set(Some(held.id)),
-                        None => fallback.set(true),
-                    },
-                    Err(message) => {
-                        notice.set(Some(message));
-                        fallback.set(true);
-                    }
+            alive.if_alive(|| {
+                let Ok(account) = result else {
+                    // The origin instance is unreachable or the id is gone: there is nothing to
+                    // resolve, and the visitor's page will explain itself.
+                    fallback.set(true);
+                    return;
+                };
+                let handle = qualified_handle(&account.acct, &handle_host);
+                let wanted = handle.clone();
+                let done = Callback::new(move |result: Result<Vec<Account>, String>| {
+                    alive.if_alive(|| match result {
+                        Ok(found) => match found
+                            .into_iter()
+                            .find(|held| matches_handle(&held.acct, &wanted))
+                        {
+                            Some(held) => local.set(Some(held.id)),
+                            None => fallback.set(true),
+                        },
+                        Err(message) => {
+                            notice.set(Some(message));
+                            fallback.set(true);
+                        }
+                    });
                 });
+                runtime.get_value().search_accounts(handle, done);
             });
-            runtime.get_value().search_accounts(handle, done);
         });
         runtime
             .get_value()

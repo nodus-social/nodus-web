@@ -29,6 +29,7 @@ pub fn System() -> impl IntoView {
     let (notice, set_notice) = signal(None::<String>);
     // Set only when the live stream refuses: the timer is the fallback, not the way.
     let (polling, set_polling) = signal(false);
+    let alive = Alive::new();
     // The tail the open drawer holds, so closing it or leaving the screen hangs up.
     // Local storage: the tail is a browser reader, which is neither `Send` nor `Sync`.
     let tail = StoredValue::new_local(None::<admin::LogTail>);
@@ -43,7 +44,6 @@ pub fn System() -> impl IntoView {
     Effect::new(move |_| {
         revision.get();
         asked.get();
-        let alive = Alive::new();
         set_busy.set(true);
         spawn_local(async move {
             let answer = admin::topology().await;
@@ -65,10 +65,17 @@ pub fn System() -> impl IntoView {
             return;
         };
         let level = min_level.get();
-        let alive = Alive::new();
         spawn_local(async move {
             match admin::node_logs(&name, &level, LOG_LIMIT).await {
-                Ok(list) => alive.if_alive(|| set_logs.set(list)),
+                Ok(list) => {
+                    alive.if_alive(|| {
+                        if selected.get_untracked().as_deref() == Some(name.as_str())
+                            && min_level.get_untracked() == level
+                        {
+                            set_logs.set(list);
+                        }
+                    });
+                }
                 Err(message) => alive.if_alive(|| set_error.set(Some(message))),
             }
         });
@@ -92,7 +99,6 @@ pub fn System() -> impl IntoView {
         let level = min_level.get();
         let streamed = admin::LogTail::new();
         tail.set_value(Some(streamed.clone()));
-        let alive = Alive::new();
         spawn_local(async move {
             let ended = streamed
                 .follow(&name, &level, LOG_LIMIT, |entry| {
@@ -117,13 +123,13 @@ pub fn System() -> impl IntoView {
             return;
         };
         let level = min_level.get();
-        let alive = Alive::new();
         spawn_local(async move {
             loop {
                 TimeoutFuture::new(FOLLOW_GAP_MS).await;
                 if !alive.is_alive()
                     || !live.get_untracked()
                     || selected.get_untracked().as_deref() != Some(name.as_str())
+                    || min_level.get_untracked() != level
                 {
                     break;
                 }

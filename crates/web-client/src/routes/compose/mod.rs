@@ -34,11 +34,11 @@ pub fn Compose() -> impl IntoView {
 pub fn ComposeEdit(id: String) -> impl IntoView {
     let (status, set_status) = signal(None::<Status>);
     let (error, set_error) = signal(None::<String>);
+    let alive = Alive::new();
 
     {
         let id = id.clone();
         Effect::new(move |_| {
-            let alive = Alive::new();
             let id = id.clone();
             spawn_local(async move {
                 match actions::status(&id).await {

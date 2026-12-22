@@ -32,6 +32,7 @@ pub fn SignIn(#[prop(optional)] note: Option<&'static str>) -> impl IntoView {
     // A stored session that failed to restore explains itself here, where the user
     // can act on it.
     let startup_error = feed_ui().error;
+    let alive = Alive::new();
 
     let authorize = move |()| {
         if authorizing.get_untracked() {
@@ -40,7 +41,6 @@ pub fn SignIn(#[prop(optional)] note: Option<&'static str>) -> impl IntoView {
         authorizing.set(true);
         authorize_error.set(None);
         let host = host.get_untracked();
-        let alive = Alive::new();
         wasm_bindgen_futures::spawn_local(async move {
             // `Ok` means the browser is already navigating to the instance, so the
             // spinner deliberately stays on: putting the button back would invite a
@@ -62,7 +62,6 @@ pub fn SignIn(#[prop(optional)] note: Option<&'static str>) -> impl IntoView {
         token_error.set(None);
         let host = host.get_untracked();
         let token = token.get_untracked();
-        let alive = Alive::new();
         wasm_bindgen_futures::spawn_local(async move {
             if let Err(message) = sign_in(&host, &token).await {
                 alive.if_alive(|| token_error.set(Some(message)));

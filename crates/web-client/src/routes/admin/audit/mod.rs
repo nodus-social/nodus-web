@@ -24,13 +24,13 @@ pub fn Audit() -> impl IntoView {
     });
     let (busy, set_busy) = signal(true);
     let (error, set_error) = signal(None::<String>);
+    let alive = Alive::new();
 
     // The filter is the read: the instance decides which rows match it.
     Effect::new(move |_| {
         revision.get();
         let filter = query.get();
         set_busy.set(true);
-        let alive = Alive::new();
         spawn_local(async move {
             match admin::audit(&filter).await {
                 Ok(list) => alive.if_alive(|| {
@@ -45,7 +45,6 @@ pub fn Audit() -> impl IntoView {
 
     // A second page is appended: the rows above it are still the same rows.
     let more = Callback::new(move |()| {
-        let alive = Alive::new();
         spawn_local(async move {
             let mut filter = query.get_untracked();
             filter.offset = Some(u32::try_from(entries.get_untracked().len()).unwrap_or(0));
@@ -60,7 +59,6 @@ pub fn Audit() -> impl IntoView {
     // the browser as they arrived, under a name this console picks.
     let export = Callback::new(move |()| {
         let filter = query.get_untracked();
-        let alive = Alive::new();
         spawn_local(async move {
             match admin::audit_csv(&filter).await {
                 Ok(bytes) => {
