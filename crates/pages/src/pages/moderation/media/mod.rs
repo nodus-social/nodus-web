@@ -12,6 +12,8 @@
 
 use leptos::prelude::*;
 
+use nodus_ui::html::safe_url;
+
 use crate::Note;
 use crate::props::{NO_WRITE, writable};
 
@@ -165,9 +167,12 @@ pub fn MediaPage(
                         );
                         // What the attachment is, drawn when the browser can show it: the
                         // picture is the thing being judged, so the row shows it rather than
-                        // describing it.
-                        let shown_url = url.clone();
-                        let picture = url.clone().filter(|_| content_type.starts_with("image/"));
+                        // describing it. Both addresses come from a remote actor, so neither
+                        // is drawn unless it is a URL this page will load or link to.
+                        let shown_url = url.clone().filter(|href| safe_url(href));
+                        let picture = url
+                            .clone()
+                            .filter(|src| content_type.starts_with("image/") && safe_url(src));
                         let digest = content_hash.map_or_else(String::new, |hash| format!("SHA-256 {hash}"));
                         let sees_digest = !digest.is_empty();
                         let perceptual =
@@ -223,13 +228,21 @@ pub fn MediaPage(
                                             class="h-20 w-20 rounded-box border border-base-300 object-cover"
                                             src=src
                                             alt="The quarantined attachment"
+                                            referrerpolicy="no-referrer"
                                         />
                                     })}
                                     <div class="flex min-w-0 flex-col gap-1">
                                         <p class="text-sm">{named.clone()}</p>
                                         <p>{post}</p>
                                         {shown_url.map(|href| view! {
-                                            <a class="link text-xs" href=href>"Open the attachment at its source"</a>
+                                            <a
+                                                class="link text-xs"
+                                                href=href
+                                                target="_blank"
+                                                rel="nofollow noopener noreferrer"
+                                            >
+                                                "Open the attachment at its source"
+                                            </a>
                                         })}
                                         <Show when=move || sees_digest>
                                             <p class="text-xs opacity-60">{digest.clone()}</p>
@@ -345,5 +358,66 @@ pub fn MediaPage(
                 <p class="text-sm opacity-70">"No media is quarantined."</p>
             </Show>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One caught attachment, as the instance would send it.
+    fn quarantined(id: &str, content_type: &str, url: Option<&str>) -> Quarantined {
+        Quarantined {
+            id: id.to_owned(),
+            status_id: None,
+            content_type: content_type.to_owned(),
+            url: url.map(str::to_owned),
+            set: None,
+            content_hash: None,
+            perceptual_hash: None,
+            state: "quarantined".to_owned(),
+            created_at: "2026-01-02T03:04:05Z".to_owned(),
+        }
+    }
+
+    fn queue(media: Vec<Quarantined>) -> String {
+        Owner::new().with(|| {
+            view! {
+                <MediaPage
+                    media=Signal::stored(media)
+                    busy=false
+                    error=Signal::stored(None::<String>)
+                />
+            }
+            .to_html()
+        })
+    }
+
+    #[test]
+    fn the_queue_refuses_a_script_attachment_address() {
+        let html = queue(vec![quarantined(
+            "m1",
+            "image/png",
+            Some("javascript:alert(1)"),
+        )]);
+
+        assert!(!html.contains("href=\"javascript:"));
+        assert!(!html.contains("src=\"javascript:"));
+        assert!(html.contains("data-media=\"m1\""));
+    }
+
+    #[test]
+    fn the_queue_draws_a_safe_attachment_address_in_a_new_tab() {
+        let html = queue(vec![quarantined(
+            "m1",
+            "image/png",
+            Some("https://cdn.example/a.png"),
+        )]);
+
+        assert!(html.contains("src=\"https://cdn.example/a.png\""));
+        assert!(html.contains("href=\"https://cdn.example/a.png\""));
+        assert!(html.contains("target=\"_blank\""));
+        assert!(html.contains("rel=\"nofollow noopener noreferrer\""));
+        assert!(html.contains("referrerpolicy=\"no-referrer\""));
     }
 }
