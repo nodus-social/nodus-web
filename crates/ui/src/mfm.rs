@@ -8,29 +8,38 @@
 
 use nodus_client_core::model::CustomEmoji;
 
+/// Deepest nesting the renderer recurses into. Note text arrives over federation
+/// from anyone, so past this cap the rest of the text is escaped and kept
+/// inert: a note nested thousands deep must not exhaust the stack of the SSR
+/// process or trap the WASM client.
+const MAX_DEPTH: usize = 32;
+
 /// Renders MFM to HTML, substituting the status's custom emoji.
 #[must_use]
 pub fn render(source: &str, emojis: &[CustomEmoji]) -> String {
-    crate::html::with_emojis(&inline(source), emojis)
+    crate::html::with_emojis(&inline(source, 0), emojis)
 }
 
-fn inline(source: &str) -> String {
+fn inline(source: &str, depth: usize) -> String {
+    if depth >= MAX_DEPTH {
+        return escape(source);
+    }
     let mut out = String::with_capacity(source.len());
     let mut rest = source;
     while !rest.is_empty() {
         if let Some((body, after)) = delimited(rest, "**", "**") {
             out.push_str("<strong>");
-            out.push_str(&inline(body));
+            out.push_str(&inline(body, depth + 1));
             out.push_str("</strong>");
             rest = after;
         } else if let Some((body, after)) = delimited(rest, "~~", "~~") {
             out.push_str("<del>");
-            out.push_str(&inline(body));
+            out.push_str(&inline(body, depth + 1));
             out.push_str("</del>");
             rest = after;
         } else if let Some((body, after)) = delimited(rest, "*", "*") {
             out.push_str("<em>");
-            out.push_str(&inline(body));
+            out.push_str(&inline(body, depth + 1));
             out.push_str("</em>");
             rest = after;
         } else if let Some((body, after)) = delimited(rest, "`", "`") {
@@ -40,7 +49,7 @@ fn inline(source: &str) -> String {
             rest = after;
         } else if let Some(after) = rest.strip_prefix("$[") {
             if let Some((body, after)) = bracket(after) {
-                out.push_str(&function(body));
+                out.push_str(&function(body, depth + 1));
                 rest = after;
             } else {
                 out.push_str("$[");
@@ -89,7 +98,9 @@ fn bracket(source: &str) -> Option<(&str, &str)> {
     None
 }
 
-fn function(body: &str) -> String {
+/// Renders one function call. `depth` is the nesting depth of its content, one
+/// below the level [`inline`] reached the `$[` at.
+fn function(body: &str, depth: usize) -> String {
     let (head, content) = body.split_once(' ').unwrap_or((body, ""));
     let (name, argument) = head
         .split_once('.')
@@ -97,7 +108,10 @@ fn function(body: &str) -> String {
     match name {
         "x2" | "x3" | "x4" | "spin" | "shake" | "jelly" | "tada" | "jump" | "bounce"
         | "rainbow" | "sparkle" | "blur" => {
-            format!("<span class=\"mfm-{name}\">{}</span>", inline(content))
+            format!(
+                "<span class=\"mfm-{name}\">{}</span>",
+                inline(content, depth)
+            )
         }
         "font"
             if matches!(
@@ -108,7 +122,7 @@ fn function(body: &str) -> String {
             format!(
                 "<span class=\"mfm-font\" style=\"font-family:{}\">{}</span>",
                 argument.unwrap_or_default(),
-                inline(content)
+                inline(content, depth)
             )
         }
         "fg" | "bg" if argument.is_some_and(safe_color) => {
@@ -120,10 +134,10 @@ fn function(body: &str) -> String {
             format!(
                 "<span style=\"{property}:{}\">{}</span>",
                 argument.unwrap_or_default(),
-                inline(content)
+                inline(content, depth)
             )
         }
-        _ => inline(content),
+        _ => inline(content, depth),
     }
 }
 
@@ -144,13 +158,13 @@ mod tests {
 
     #[test]
     fn text_is_escaped_before_markup_is_added() {
-        assert_eq!(inline("<script>&"), "&lt;script&gt;&amp;");
+        assert_eq!(inline("<script>&", 0), "&lt;script&gt;&amp;");
     }
 
     #[test]
     fn emphasis_and_code_are_rendered() {
         assert_eq!(
-            inline("**bold** *italic* ~~gone~~ `x<y`"),
+            inline("**bold** *italic* ~~gone~~ `x<y`", 0),
             "<strong>bold</strong> <em>italic</em> <del>gone</del> <code>x&lt;y</code>"
         );
     }
@@ -158,19 +172,46 @@ mod tests {
     #[test]
     fn animation_functions_wrap_their_content() {
         assert_eq!(
-            inline("$[spin hello]"),
+            inline("$[spin hello]", 0),
             "<span class=\"mfm-spin\">hello</span>"
         );
     }
 
     #[test]
     fn unknown_functions_keep_their_content() {
-        assert_eq!(inline("$[unknown hello]"), "hello");
+        assert_eq!(inline("$[unknown hello]", 0), "hello");
     }
 
     #[test]
     fn unsafe_colours_are_ignored() {
-        assert_eq!(inline("$[fg.red;x hello]"), "hello");
+        assert_eq!(inline("$[fg.red;x hello]", 0), "hello");
+    }
+
+    #[test]
+    fn nesting_below_the_cap_renders_every_level() {
+        let source = format!("{}x{}", "$[spin ".repeat(3), "]".repeat(3));
+        assert_eq!(
+            render(&source, &[]),
+            format!(
+                "{}x{}",
+                "<span class=\"mfm-spin\">".repeat(3),
+                "</span>".repeat(3)
+            )
+        );
+    }
+
+    #[test]
+    fn deeply_nested_functions_stop_at_the_depth_cap() {
+        let source = format!("{}x{}", "$[spin ".repeat(5_000), "]".repeat(5_000));
+        let html = render(&source, &[]);
+        assert_eq!(
+            html.matches("<span class=\"mfm-spin\">").count(),
+            MAX_DEPTH,
+            "only the cap's worth of levels is markup"
+        );
+        assert_eq!(html.matches("</span>").count(), MAX_DEPTH);
+        // Past the cap the note is inert text, not nested markup.
+        assert!(html.contains("$[spin $[spin"), "html was {html}");
     }
 
     #[test]
