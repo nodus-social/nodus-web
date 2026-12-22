@@ -79,7 +79,8 @@ pub fn InlineComposer(
     #[prop(optional, into)]
     heading: String,
 ) -> impl IntoView {
-    let draft = Draft::new(which, set_reload, reply_to, on_posted);
+    let alive = Alive::new();
+    let draft = Draft::new(which, set_reload, reply_to, on_posted, alive);
     {
         let alive = draft.alive;
         let limit = draft.limit;
@@ -552,6 +553,7 @@ impl Draft {
         set_reload: Option<WriteSignal<u32>>,
         reply_to: Option<String>,
         on_posted: Option<Callback<Vec<Status>>>,
+        alive: Alive,
     ) -> Self {
         Self {
             text: RwSignal::new(String::new()),
@@ -573,7 +575,7 @@ impl Draft {
             limit: RwSignal::new(LIMIT),
             emoji_query: RwSignal::new(None),
             done: RwSignal::new(None),
-            alive: Alive::new(),
+            alive,
             which,
             set_reload,
             reply_to: reply_to.map(StoredValue::new),

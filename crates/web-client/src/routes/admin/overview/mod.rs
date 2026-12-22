@@ -31,10 +31,10 @@ pub fn Overview() -> impl IntoView {
     // The scanner panel is one capability of the instance, not part of the dashboard: an
     // instance whose features do not name `scanners` has no counts to show.
     let scanners = feature("scanners");
+    let alive = Alive::new();
 
     Effect::new(move |_| {
         revision.get();
-        let alive = Alive::new();
         set_loading.set(true);
         spawn_local(async move {
             let keys: Vec<&str> = MEASURES.iter().map(|(key, _)| *key).collect();
@@ -76,7 +76,6 @@ pub fn Overview() -> impl IntoView {
     Effect::new(move |_| {
         let range = stats_range.get();
         revision.get();
-        let alive = Alive::new();
         set_stats_loading.set(true);
         spawn_local(async move {
             let answer = admin::stats(&range).await;
@@ -145,7 +144,6 @@ pub fn Overview() -> impl IntoView {
     let choose_range = Callback::new(move |range: String| set_stats_range.set(range));
 
     let acknowledge = Callback::new(move |id: String| {
-        let alive = Alive::new();
         spawn_local(async move {
             if let Err(problem) = admin::acknowledge_alert(&id).await {
                 alive.if_alive(|| set_error.set(Some(problem)));
@@ -159,7 +157,6 @@ pub fn Overview() -> impl IntoView {
     });
 
     let scan_now = Callback::new(move |()| {
-        let alive = Alive::new();
         spawn_local(async move {
             if let Err(problem) = admin::scan_open_queue().await {
                 alive.if_alive(|| set_error.set(Some(problem)));

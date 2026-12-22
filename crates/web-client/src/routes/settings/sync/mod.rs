@@ -64,6 +64,7 @@ fn ui() -> (
 pub fn SyncCard() -> impl IntoView {
     let revision = revision();
     let (confirming, busy, result) = ui();
+    let alive = Alive::new();
 
     // What the server holds, not what this tab remembers. `None` means it has not
     // answered yet, which is a third state and must not be rendered as "off".
@@ -81,7 +82,7 @@ pub fn SyncCard() -> impl IntoView {
     });
 
     let run = move |intent: SyncIntent| {
-        decide::run(intent, confirming, result, busy, Alive::new());
+        decide::run(intent, confirming, result, busy, alive);
     };
 
     // What the button asks for: the opposite of what the server currently holds.

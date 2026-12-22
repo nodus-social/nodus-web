@@ -11,9 +11,9 @@ pub fn Protocol() -> impl IntoView {
     let (protocol, set_protocol) = signal(None::<String>);
     let (features, set_features) = signal(Vec::<String>::new());
     let (error, set_error) = signal(None::<String>);
+    let alive = Alive::new();
 
     Effect::new(move |_| {
-        let alive = Alive::new();
         spawn_local(async move {
             match nodus_client_sdk::protocol::detect("").await {
                 Some(found) => {

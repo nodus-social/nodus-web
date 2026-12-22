@@ -25,10 +25,10 @@ pub fn Announcements(
 
     let (tick, set_tick) = signal(0_u32);
     let reload = Callback::new(move |()| set_tick.update(|value| *value = value.wrapping_add(1)));
+    let alive = Alive::new();
 
     Effect::new(move |_| {
         tick.get();
-        let alive = Alive::new();
         set_busy.set(true);
         spawn_local(async move {
             match admin::admin_announcements().await {
@@ -50,7 +50,6 @@ pub fn Announcements(
         }
         let mut entry = AnnouncementDraft::new(text);
         entry.published = published.get();
-        let alive = Alive::new();
         set_busy.set(true);
         spawn_local(async move {
             match admin::create_announcement(entry).await {
@@ -66,7 +65,6 @@ pub fn Announcements(
     });
 
     let delete = Callback::new(move |id: String| {
-        let alive = Alive::new();
         set_busy.set(true);
         spawn_local(async move {
             match admin::delete_announcement(&id).await {
@@ -106,7 +104,6 @@ pub fn Announcements(
             starts_at: announcement.starts_at,
             ends_at: announcement.ends_at,
         };
-        let alive = Alive::new();
         set_busy.set(true);
         spawn_local(async move {
             match admin::update_announcement(&id, entry).await {

@@ -56,9 +56,8 @@ pub(super) fn card_actions(
     busy: ReadSignal<bool>,
     set_busy: WriteSignal<bool>,
     set_error: WriteSignal<Option<String>>,
+    alive: Alive,
 ) -> CardActions {
-    let alive = Alive::new();
-
     let on_reply = Callback::new(move |id: String| router::navigate(super::thread_route(&id)));
 
     let on_boost = Callback::new(move |id: String| {

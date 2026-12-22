@@ -26,11 +26,11 @@ pub fn Relays() -> impl IntoView {
     // The read has one trigger of its own: Retry after a failure. The shared revision is
     // the other, because a grant or session change can change the answer.
     let (attempt, set_attempt) = signal(0_u32);
+    let alive = Alive::new();
 
     Effect::new(move |_| {
         revision.get();
         attempt.get();
-        let alive = Alive::new();
         set_loading.set(true);
         spawn_local(async move {
             let answer = admin::relays().await;

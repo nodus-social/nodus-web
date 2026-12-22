@@ -13,6 +13,7 @@ use nodus_client_core::model::Status;
 use nodus_client_sdk::protocol::Protocol;
 
 use crate::router::{self, Route};
+use crate::state::alive::Alive;
 
 mod body;
 mod footer;
@@ -72,6 +73,7 @@ pub fn StatusCard(status: Status) -> impl IntoView {
     let (shown, set_shown) = signal(initial);
     let (busy, set_busy) = signal(false);
     let (error, set_error) = signal(None::<String>);
+    let alive = Alive::new();
 
     // One copy for the link targets: a signal read inside `href` would rebuild the
     // anchor on every action, and the browser would lose focus on the link.
@@ -129,7 +131,7 @@ pub fn StatusCard(status: Status) -> impl IntoView {
         on_unreact,
         before_verbs,
         after_verbs,
-    } = footer::card_actions(shown, set_shown, busy, set_busy, set_error);
+    } = footer::card_actions(shown, set_shown, busy, set_busy, set_error, alive);
 
     // The whole body opens the post: reading it in place is the point of a timeline, and
     // reaching for the timestamp to do it is a second step nobody wants. Links inside the

@@ -27,6 +27,7 @@ use crate::state::alive::Alive;
 pub fn spawn_with<T, F, D>(
     error: WriteSignal<Option<String>>,
     done: WriteSignal<bool>,
+    alive: Alive,
     request: F,
     on_ok: D,
 ) where
@@ -34,7 +35,6 @@ pub fn spawn_with<T, F, D>(
     F: Future<Output = Result<T, String>> + 'static,
     D: FnOnce(T) + 'static,
 {
-    let alive = Alive::new();
     error.set(None);
     spawn_local(async move {
         let outcome = request.await;
@@ -50,9 +50,13 @@ pub fn spawn_with<T, F, D>(
 
 /// [`spawn_with`] for a request whose success carries nothing the screen needs.
 #[expect(dead_code, reason = "shared request helper")]
-pub fn spawn_into<F>(error: WriteSignal<Option<String>>, done: WriteSignal<bool>, request: F)
-where
+pub fn spawn_into<F>(
+    error: WriteSignal<Option<String>>,
+    done: WriteSignal<bool>,
+    alive: Alive,
+    request: F,
+) where
     F: Future<Output = Result<(), String>> + 'static,
 {
-    spawn_with(error, done, request, |()| ());
+    spawn_with(error, done, alive, request, |()| ());
 }

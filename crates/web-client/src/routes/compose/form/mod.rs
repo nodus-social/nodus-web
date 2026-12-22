@@ -35,8 +35,8 @@ mod thread;
 fn start_from_preferences(
     set_visibility: WriteSignal<nodus_client_core::model::Visibility>,
     set_sensitive: WriteSignal<bool>,
+    alive: Alive,
 ) {
-    let alive = crate::state::alive::Alive::new();
     leptos::task::spawn_local(async move {
         if let Ok(preferences) = crate::state::bridge::notices::preferences().await {
             let visibility = preferences.visibility();
@@ -56,6 +56,7 @@ fn start_from_preferences(
     reason = "a Leptos component receives its props by value"
 )]
 pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
+    let alive = Alive::new();
     let handed = super::handoff::take();
     let from_handoff = handed.is_some();
     let start = Initial::of(initial.as_ref());
@@ -66,13 +67,10 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
     let (text, set_text) = signal(handed_text);
     let thread_mode = RwSignal::new(from_handoff);
     let limit = RwSignal::new(500usize);
-    {
-        let alive = Alive::new();
-        spawn_local(async move {
-            let value = limits::max_characters().await;
-            alive.if_alive(|| limit.set(value));
-        });
-    }
+    spawn_local(async move {
+        let value = limits::max_characters().await;
+        alive.if_alive(|| limit.set(value));
+    });
     let emoji_query = RwSignal::new(None); // no hint list here; the token rule still applies
     let (visibility, set_visibility) = signal(start.visibility);
     let (spoiler, set_spoiler) = signal(start.spoiler);
@@ -89,7 +87,7 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
 
     // A new post starts from the account's preferences; an edit starts from the post.
     if editing.get_value().is_none() {
-        start_from_preferences(set_visibility, set_sensitive);
+        start_from_preferences(set_visibility, set_sensitive, alive);
     }
 
     let submit = Callback::new(move |()| {
@@ -133,7 +131,6 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
         } else {
             super::thread::statuses_from(layouts, status, limit)
         };
-        let alive = Alive::new();
         set_busy.set(true);
         set_error.set(None);
         spawn_local(async move {

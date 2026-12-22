@@ -74,6 +74,7 @@ fn pick(
     set_percent: WriteSignal<Option<u8>>,
     media: RwSignal<Vec<MediaAttachment>>,
     set_error: WriteSignal<Option<String>>,
+    alive: Alive,
 ) {
     let Some(input) = event
         .target()
@@ -92,7 +93,6 @@ fn pick(
     if picked.is_empty() {
         return;
     }
-    let alive = Alive::new();
     set_uploading.set(true);
     set_error.set(None);
     spawn_local(async move {
@@ -125,6 +125,9 @@ fn pick(
                             spawn_local(async move {
                                 for _ in 0..120 {
                                     gloo_timers::future::TimeoutFuture::new(500).await;
+                                    if !alive.is_alive() {
+                                        break;
+                                    }
                                     let Ok(current) = actions::media_status(&id).await else {
                                         break;
                                     };
@@ -132,14 +135,16 @@ fn pick(
                                         .processing_state
                                         .as_deref()
                                         .is_none_or(|state| state == "ready" || state == "failed");
-                                    media.update(|list| {
-                                        if let Some(slot) =
-                                            list.iter_mut().find(|item| item.id == current.id)
-                                        {
-                                            *slot = current.clone();
-                                        }
+                                    alive.if_alive(|| {
+                                        media.update(|list| {
+                                            if let Some(slot) =
+                                                list.iter_mut().find(|item| item.id == current.id)
+                                            {
+                                                *slot = current.clone();
+                                            }
+                                        });
                                     });
-                                    if done {
+                                    if !alive.is_alive() || done {
                                         break;
                                     }
                                 }
@@ -178,12 +183,12 @@ pub fn Attachments(
     // Which attachments came from the drive, and the filename each had there. Kept beside
     // `media` because the wire attachment carries only the minted id, not the drive name.
     let from_drive = RwSignal::new(Vec::<(String, String)>::new());
+    let alive = Alive::new();
 
     let open_drive = Callback::new(move |()| {
         set_open.set(true);
         set_query.set(String::new());
         set_loading.set(true);
-        let alive = Alive::new();
         spawn_local(async move {
             match drive::all_files().await {
                 Ok(rows) => alive.if_alive(|| set_files.set(rows)),
@@ -200,7 +205,6 @@ pub fn Attachments(
             return;
         }
         set_loading.set(true);
-        let alive = Alive::new();
         spawn_local(async move {
             let name = file.filename.clone();
             match actions::attach_from_drive(&file.id).await {
@@ -261,7 +265,9 @@ pub fn Attachments(
                 accept="image/*,video/*,audio/*"
                 multiple
                 disabled=move || uploading.get()
-                on:change=move |event| pick(event, set_uploading, set_percent, media, set_error)
+                on:change=move |event| {
+                    pick(event, set_uploading, set_percent, media, set_error, alive)
+                }
             />
             <button
                 id=DRIVE_OPEN
@@ -347,7 +353,6 @@ pub fn Attachments(
     // picture is going to say in the post; asking for it before the transfer would be asking
     // about a picture nobody can see yet.
     let sensitive = Callback::new(move |(id, flag): (String, bool)| {
-        let alive = Alive::new();
         spawn_local(async move {
             match actions::set_media_sensitive(&id, flag).await {
                 Ok(updated) => alive.if_alive(|| {
@@ -363,7 +368,6 @@ pub fn Attachments(
     });
 
     let describe = Callback::new(move |(id, text): (String, String)| {
-        let alive = Alive::new();
         spawn_local(async move {
             match actions::update_media(&id, &text).await {
                 Ok(updated) => {
