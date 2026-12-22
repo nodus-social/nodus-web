@@ -9,6 +9,8 @@ use std::sync::Arc;
 
 use leptos::prelude::*;
 use nodus_ui::components::CardRenderer;
+use nodus_ui::session_style::SessionStyle;
+use wasm_bindgen::JsCast as _;
 
 use crate::router::{self, Route};
 
@@ -22,23 +24,6 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     // and the island have already been read in `boot`) and the rail's clicks must navigate.
     crate::state::bridge::init();
     router::install();
-
-    // The rail's two reads belong to the browser, not to the paint: a document can say
-    // that the reader is signed in, but not what their cards or unread count are. The
-    // seed's "not asked yet" is honest for the first frame, but without these reads it
-    // is also the last one, so the bell the paint could not know about never appears.
-    // `App` starts the same two reads for the same reason.
-    let signed_in = seed.signed_in;
-    Effect::new(move |_| {
-        if signed_in {
-            crate::state::bridge::sidebar::ensure_loaded();
-        }
-    });
-    Effect::new(move |_| {
-        if signed_in {
-            crate::state::bridge::notifications::ensure_loaded();
-        }
-    });
 
     let card: CardRenderer =
         Arc::new(|status| view! { <crate::routes::status::StatusCard status/> }.into_any());
@@ -55,21 +40,88 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     // screen reached by a click is the one the mounted root would render — including the
     // consoles, which `RouteView` refuses without the capability row that `Screens` provides.
     let screens = crate::dispatch::Screens::current(card.clone());
-    // The screen the document carries: the address the host painted. Until the reader leaves
-    // it, the frame draws that paint and nothing else, because hydration compares the first
-    // render against those nodes.
-    let painted = Route::from_path(&seed.path);
-    let left = RwSignal::new(false);
-    let watched = painted.clone();
+    let live_signed_in = screens.signed_in;
+    let extensions = crate::state::bridge::supports_extensions();
+
+    crate::app::follow_document_title(route);
+    Effect::new(move |_| crate::state::runtime::remember_path(&route.get().path()));
+
+    // The values the paint used start every signal, so the first render is the document's
+    // own tree. Each effect then hands the signal to the browser's live answer — never
+    // during hydration, where the walk would see a tree the host did not draw.
+    let signed_in = RwSignal::new(seed.signed_in);
+    let path = RwSignal::new(seed.path.clone());
+    let sidebar = RwSignal::new(seed.sidebar.clone());
+    let style = RwSignal::new(seed.style.clone().unwrap_or_else(SessionStyle::default));
+    let profile = crate::app::rail_profile(seed.profile.clone());
+
+    Effect::new(move |_| signed_in.set(live_signed_in.get()));
+    Effect::new(move |_| path.set(route.get().path()));
+    Effect::new(move |_| sidebar.set(crate::state::bridge::sidebar::data()));
+    {
+        let editing = crate::state::bridge::style::editing();
+        let draft = crate::state::bridge::style::draft();
+        let active = crate::state::bridge::style::active_style_signal();
+        Effect::new(move |_| {
+            style.set(if editing.get() {
+                draft.get()
+            } else {
+                active.get()
+            });
+        });
+    }
+
+    // The rail's two reads belong to the browser, not to the paint: a document can say
+    // that the reader is signed in, but not what their cards or unread count are. Keyed on
+    // the `(host, account)` identity so a switch drops the previous account's cards and
+    // badge and asks the new account's instance, and gated on the live sign-in signal so
+    // signing out hides the rail instead of leaving the adopted one standing.
+    let revision = crate::state::bridge::revision();
+    let identity = Signal::derive(move || {
+        revision.get();
+        crate::state::bridge::session_identity()
+    });
     Effect::new(move |_| {
-        if route.get() != watched {
-            // One way: coming back to the painted address is a navigation like any other, and
-            // the mounted root's screen is what it lands on.
-            left.set(true);
+        if identity.get().is_some() {
+            crate::state::bridge::sidebar::ensure_loaded();
         }
     });
+    Effect::new(move |_| {
+        if identity.get().is_some() {
+            crate::state::bridge::notifications::ensure_loaded();
+        }
+    });
+
+    // The live stream: the same effect `App` runs, with the route read so a navigation
+    // reuses an open stream and leaving the signed-in shell closes it.
+    Effect::new(move |_| {
+        let _ = route.get();
+        if signed_in.get() && extensions.get() {
+            crate::state::bridge::stream::start();
+        } else {
+            crate::state::bridge::stream::stop();
+        }
+    });
+
+    // The editor is a page, so arriving on its address opens the draft and every other
+    // address throws it away — the same rule the mounted root runs.
+    Effect::new(move |_| {
+        if route.get() == Route::StyleEditor && extensions.get() {
+            crate::state::bridge::style::begin_edit();
+        } else {
+            crate::state::bridge::style::cancel_edit();
+        }
+    });
+
+    // The screen the document carries: the address the host painted. Until the mount's
+    // effects have run, the frame draws that paint and nothing else, because hydration
+    // compares the first render against those nodes. Afterwards the dispatcher takes over,
+    // so `/home` gets its live composer and tab strip without navigating away and back.
+    let ready = RwSignal::new(false);
+    Effect::new(move |_| ready.set(true));
+    let painted = Route::from_path(&seed.path);
     let screen: nodus_shell::ScreenFn = Arc::new(move |target: Route| {
-        if target == painted && !left.get() {
+        if target == painted && !ready.get() {
             return None;
         }
         Some(screens.draw(target))
@@ -79,10 +131,10 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     // tracks, which the profile screen cannot reach from inside the centre column, so the
     // root reads them and hands them to the frame.
     let published = crate::state::bridge::profile_banners::published_for_frame(route);
-    // What the host painted above a timeline: the shared static composer, and only that — the
-    // live composer and its tab strip arrive with the dispatched screen after a navigation.
-    // On a route that has no header slot (`/lists`) the frame ignores this, exactly as the
-    // paint did.
+    // What the host painted above a timeline: the shared static composer, and only that for
+    // the hydration pass. The live header arrives with the dispatched screen after the
+    // mount's effect hands it over. On a route that has no header slot (`/lists`) the frame
+    // ignores this, exactly as the paint did.
     let painted_path = seed.path.clone();
     let header: ChildrenFn = Arc::new(move || {
         view! {
@@ -108,9 +160,8 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     {
         use nodus_ui::capabilities::{Surface, staff_door};
 
-        // The same probe `App` asks for: without it nothing on `/home` would ever read the
-        // role, and the seed's answer would stand for the life of the page.
-        crate::state::bridge::admin::ensure_standing();
+        // `Screens::current` already runs the same standing probe `App` asks for, so the
+        // seed's answer is handed to the live role once it settles.
         let extensions = crate::state::bridge::supports_extensions();
         let eligible = crate::state::bridge::admin::may_enter();
         let moderation_served = crate::state::bridge::capabilities::served(Surface::Moderation);
@@ -137,6 +188,12 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     );
     Effect::new(move |_| notices.set(live_notices.get()));
 
+    // The lightbox and the phone bar are browser chrome, not part of the shell paint, so
+    // they are mounted into `#app` after the adopted frame rather than into its hydrating
+    // node sequence. `App` mounts the same two beside its frame.
+    Effect::new(move |_| mount_browser_chrome(signed_in));
+
+    let (on_save, on_cancel, on_pick) = crate::app::style_handles();
     view! {
         <nodus_shell::ShellPage
             seed=seed
@@ -149,6 +206,41 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
             staff=Some(Signal::derive(move || staff.get()))
             notices=Some(Signal::derive(move || notices.get()))
             published=Some(published)
+            signed_in=Some(Signal::derive(move || signed_in.get()))
+            path=Some(Signal::derive(move || path.get()))
+            sidebar=Some(Signal::derive(move || sidebar.get()))
+            style=Some(Signal::derive(move || style.get()))
+            profile=Some(profile)
+            editor=Some(crate::state::bridge::style::editor())
+            on_save=Some(on_save)
+            on_cancel=Some(on_cancel)
+            on_pick=Some(on_pick)
+            notice=Some(Signal::derive(move || crate::state::bridge::style::notice().get()))
         />
     }
+}
+
+/// Mounts the browser-only chrome next to the adopted frame.
+///
+/// The host paints the frame alone, so these children are appended to `#app` after
+/// hydration rather than declared in the view tree: a node the document does not carry
+/// would make the hydration cursor walk off the end of its parent. The mounted owner lives
+/// as long as the document, matching the root it belongs to.
+fn mount_browser_chrome(signed_in: RwSignal<bool>) {
+    let Some(host) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id("app"))
+        .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok())
+    else {
+        return;
+    };
+    leptos::mount::mount_to(host, move || {
+        view! {
+            <Show when=move || signed_in.get()>
+                <crate::shell::MobileBar/>
+            </Show>
+            <crate::media::ImageModal/>
+        }
+    })
+    .forget();
 }

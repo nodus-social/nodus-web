@@ -89,8 +89,8 @@ pub fn Frame(
     view! {
         <div
             class="relative min-h-screen bg-base-200 text-base-content"
-            class:style-editing=editor.is_some()
-            data-style-editing=editor.is_some().to_string()
+            class:style-editing=move || editor.is_some_and(StyleEditor::is_active)
+            data-style-editing=move || editor.is_some_and(StyleEditor::is_active).to_string()
         >
             // The rail comes before the page in reading order, so a keyboard reader tabs
             // through its whole link list on every route. This is the standard bypass:
@@ -411,6 +411,7 @@ mod tests {
                 || reading.contains("hidden")
         );
         assert!(!reading.contains("data-style-controls"));
+        assert!(reading.contains("data-style-editing=\"false\""));
         // The bar's own words are in the hidden node; what a reader sees is the paint.
         assert!(reading.contains("Editing the site"));
 
@@ -431,6 +432,7 @@ mod tests {
         });
 
         assert!(editing.contains("data-style-editor"));
+        assert!(editing.contains("data-style-editing=\"true\""));
         assert!(editing.contains("Editing the site"));
         assert!(!editing.contains(r#"class="hidden fixed inset-x-0 bottom-0"#));
         assert!(editing.contains("data-style-controls=\"region\""));

@@ -18,7 +18,7 @@ use nodus_route::route::{RouteView, Runtime};
 use nodus_ui::components::CardRenderer;
 use nodus_ui::components::rail::{NoticeDoor, ProfileCardData};
 use nodus_ui::components::sidebar::SidebarData;
-use nodus_ui::session_style::{PublishedStyle, SessionStyle};
+use nodus_ui::session_style::{PictureTarget, PublishedStyle, SessionStyle, StyleEditor};
 use nodus_web::shared::router::Route;
 use serde::{Deserialize, Serialize};
 
@@ -74,13 +74,18 @@ impl StaffDoors {
 /// the shell passes the seed's. One function, so the adopted card cannot drift from the
 /// painted one — a row whose markup differed by a byte would be a node the browser could not
 /// adopt.
+///
+/// The path is a signal rather than a string because the adopted rail repaints on a
+/// navigation: a row captured from the paint's address would keep marking the old section
+/// current after a click.
 #[must_use]
-pub fn staff_doors(path: &str, moderation: Signal<bool>, administration: Signal<bool>) -> AnyView {
-    let moderation_path = path.to_owned();
-    let administration_path = path.to_owned();
+pub fn staff_doors(
+    path: Signal<String>,
+    moderation: Signal<bool>,
+    administration: Signal<bool>,
+) -> AnyView {
     view! {
         {move || {
-            let path = moderation_path.clone();
             moderation.get().then(move || {
                 view! {
                     <nodus_ui::RailEntry
@@ -88,13 +93,14 @@ pub fn staff_doors(path: &str, moderation: Signal<bool>, administration: Signal<
                         href="/moderation"
                         hint="The queue, the accounts and what the server allows"
                         icon=nodus_ui::icons::Icon::Shield
-                        active=Signal::derive(move || nodus_ui::within("/moderation", &path))
+                        active=Signal::derive(move || {
+                            nodus_ui::within("/moderation", &path.get())
+                        })
                     />
                 }
             })
         }}
         {move || {
-            let path = administration_path.clone();
             administration.get().then(move || {
                 view! {
                     <nodus_ui::RailEntry
@@ -102,7 +108,9 @@ pub fn staff_doors(path: &str, moderation: Signal<bool>, administration: Signal<
                         href="/admin"
                         hint="What this instance publishes and allows"
                         icon=nodus_ui::icons::Icon::Globe
-                        active=Signal::derive(move || nodus_ui::within("/admin", &path))
+                        active=Signal::derive(move || {
+                            nodus_ui::within("/admin", &path.get())
+                        })
                     />
                 }
             })
@@ -117,9 +125,9 @@ pub fn staff_doors(path: &str, moderation: Signal<bool>, administration: Signal<
 /// the values the paint used. A field the host could not answer stays at its default: "not
 /// yet known" must hydrate, which it does because both sides draw that state.
 ///
-/// The editor and the callbacks are deliberately not here: they are browser-only actions
-/// with no markup of their own, so a paint that does not know them still draws the same
-/// nodes.
+/// The editor and the callbacks are deliberately not here: they are browser-only handles,
+/// not data. [`ShellPage`] fills them with inert shapes on the host and the browser starts
+/// from its own real ones, so both sides draw the same nodes without serialising actions.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ShellSeed {
     /// Whether the reader has a session. The rail exists only for someone who can use it.
@@ -178,21 +186,56 @@ pub fn ShellPage(
     /// hydration is the same absence, because the read answers later.
     #[prop(optional_no_strip)]
     published: Option<Signal<Option<PublishedStyle>>>,
+    /// Whether the reader has a session, once the browser's own store has answered. Absent
+    /// on the host, which draws the seed's answer.
+    #[prop(optional_no_strip)]
+    signed_in: Option<Signal<bool>>,
+    /// The address being shown, once the browser's router has answered. Absent on the host,
+    /// which draws the seed's address.
+    #[prop(optional_no_strip)]
+    path: Option<Signal<String>>,
+    /// The rail's cards, once the browser has read them. Absent on the host.
+    #[prop(optional_no_strip)]
+    sidebar: Option<Signal<SidebarData>>,
+    /// The active session style, including the draft while the editor is open. Absent on the
+    /// host, which draws the seed's style.
+    #[prop(optional_no_strip)]
+    style: Option<Signal<SessionStyle>>,
+    /// The reader's own rail card, once the browser knows it. Absent on the host.
+    #[prop(optional_no_strip)]
+    profile: Option<Signal<Option<ProfileCardData>>>,
+    /// The browser's style editor handle. Absent on the host, which installs an inert one so
+    /// the paint carries the same nodes the browser adopts.
+    #[prop(optional_no_strip)]
+    editor: Option<StyleEditor>,
+    /// Publish the style draft. Absent on the host, which installs an inert callback for the
+    /// same node shape.
+    #[prop(optional_no_strip)]
+    on_save: Option<Callback<()>>,
+    /// Throw the style draft away. Absent on the host, which installs an inert callback.
+    #[prop(optional_no_strip)]
+    on_cancel: Option<Callback<()>>,
+    /// Ask the browser for a picture. Absent on the host, which installs an inert callback.
+    #[prop(optional_no_strip)]
+    on_pick: Option<Callback<PictureTarget>>,
+    /// One line of style editor feedback. Absent on the host, which draws no notice.
+    #[prop(optional_no_strip)]
+    notice: Option<Signal<Option<String>>>,
 ) -> impl IntoView {
-    let signed_in = seed.signed_in;
-    let path = seed.path.clone();
-    let profile = seed.profile.clone();
-    let sidebar = seed.sidebar.clone();
+    let signed_in = signed_in.unwrap_or_else(|| {
+        let painted = seed.signed_in;
+        Signal::derive(move || painted)
+    });
+    let path = path.unwrap_or_else(|| Signal::stored(seed.path.clone()));
+    let sidebar = sidebar.unwrap_or_else(|| Signal::stored(seed.sidebar.clone()));
     let notices = match notices {
         // The live answer is the browser's; the seed's state is what the paint drew, and
         // `None` there means "not asked", which the rail draws as its ordinary door.
         Some(live) => Some(Signal::derive(move || live.get().unwrap_or_default())),
         None => seed.notices.map(Signal::stored),
     };
-    let style = seed.style.clone();
-    // Taken before `path` moves into the signal below: the rows mark themselves active from
-    // the address they were painted at.
-    let door_path = path.clone();
+    let style = style.or_else(|| seed.style.clone().map(Signal::stored));
+    let profile = profile.or_else(|| seed.profile.clone().map(|card| Signal::stored(Some(card))));
     let staff = staff.unwrap_or_else(|| Signal::stored(seed.staff));
     let moderation = Signal::derive(move || staff.get().moderation_door());
     let administration = Signal::derive(move || staff.get().administration_door());
@@ -201,8 +244,23 @@ pub fn ShellPage(
     // paint drew.
     let extra = Some(nodus_ui::ExtraDoors {
         present: Signal::derive(move || moderation.get() || administration.get()),
-        rows: Arc::new(move || staff_doors(&door_path, moderation, administration)),
+        rows: Arc::new(move || staff_doors(path, moderation, administration)),
     });
+
+    // The editor and its callbacks are browser actions, but their presence is part of the
+    // node tree. The host therefore builds an inactive editor and inert callbacks: the
+    // controls are hidden until the browser's own editor opens them, and its first render
+    // walks the same nodes the document carries.
+    let editor = Some(editor.unwrap_or_else(|| {
+        StyleEditor::new(
+            RwSignal::new(seed.style.clone().unwrap_or_default()),
+            RwSignal::new(false),
+        )
+    }));
+    let on_save = Some(on_save.unwrap_or_else(|| Callback::new(|()| ())));
+    let on_cancel = Some(on_cancel.unwrap_or_else(|| Callback::new(|()| ())));
+    let on_pick = Some(on_pick.unwrap_or_else(|| Callback::new(|_: PictureTarget| ())));
+    let notice = Some(notice.unwrap_or_else(|| Signal::stored(None::<String>)));
 
     let inner: ChildrenFn = Arc::new(move || {
         let runtime = Arc::clone(&runtime);
@@ -235,20 +293,20 @@ pub fn ShellPage(
     // `notices` are `Option`s whose absent state is part of the tree, and the builder's
     // "optional" shorthand erases exactly that distinction.
     nodus_ui::Frame(nodus_ui::FrameProps {
-        signed_in: Signal::derive(move || signed_in),
-        path: Signal::derive(move || path.clone()),
+        signed_in,
+        path,
         inner,
         extra,
         on_home,
-        style: style.map(Signal::stored),
-        profile: profile.map(|card| Signal::stored(Some(card))),
-        sidebar: Signal::stored(sidebar),
-        notices: notices,
-        editor: None,
-        on_save: None,
-        on_cancel: None,
-        on_pick: None,
-        notice: None,
+        style,
+        profile,
+        sidebar,
+        notices,
+        editor,
+        on_save,
+        on_cancel,
+        on_pick,
+        notice,
         published,
     })
 }
@@ -307,5 +365,267 @@ mod tests {
         assert!(!doors.moderation_door());
         assert!(doors.administration_door());
         assert!(doors.drawn());
+    }
+
+    /// The shell's first client frame must be the tree the host painted, including the
+    /// browser-only editor handles and callbacks. `ShellPage` fills both sides' absent
+    /// props with the same inert shapes, so passing the live signals seeded from the seed
+    /// cannot introduce a node the host did not draw.
+    struct EmptyRuntime;
+
+    impl Runtime for EmptyRuntime {
+        fn revision(&self) -> Signal<u64> {
+            Signal::derive(|| 0)
+        }
+
+        fn timeline(
+            &self,
+            _kind: &nodus_route::route::TimelineKind,
+        ) -> nodus_route::route::TimelineReply {
+            nodus_route::route::TimelineReply::default()
+        }
+
+        fn load_timeline(
+            &self,
+            _kind: nodus_route::route::TimelineKind,
+            _cursor: Option<String>,
+            done: Callback<Result<(), String>>,
+        ) {
+            done.run(Ok(()));
+        }
+
+        fn now_millis(&self) -> f64 {
+            0.0
+        }
+    }
+
+    fn card() -> CardRenderer {
+        Arc::new(|_status| view! { <p>"card"</p> }.into_any())
+    }
+
+    fn seed() -> ShellSeed {
+        let mut style = SessionStyle::default();
+        style.add_module(
+            nodus_ui::session_style::ModuleKind::LiveFeed,
+            nodus_ui::session_style::ModuleRail::Right,
+        );
+        style.left.add_slot(
+            nodus_ui::session_style::ImageSlot::new(
+                "https://cdn.example/left.png",
+                Some("Left banner"),
+                None,
+            )
+            .expect("a safe picture"),
+        );
+        ShellSeed {
+            signed_in: true,
+            path: "/home".to_owned(),
+            profile: Some(ProfileCardData {
+                display_name: "Ada".to_owned(),
+                handle: "@ada@example.org".to_owned(),
+                avatar_url: String::new(),
+                avatar_shape: None,
+                href: "/accounts/ada".to_owned(),
+            }),
+            sidebar: SidebarData::default(),
+            notices: Some(NoticeDoor::Unknown),
+            staff: StaffDoors::default(),
+            style: Some(style),
+        }
+    }
+
+    fn host_html(seed: ShellSeed) -> String {
+        Owner::new().with(|| {
+            ShellPage(ShellPageProps {
+                seed,
+                runtime: Arc::new(EmptyRuntime),
+                route: Signal::stored(Route::Home),
+                card: card(),
+                header: None,
+                on_home: None,
+                staff: None,
+                notices: None,
+                screen: None,
+                published: None,
+                signed_in: None,
+                path: None,
+                sidebar: None,
+                style: None,
+                profile: None,
+                editor: None,
+                on_save: None,
+                on_cancel: None,
+                on_pick: None,
+                notice: None,
+            })
+            .to_html()
+        })
+    }
+
+    fn browser_first_frame(seed: ShellSeed) -> String {
+        let style = seed.style.clone().unwrap_or_default();
+        Owner::new().with(|| {
+            // The browser handle starts on the empty draft it will fill when the editor opens;
+            // its first frame must still be the paint's, whose handle is built from the seed.
+            let editor =
+                StyleEditor::new(RwSignal::new(SessionStyle::default()), RwSignal::new(false));
+            ShellPage(ShellPageProps {
+                seed: seed.clone(),
+                runtime: Arc::new(EmptyRuntime),
+                route: Signal::stored(Route::Home),
+                card: card(),
+                header: None,
+                on_home: None,
+                staff: Some(Signal::stored(seed.staff)),
+                notices: Some(Signal::stored(seed.notices)),
+                screen: None,
+                published: Some(Signal::stored(None)),
+                signed_in: Some(Signal::stored(seed.signed_in)),
+                path: Some(Signal::stored(seed.path.clone())),
+                sidebar: Some(Signal::stored(seed.sidebar.clone())),
+                style: Some(Signal::stored(style)),
+                profile: Some(Signal::stored(seed.profile.clone())),
+                editor: Some(editor),
+                on_save: Some(Callback::new(|()| ())),
+                on_cancel: Some(Callback::new(|()| ())),
+                on_pick: Some(Callback::new(|_| ())),
+                notice: Some(Signal::stored(None::<String>)),
+            })
+            .to_html()
+        })
+    }
+
+    #[test]
+    fn the_browser_first_frame_matches_the_host_paint() {
+        let mut without_style = seed();
+        without_style.style = None;
+        for seed in [seed(), without_style] {
+            let has_banner = seed.style.is_some();
+            let host = host_html(seed.clone());
+            let browser = browser_first_frame(seed);
+            assert_eq!(host, browser);
+            assert!(
+                host.contains("data-style-editor"),
+                "the editor toolbar is painted"
+            );
+            assert!(
+                host.contains("data-style-add-picture"),
+                "the picker target is painted"
+            );
+            assert_eq!(
+                host.contains("data-style-slot-edit"),
+                has_banner,
+                "the banner editor is painted exactly when a banner exists"
+            );
+            assert!(host.contains("data-style-editing=\"false\""), "{host}");
+        }
+    }
+
+    #[test]
+    fn live_props_move_the_rail_and_fill_its_cards() {
+        let seed = seed();
+        let profile = ProfileCardData {
+            display_name: "Live reader".to_owned(),
+            handle: "@live@example.org".to_owned(),
+            avatar_url: String::new(),
+            avatar_shape: None,
+            href: "/accounts/live".to_owned(),
+        };
+        let mut sidebar = SidebarData::default();
+        sidebar
+            .live_feed
+            .push(nodus_ui::components::sidebar::SidebarItem::new(
+                "Live item",
+                "@ada",
+                "/@ada/1",
+            ));
+        let html = Owner::new().with(|| {
+            ShellPage(ShellPageProps {
+                seed,
+                runtime: Arc::new(EmptyRuntime),
+                route: Signal::stored(Route::Home),
+                card: card(),
+                header: None,
+                on_home: None,
+                staff: None,
+                notices: None,
+                screen: None,
+                published: None,
+                signed_in: None,
+                path: Some(Signal::stored("/lists".to_owned())),
+                sidebar: Some(Signal::stored(sidebar)),
+                style: None,
+                profile: Some(Signal::stored(Some(profile))),
+                editor: None,
+                on_save: None,
+                on_cancel: None,
+                on_pick: None,
+                notice: None,
+            })
+            .to_html()
+        });
+        assert!(html.contains("Live reader"), "{html}");
+        assert!(html.contains("Live item"), "{html}");
+        let lists = anchor_for(&html, "/lists");
+        assert!(lists.contains("menu-active"), "{lists}");
+        let home = anchor_for(&html, "/home");
+        assert!(!home.contains("menu-active"), "{home}");
+    }
+
+    #[test]
+    fn a_live_editor_handle_opens_the_controls() {
+        let seed = seed();
+        let style = seed.style.clone().unwrap_or_default();
+        let html = Owner::new().with(|| {
+            let editor = StyleEditor::new(RwSignal::new(style), RwSignal::new(true));
+            ShellPage(ShellPageProps {
+                seed,
+                runtime: Arc::new(EmptyRuntime),
+                route: Signal::stored(Route::Home),
+                card: card(),
+                header: None,
+                on_home: None,
+                staff: None,
+                notices: None,
+                screen: None,
+                published: None,
+                signed_in: None,
+                path: None,
+                sidebar: None,
+                style: None,
+                profile: None,
+                editor: Some(editor),
+                on_save: Some(Callback::new(|()| ())),
+                on_cancel: Some(Callback::new(|()| ())),
+                on_pick: Some(Callback::new(|_| ())),
+                notice: Some(Signal::stored(None::<String>)),
+            })
+            .to_html()
+        });
+        assert!(html.contains("data-style-editing=\"true\""), "{html}");
+        assert!(html.contains("data-style-controls=\"region\""), "{html}");
+        assert!(html.contains("data-style-slot-edit"), "{html}");
+        let save = html
+            .find(">Save<")
+            .map(|at| &html[..at])
+            .unwrap_or_default();
+        assert!(
+            !save
+                .rsplit_once("<button")
+                .expect("a save button")
+                .1
+                .contains("disabled"),
+            "the live save handle leaves its button enabled"
+        );
+    }
+
+    fn anchor_for<'a>(html: &'a str, href: &str) -> &'a str {
+        let needle = format!("href=\"{href}\"");
+        let at = html
+            .find(&needle)
+            .unwrap_or_else(|| panic!("no link to {href}: {html}"));
+        let start = html[..at].rfind("<a").expect("anchor start");
+        let end = html[at..].find('>').expect("anchor end") + at;
+        &html[start..=end]
     }
 }

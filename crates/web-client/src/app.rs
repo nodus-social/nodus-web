@@ -26,26 +26,12 @@ pub(crate) fn App() -> impl IntoView {
     // Keeps the address bar and the back button in step with the rail.
     router::install();
 
-    let revision = revision();
+    let route = router::route();
     // The server paints the title for the page it thinks it is serving, which — for any
     // screen behind a session — is the signed-out one, so a signed-in reader would see
     // "Sign in" in the tab for the whole session. The page half comes from the route table
     // the two paints share; the instance half is whatever the server wrote, kept as it is.
-    Effect::new(move |_| {
-        let path = router::route().get().path();
-        let Some(screen) = Screen::of_path(&path) else {
-            return;
-        };
-        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-            return;
-        };
-        let instance = document
-            .title()
-            .rsplit_once('\u{b7}')
-            .map_or_else(|| "Nodus".to_owned(), |(_, name)| name.trim().to_owned());
-        document.set_title(&screen.document_title(&instance));
-    });
-    let route = router::route();
+    follow_document_title(Signal::derive(move || route.get()));
     Effect::new(move |_| crate::state::runtime::remember_path(&route.get().path()));
     let card: CardRenderer = std::sync::Arc::new(|status| {
         view! { <crate::routes::status::StatusCard status/> }.into_any()
@@ -65,60 +51,8 @@ pub(crate) fn App() -> impl IntoView {
         session_identity()
     });
 
-    // Who is signed in, as the rail card shows them. Held here rather than read from the
-    // store, because the store only holds accounts some page has already drawn: the reader's
-    // own profile is otherwise fetched by the screen that shows it.
-    let profile = RwSignal::new(None::<nodus_ui::components::rail::ProfileCardData>);
-
-    // One fetch per identity: `asked` remembers which `(host, account)` the rail has
-    // already asked about, so a revision that changes nothing does not become another
-    // request. The pair and not the id alone, because two instances can hand out the same
-    // numeric id and the rail would then keep one host's card for the other's account.
-    let asked = RwSignal::new(None::<(String, String)>);
-    Effect::new(move |_| {
-        revision.get();
-        let Some(session) = with_sdk(|sdk| sdk.state().session.get()) else {
-            profile.set(None);
-            asked.set(None);
-            return;
-        };
-        let current = (session.host.clone(), session.account_id.clone());
-        if asked.get_untracked().as_ref() != Some(&current) {
-            // The card the rail holds belongs to the account that left, until this one's
-            // is read.
-            profile.set(None);
-            asked.set(None);
-        }
-        let stored = with_sdk(|sdk| sdk.read_account(&session.account_id));
-        if let Some(account) = stored {
-            asked.set(Some(current));
-            profile.set(Some(profile_card(&account, &session.host)));
-            return;
-        }
-        if asked.get_untracked().as_ref() == Some(&current) {
-            return;
-        }
-        asked.set(Some(current.clone()));
-        let host = session.host.clone();
-        let account_id = session.account_id.clone();
-        leptos::task::spawn_local(async move {
-            use crate::state::bridge::{actions, dispatch};
-            let Ok(account) = actions::account(&account_id).await else {
-                return;
-            };
-            // A switch while the read ran has asked about another account, so this answer
-            // is not the one the rail is waiting for.
-            if asked.get_untracked().as_ref() != Some(&current) {
-                return;
-            }
-            // Uppercase the account so every screen that shows this reader sees one copy
-            // of them; the rail card is simply the first reader of that fact.
-            dispatch(nodus_client_sdk::Command::AccountsUpserted {
-                accounts: vec![account.clone()],
-            });
-            profile.set(Some(profile_card(&account, &host)));
-        });
-    });
+    // Who is signed in, as the rail card shows them.
+    let profile = rail_profile(None);
 
     // The cards are a read, so they fill once per account and then only on refresh: a rail
     // that re-asked on every navigation would be a request per click for something that
@@ -193,6 +127,7 @@ pub(crate) fn App() -> impl IntoView {
         crate::state::bridge::profile_banners::published_for_frame(Signal::derive(move || {
             route.get()
         }));
+    let (on_save, on_cancel, on_pick) = style_handles();
 
     view! {
         <nodus_ui::Frame
@@ -209,35 +144,14 @@ pub(crate) fn App() -> impl IntoView {
                     crate::state::bridge::style::active_style_signal().get()
                 }
             })
-            profile=Signal::derive(move || profile.get())
+            profile=profile
             // The rail's cards read the stores the rest of the app already filled; the
             // first visit asks for the two the site itself does not need.
             sidebar=Signal::derive(move || crate::state::bridge::sidebar::data())
             editor=Some(crate::state::bridge::style::editor())
-            on_save=Some(Callback::new(|()| {
-                leptos::task::spawn_local(async {
-                    // Back to the screen the editor was opened from, and only once the
-                    // arrangement is really stored: a save that failed leaves the reader
-                    // in the editor with the draft still on screen.
-                    if crate::state::bridge::style::save_edit().await.is_ok() {
-                        router::navigate(Route::Settings(
-                            nodus_pages::pages::settings::nav::SettingsSection::Account
-                                .slug()
-                                .to_owned(),
-                        ));
-                    }
-                });
-            }))
-            on_cancel=Some(Callback::new(|()| {
-                crate::state::bridge::style::cancel_edit();
-                router::navigate(Route::Home);
-            }))
-            // Asking for a picture is the browser's job; the draft is ours. The callback
-            // carries where the picture goes: an empty column wants one added, an open
-            // picture editor wants the one in its place replaced.
-            on_pick=Some(Callback::new(|target: nodus_ui::session_style::PictureTarget| {
-                crate::state::bridge::style::pick_picture_for(target);
-            }))
+            on_save=Some(on_save)
+            on_cancel=Some(on_cancel)
+            on_pick=Some(on_pick)
             notice=Some(Signal::derive(move || crate::state::bridge::style::notice().get()))
             notices=Some(notice_door)
             published=Some(published)
@@ -370,6 +284,129 @@ fn StaffRail(moderation: Signal<bool>, administration: Signal<bool>) -> impl Int
             />
         </Show>
     }
+}
+
+/// Keeps the browser tab named after the screen the address carries.
+///
+/// Both roots call this: `App` mounts the static bundle, and `ShellRoot` adopts a document
+/// the host painted. The page half comes from the shared route table, so the two cannot
+/// word the same screen differently; the instance half is whatever the server wrote, kept
+/// as it is.
+pub(crate) fn follow_document_title(route: Signal<Route>) {
+    Effect::new(move |_| {
+        let path = route.get().path();
+        let Some(screen) = Screen::of_path(&path) else {
+            return;
+        };
+        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+            return;
+        };
+        let instance = document
+            .title()
+            .rsplit_once('\u{b7}')
+            .map_or_else(|| "Nodus".to_owned(), |(_, name)| name.trim().to_owned());
+        document.set_title(&screen.document_title(&instance));
+    });
+}
+
+/// The reader's own rail card, seeded with what the host already knew when there was one.
+///
+/// Held here rather than read from the store, because the store only holds accounts some
+/// page has already drawn: the reader's own profile is otherwise fetched by the screen that
+/// shows it. `ShellRoot` starts this at the seed's card so its first frame is the paint's,
+/// then the effect hands it to the live answer after the mount; `App` starts empty.
+pub(crate) fn rail_profile(
+    initial: Option<nodus_ui::components::rail::ProfileCardData>,
+) -> Signal<Option<nodus_ui::components::rail::ProfileCardData>> {
+    let profile = RwSignal::new(initial);
+    let revision = revision();
+    // One fetch per identity: `asked` remembers which `(host, account)` the rail has
+    // already asked about, so a revision that changes nothing does not become another
+    // request. The pair and not the id alone, because two instances can hand out the same
+    // numeric id and the rail would then keep one host's card for the other's account.
+    let asked = RwSignal::new(None::<(String, String)>);
+    Effect::new(move |_| {
+        revision.get();
+        let Some(session) = with_sdk(|sdk| sdk.state().session.get()) else {
+            profile.set(None);
+            asked.set(None);
+            return;
+        };
+        let current = (session.host.clone(), session.account_id.clone());
+        if asked.get_untracked().as_ref() != Some(&current) {
+            // The card the rail holds belongs to the account that left, until this one's
+            // is read.
+            profile.set(None);
+            asked.set(None);
+        }
+        let stored = with_sdk(|sdk| sdk.read_account(&session.account_id));
+        if let Some(account) = stored {
+            asked.set(Some(current));
+            profile.set(Some(profile_card(&account, &session.host)));
+            return;
+        }
+        if asked.get_untracked().as_ref() == Some(&current) {
+            return;
+        }
+        asked.set(Some(current.clone()));
+        let host = session.host.clone();
+        let account_id = session.account_id.clone();
+        leptos::task::spawn_local(async move {
+            use crate::state::bridge::{actions, dispatch};
+            let Ok(account) = actions::account(&account_id).await else {
+                return;
+            };
+            // A switch while the read ran has asked about another account, so this answer
+            // is not the one the rail is waiting for.
+            if asked.get_untracked().as_ref() != Some(&current) {
+                return;
+            }
+            // Uppercase the account so every screen that shows this reader sees one copy
+            // of them; the rail card is simply the first reader of that fact.
+            dispatch(nodus_client_sdk::Command::AccountsUpserted {
+                accounts: vec![account.clone()],
+            });
+            profile.set(Some(profile_card(&account, &host)));
+        });
+    });
+    Signal::derive(move || profile.get())
+}
+
+/// The style editor's save, cancel and picture-picker handles.
+///
+/// Both roots give the frame the same three actions: saving leaves the editor only once the
+/// arrangement is stored, cancelling throws the draft away and goes home, and picking a
+/// picture hands the browser dialog the target the control named.
+pub(crate) fn style_handles() -> (
+    Callback<()>,
+    Callback<()>,
+    Callback<nodus_ui::session_style::PictureTarget>,
+) {
+    let on_save = Callback::new(|()| {
+        leptos::task::spawn_local(async {
+            // Back to the screen the editor was opened from, and only once the
+            // arrangement is really stored: a save that failed leaves the reader
+            // in the editor with the draft still on screen.
+            if crate::state::bridge::style::save_edit().await.is_ok() {
+                router::navigate(Route::Settings(
+                    nodus_pages::pages::settings::nav::SettingsSection::Account
+                        .slug()
+                        .to_owned(),
+                ));
+            }
+        });
+    });
+    let on_cancel = Callback::new(|()| {
+        crate::state::bridge::style::cancel_edit();
+        router::navigate(Route::Home);
+    });
+    // Asking for a picture is the browser's job; the draft is ours. The callback
+    // carries where the picture goes: an empty column wants one added, an open
+    // picture editor wants the one in its place replaced.
+    let on_pick = Callback::new(|target: nodus_ui::session_style::PictureTarget| {
+        crate::state::bridge::style::pick_picture_for(target);
+    });
+    (on_save, on_cancel, on_pick)
 }
 
 /// The rail's picture of the signed-in reader.

@@ -282,7 +282,11 @@ pub(crate) fn shell_answers(
 /// heading and the rows below it cannot disagree about which doors survived the gate. The
 /// rows themselves come from `nodus_shell::staff_doors`, the one the adopted shell tree
 /// draws, so the painted card and the hydrated one are the same nodes.
-fn staff_doors(path: &str, moderation: bool, administration: bool) -> leptos::prelude::AnyView {
+fn staff_doors(
+    path: leptos::prelude::Signal<String>,
+    moderation: bool,
+    administration: bool,
+) -> leptos::prelude::AnyView {
     use leptos::prelude::Signal;
 
     nodus_shell::staff_doors(
@@ -364,7 +368,11 @@ fn chrome_with_style(
             extra: staff_doors_shown.then(move || nodus_ui::ExtraDoors {
                 present: Signal::stored(staff_doors_shown),
                 rows: std::sync::Arc::new(move || {
-                    staff_doors(&door_path, moderation_door, administration_door)
+                    staff_doors(
+                        Signal::stored(door_path.clone()),
+                        moderation_door,
+                        administration_door,
+                    )
                 }),
             }),
         })
@@ -568,6 +576,16 @@ fn shell_feed_with_style(
             screen: None,
             // No transport, so no published banners: the browser adds them after its read.
             published: None,
+            signed_in: None,
+            path: None,
+            sidebar: None,
+            style: None,
+            profile: None,
+            editor: None,
+            on_save: None,
+            on_cancel: None,
+            on_pick: None,
+            notice: None,
         })
         .to_html()
     });

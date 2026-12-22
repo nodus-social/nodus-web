@@ -94,6 +94,16 @@ fn render_shell_pages_with_style(
             screen: None,
             // No transport, so no published banners: the browser adds them after its read.
             published: None,
+            signed_in: None,
+            path: None,
+            sidebar: None,
+            style: None,
+            profile: None,
+            editor: None,
+            on_save: None,
+            on_cancel: None,
+            on_pick: None,
+            notice: None,
         })
     });
     document::page_of_shell(
@@ -212,6 +222,16 @@ pub fn render_lists_with_style(
             screen: None,
             // No transport, so no published banners: the browser adds them after its read.
             published: None,
+            signed_in: None,
+            path: None,
+            sidebar: None,
+            style: None,
+            profile: None,
+            editor: None,
+            on_save: None,
+            on_cancel: None,
+            on_pick: None,
+            notice: None,
         })
     });
     document::page_of_shell(
@@ -511,6 +531,16 @@ fn render_notifications_with_style(
             screen: None,
             // No transport, so no published banners: the browser adds them after its read.
             published: None,
+            signed_in: None,
+            path: None,
+            sidebar: None,
+            style: None,
+            profile: None,
+            editor: None,
+            on_save: None,
+            on_cancel: None,
+            on_pick: None,
+            notice: None,
         })
     });
     document::page_of_shell(
