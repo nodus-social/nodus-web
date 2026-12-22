@@ -423,9 +423,7 @@ pub fn init() {
 
     // Until a session exists the views only read state, but `with_sdk` must still
     // answer, so install an unauthenticated SDK for the API origin.
-    if let Some(base) = api_base() {
-        let _ = install(&Instance { base }, "");
-    }
+    install_unauthenticated();
 
     // Same-origin shell may carry an SSR session style island; adopt or restore cache first.
     style::install();
@@ -658,6 +656,16 @@ fn install(instance: &Instance, token: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Installs the unauthenticated SDK that keeps [`with_sdk`] answerable between sessions.
+///
+/// [`init`] uses it before a stored session exists, and [`forget`] uses it when the last
+/// account leaves, because every view and effect reads the SDK on the next repaint.
+fn install_unauthenticated() {
+    if let Some(base) = api_base() {
+        let _ = install(&Instance { base }, "");
+    }
+}
+
 fn meta_of(account: &accounts::Account) -> AccountMeta {
     AccountMeta {
         host: account.host.clone(),
@@ -757,21 +765,30 @@ pub fn switch(key: &str) -> Result<(), String> {
 
 /// Forget one account, and fall back to another if it was the one on screen.
 pub fn forget(key: &str) {
+    // `accounts::store(&[])` drops `ACTIVE_KEY`, so the active account names itself before
+    // the list is rewritten: otherwise signing out the last account would look inactive and
+    // leave its in-memory token, transport and session behind.
+    let was_active = active_key().as_deref() == Some(key);
     REGISTRY.with_borrow_mut(|reg| reg.remove(key));
     let mut list = accounts::load();
     list.retain(|account| account.key() != key);
     accounts::store(&list);
-    if active_key().as_deref() == Some(key) {
+    if was_active {
         match list.first() {
             Some(next) if switch(&next.key()).is_ok() => {}
             _ => {
                 accounts::set_active(None);
+                // Keep `with_sdk` answerable after the last session ends, as `init` does
+                // before a session is restored, then drop everything that named the account.
+                install_unauthenticated();
                 REGISTRY.with_borrow_mut(AccountRegistry::clear_token);
-                SDK.with_borrow_mut(|slot| *slot = None);
                 INSTANCE.with_borrow_mut(|slot| *slot = None);
                 provider::forget();
                 misskey::forget();
                 style::on_signed_out();
+                notifications::forget();
+                sidebar::forget();
+                capabilities::forget();
                 revision().update(|generation| *generation += 1);
             }
         }
@@ -896,4 +913,128 @@ fn api_base() -> Option<Url> {
         Url::parse(&origin).ok()
     });
     from_window.or_else(|| Url::parse(FALLBACK_API_BASE).ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use nodus_ui::session_style::SessionStyle;
+
+    use super::*;
+    use crate::state::bridge::{notifications, provider, sidebar, style};
+
+    fn storage() -> web_sys::Storage {
+        web_sys::window()
+            .expect("the tests run in a browser window")
+            .local_storage()
+            .expect("localStorage is readable")
+            .expect("localStorage is present")
+    }
+
+    /// Leaves no session, style or registry entry from an earlier test behind.
+    fn reset() {
+        storage().clear().expect("local storage clears");
+        SDK.with_borrow_mut(|slot| *slot = None);
+        INSTANCE.with_borrow_mut(|slot| *slot = None);
+        REGISTRY.with_borrow_mut(|slot| *slot = AccountRegistry::new());
+        SUBSCRIPTIONS.with_borrow_mut(Vec::clear);
+        EXTENSIONS.with_borrow_mut(|known| *known = None);
+        FEATURES.with_borrow_mut(|held| *held = None);
+        install_reactive_root();
+        style::install();
+        notifications::install();
+        sidebar::install();
+        provider::forget();
+        misskey::forget();
+        notifications::forget();
+        sidebar::forget();
+        capabilities::forget();
+        style::on_signed_out();
+    }
+
+    /// Installs one signed-in account the way a completed sign-in leaves the bridge.
+    fn sign_in_account(host: &str, token: &str, id: &str, acct: &str) {
+        let instance = Instance::parse(host).expect("a valid instance");
+        install(&instance, token).expect("the SDK builds for the API origin");
+        with_sdk(|sdk| {
+            sdk.adopt_session(Session {
+                host: host.to_owned(),
+                account_id: id.to_owned(),
+                acct: acct.to_owned(),
+                scopes: session::scopes(),
+            });
+        });
+        register(accounts::Account {
+            host: host.to_owned(),
+            token: token.to_owned(),
+            id: id.to_owned(),
+            acct: acct.to_owned(),
+        });
+    }
+
+    /// Gives the account a custom style and returns what was stored.
+    fn customize_style(host: &str, id: &str) -> SessionStyle {
+        let mut style = SessionStyle::default();
+        style.nav.submenu_label = Some(String::from("Custom"));
+        let stored = serde_json::to_string(&style).expect("the style serialises");
+        storage()
+            .set_item(&format!("nodus.session_style.{host}::{id}"), &stored)
+            .expect("the style stores");
+        crate::state::bridge::style::on_account_activated(host, id);
+        style
+    }
+
+    fn assert_signed_out(custom: &SessionStyle) {
+        assert!(active_key().is_none());
+        assert!(session_token().is_none());
+        assert!(instance_transport().is_none());
+        assert_ne!(style::active_style_signal().get_untracked(), *custom);
+        assert_eq!(
+            style::active_style_signal().get_untracked(),
+            SessionStyle::default()
+        );
+        assert!(
+            with_sdk(|sdk| sdk.state().session.get()).is_none(),
+            "with_sdk answers instead of panicking after the session ends"
+        );
+    }
+
+    #[test]
+    fn signing_out_the_last_account_clears_its_in_memory_session() {
+        reset();
+        sign_in_account("stub.instance", "token-a", "1", "ada@stub.instance");
+        let custom = customize_style("stub.instance", "1");
+        assert_eq!(style::active_style_signal().get_untracked(), custom);
+        assert!(session_token().is_some());
+        assert!(instance_transport().is_some());
+
+        session::sign_out();
+
+        assert!(account_list().is_empty());
+        assert_signed_out(&custom);
+    }
+
+    #[test]
+    fn a_failed_fallback_switch_clears_the_session_without_panicking() {
+        reset();
+        sign_in_account("stub.instance", "token-a", "1", "ada@stub.instance");
+        let custom = customize_style("stub.instance", "1");
+        let broken = accounts::Account {
+            host: "ftp://broken.example".to_owned(),
+            token: "token-b".to_owned(),
+            id: "2".to_owned(),
+            acct: "bad@broken.example".to_owned(),
+        };
+        let mut list = accounts::load();
+        accounts::insert(&mut list, broken.clone());
+        accounts::store(&list);
+        assert!(
+            switch(&broken.key()).is_err(),
+            "the broken fallback account cannot be switched to"
+        );
+
+        session::sign_out();
+
+        assert_eq!(account_list(), vec![broken]);
+        assert_signed_out(&custom);
+    }
 }

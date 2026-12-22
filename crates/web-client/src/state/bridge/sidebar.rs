@@ -39,6 +39,12 @@ pub fn install() {
     let _ = loaded();
 }
 
+/// Drops the cards read for the session that just ended.
+pub fn forget() {
+    DATA.with(|data| data.set(SidebarData::default()));
+    LOADED.with(|loaded| loaded.set(false));
+}
+
 /// Whether a first load has run.
 #[must_use]
 pub fn loaded() -> bool {
