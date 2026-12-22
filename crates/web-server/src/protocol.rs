@@ -94,7 +94,7 @@ pub struct Verified {
 pub async fn detect_with(http: &reqwest::Client, base: &str) -> Option<Protocol> {
     let base = base.trim_end_matches('/');
     let nodus = document(http, &format!("{base}/api/v1/nodus/capabilities")).await;
-    let misskey = document(http, &format!("{base}/api/meta")).await;
+    let misskey = post_document(http, &format!("{base}/api/meta")).await;
     let mastodon = document(http, &format!("{base}/api/v2/instance")).await;
     Probe {
         nodus: nodus.as_ref(),
@@ -228,6 +228,24 @@ async fn verify_mastodon(
 /// One probe document, or `None` when it did not answer successfully.
 async fn document(http: &reqwest::Client, url: &str) -> Option<serde_json::Value> {
     let response = http.get(url).timeout(PROBE_TIMEOUT).send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    response.json().await.ok()
+}
+
+/// The probe document Misskey serves only as `POST`: `/api/meta`.
+///
+/// Misskey answers `405` to `GET /api/meta` and expects a JSON request body, so the probe
+/// sends the empty object its endpoint takes.
+async fn post_document(http: &reqwest::Client, url: &str) -> Option<serde_json::Value> {
+    let response = http
+        .post(url)
+        .timeout(PROBE_TIMEOUT)
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .ok()?;
     if !response.status().is_success() {
         return None;
     }

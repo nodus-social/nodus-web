@@ -187,7 +187,7 @@ async fn ask_which(base: &str) -> Option<Protocol> {
     if meta.as_deref().and_then(super::features_of).is_some() {
         return Some(Protocol::Nodus);
     }
-    let misskey = json(&format!("{base}/api/meta")).await;
+    let misskey = post_json(&format!("{base}/api/meta")).await;
     let mastodon = json(&format!("{base}/api/v2/instance")).await;
     Probe {
         nodus: None,
@@ -214,5 +214,23 @@ async fn document(url: &str) -> Option<Vec<u8>> {
 #[cfg(target_arch = "wasm32")]
 async fn json(url: &str) -> Option<serde_json::Value> {
     let body = document(url).await?;
+    serde_json::from_slice(&body).ok()
+}
+
+/// The same answer, asked for with `POST` and an empty JSON object.
+///
+/// Misskey serves `/api/meta` only as `POST`, answering `405` to `GET`, so this probe
+/// speaks the method the instance accepts.
+#[cfg(target_arch = "wasm32")]
+async fn post_json(url: &str) -> Option<serde_json::Value> {
+    let request = gloo_net::http::Request::post(url)
+        .header("content-type", "application/json")
+        .body("{}")
+        .ok()?;
+    let response = request.send().await.ok()?;
+    if !response.ok() {
+        return None;
+    }
+    let body = response.binary().await.ok()?;
     serde_json::from_slice(&body).ok()
 }
