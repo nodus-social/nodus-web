@@ -140,6 +140,17 @@ pub fn install() {
     let _ = revision_signal();
 }
 
+/// Drops everything this session read, for a sign-out that left no account on screen.
+pub fn forget() {
+    items_signal().set(Vec::new());
+    available_signal().set(None);
+    loaded_signal().set(false);
+    loading_signal().set(false);
+    error_signal().set(None);
+    cursor_signal().set(None);
+    revision_signal().update(|revision| *revision = revision.wrapping_add(1));
+}
+
 // A `thread_local` is not the `RwSignal`; every read and write goes through `with`.
 fn items_signal() -> RwSignal<Vec<Notice>> {
     ITEMS.with(|signal| *signal)

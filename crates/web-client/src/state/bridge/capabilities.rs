@@ -55,6 +55,14 @@ pub(crate) fn note_negotiated() {
     negotiated().set(true);
 }
 
+/// Drops the island's capability answer, for the session that painted it ending.
+///
+/// `Some(None)` rather than `None`: the island is still in the document, and a lazy re-read
+/// would resurrect the previous account's answer.
+pub(super) fn forget() {
+    SEEDED.with_borrow_mut(|slot| *slot = Some(None));
+}
+
 /// The capability answer the server painted into this document, if it painted one.
 ///
 /// Public to the bridge so `build_live` can skip the negotiation the island already
@@ -103,11 +111,11 @@ pub fn serves() -> Signal<Option<Capabilities>> {
     let revision = super::revision();
     let extensions = super::extensions_revision();
     let protocol = provider::protocol();
-    let seeded = seeded();
     let answered = negotiated();
     Signal::derive(move || {
         revision.get();
         extensions.get();
+        let seeded = seeded();
         if seeded.is_none() && !answered.get() {
             return None;
         }
@@ -122,7 +130,7 @@ pub fn serves() -> Signal<Option<Capabilities>> {
                 Protocol::Mastodon | Protocol::Nodus => settled,
             }
         };
-        prefer(seeded.clone(), Some(heard))
+        prefer(seeded, Some(heard))
     })
 }
 
