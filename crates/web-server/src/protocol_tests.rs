@@ -2,7 +2,10 @@
 
 use super::*;
 
-use axum::{Json, Router, routing::get};
+use axum::{
+    Json, Router,
+    routing::{get, post},
+};
 use serde_json::json;
 
 /// A stand-in instance: only the documents this module asks for.
@@ -24,11 +27,16 @@ async fn a_misskey_instance_is_detected_and_its_token_proven() {
     let app = Router::new()
         .route(
             "/api/meta",
-            get(|| async { Json(json!({ "maxNoteTextLength": 3000 })) }),
+            post(
+                |axum::Json(body): axum::Json<serde_json::Value>| async move {
+                    assert_eq!(body, json!({}));
+                    Json(json!({ "maxNoteTextLength": 3000 }))
+                },
+            ),
         )
         .route(
             "/api/i",
-            axum::routing::post(
+            post(
                 |axum::Json(body): axum::Json<serde_json::Value>| async move {
                     assert_eq!(body["i"], "misskey-token");
                     Json(json!({
@@ -63,7 +71,7 @@ async fn a_misskey_instance_is_detected_and_its_token_proven() {
 async fn a_server_that_refuses_the_token_is_refused_for_misskey_and_mastodon() {
     let refusing = stub(Router::new().route(
         "/api/i",
-        axum::routing::post(|| async {
+        post(|| async {
             (
                 axum::http::StatusCode::UNAUTHORIZED,
                 Json(json!({ "error": "invalid token" })),

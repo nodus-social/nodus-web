@@ -25,6 +25,7 @@ async function stubMisskey(page) {
     isFavorited: false,
   }
   const sent = []
+  const probes = []
 
   const json = (value) => ({
     status: 200,
@@ -46,9 +47,13 @@ async function stubMisskey(page) {
       ? route.fulfill({ status: 204, headers: CORS })
       : route.fulfill({ headers: CORS, json: [] }),
   )
-  // The only document the SDK's probe needs to call this server Misskey.
-  await page.route('**/api/meta', (route) =>
-    route.fulfill({
+  // The only document the SDK's probe needs to call this server Misskey, and one a real
+  // instance serves as `POST` only: a `GET` is a `405`.
+  await page.route('**/api/meta', (route) => {
+    const request = route.request()
+    probes.push({ method: request.method(), body: request.postData() })
+    if (request.method() !== 'POST') return route.fulfill({ status: 405, headers: CORS })
+    return route.fulfill({
       headers: CORS,
       json: {
         name: 'Misskey',
@@ -56,8 +61,8 @@ async function stubMisskey(page) {
         maxNoteTextLength: 3000,
         emojis: [],
       },
-    }),
-  )
+    })
+  })
   await page.route('**/api/notes/show', (route) => route.fulfill(json(note)))
   await page.route('**/api/notes/conversation', (route) => route.fulfill(json([])))
   await page.route('**/api/notes/children', (route) => route.fulfill(json([])))
@@ -95,7 +100,7 @@ async function stubMisskey(page) {
       : route.fallback(),
   )
 
-  return { note, sent }
+  return { note, sent, probes }
 }
 
 test('a Misskey note draws its reaction map, takes a reaction, gives it back, and stars through its own favourite verb', async ({
@@ -111,6 +116,9 @@ test('a Misskey note draws its reaction map, takes a reaction, gives it back, an
   await signedIn(page)
   await page.goto(`/status/${HOST}/n1`)
   await hydrated(page)
+
+  // The probe spoke the method the instance serves, with the empty JSON body it expects.
+  expect(instance.probes).toContainEqual({ method: 'POST', body: '{}' })
 
   // The map the note reported, keyed the way Misskey spells each key: a Unicode emoji and a
   // custom shortcode, each with its own count.
