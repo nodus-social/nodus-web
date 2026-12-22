@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs'
 
 import { expect, test } from '@playwright/test'
 
-import { FEATURES, hydrated, signedIn, stubApi } from '../fixtures.mjs'
+import { CORS, FEATURES, TOKEN, hydrated, signedIn, stubApi } from '../fixtures.mjs'
 
 // The wide paint is the sidebar; the collapsed paint has its own test below.
 test.use({ viewport: { width: 1400, height: 900 } })
@@ -215,6 +215,43 @@ test('two-factor opens the page that the instance itself serves', async ({ page 
   await expect(open).toBeVisible()
   await expect(open).toHaveAttribute('href', '/auth/2fa')
   await expect(page.getByText("asked for by the instance's login")).toBeVisible()
+})
+
+test('the export download asks the instance with the bearer token', async ({ page }) => {
+  await stubApi(page, { features: SERVED })
+  const calls = []
+  await page.route('**/api/v1/accounts/*/export', (route) => {
+    const request = route.request()
+    if (request.method() === 'OPTIONS') {
+      return route.fulfill({ status: 204, headers: CORS })
+    }
+    calls.push({
+      method: request.method(),
+      url: request.url(),
+      authorization: request.headers().authorization,
+    })
+    return route.fulfill({ headers: CORS, json: { account: { id: '1' } } })
+  })
+  await signedIn(page)
+  await page.goto('/settings/export')
+  await hydrated(page)
+
+  const arrived = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download your data' }).click()
+  const file = await arrived
+
+  expect(file.suggestedFilename()).toBe('nodus-export.json')
+  expect(calls).toEqual([
+    {
+      method: 'GET',
+      url: 'https://stub.instance/api/v1/accounts/1/export',
+      authorization: `Bearer ${TOKEN}`,
+    },
+  ])
+  const stream = await file.createReadStream()
+  const chunks = []
+  for await (const chunk of stream) chunks.push(chunk)
+  expect(JSON.parse(Buffer.concat(chunks).toString())).toEqual({ account: { id: '1' } })
 })
 
 test.describe('below the wide breakpoint', () => {
