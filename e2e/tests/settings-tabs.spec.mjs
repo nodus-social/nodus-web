@@ -168,6 +168,37 @@ test('a seeded answer paints before the probe, so no link is drawn and then remo
   expect(await page.evaluate(() => window.__drewMuted)).toBe(false)
 })
 
+test('a late answer without media or mutes removes them from their still-filled groups', async ({
+  page,
+}) => {
+  // No seeded island: the first client paint has no answer, so both links are drawn.
+  // `/api/v1/meta` waits until that paint is live, then answers without `media_library` or
+  // `mutes`. Export keeps `Your data` open and Filters keeps `Content` open, so the groups
+  // stay and only their inner lists change.
+  const features = SERVED.filter((name) => name !== 'media_library' && name !== 'mutes')
+  await stubApi(page, { features })
+  let release
+  const held = new Promise((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/v1/meta', async (route) => {
+    await held
+    await route.fallback()
+  })
+  await signedIn(page)
+  await page.goto('/settings/account')
+  await hydrated(page)
+
+  await expect(sectionLink(page, 'media')).toBeVisible()
+  await expect(sectionLink(page, 'muted')).toBeVisible()
+  release()
+
+  await expect(sectionLink(page, 'media')).toHaveCount(0)
+  await expect(sectionLink(page, 'muted')).toHaveCount(0)
+  await expect(sectionLink(page, 'export')).toBeVisible()
+  await expect(sectionLink(page, 'filters')).toBeVisible()
+})
+
 test('a direct visit to a hidden section names the server, not a blank panel', async ({
   page,
 }) => {

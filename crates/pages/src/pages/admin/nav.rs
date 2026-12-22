@@ -149,7 +149,7 @@ fn admin_links(
     view! {
         <For each=move || groups.get() key=|entry| entry.0.slug() let:entry>
             {
-                let (group, sections) = entry;
+                let group = entry.0;
                 view! {
                     <section>
                         <h2 class="px-2 pt-2 pb-1 text-xs font-medium opacity-60">
@@ -157,7 +157,14 @@ fn admin_links(
                         </h2>
                         <ul role="list" class="flex flex-col gap-0.5">
                             <For
-                                each=move || sections.clone()
+                                each=move || {
+                                    groups
+                                        .get()
+                                        .into_iter()
+                                        .find(|(listed, _)| *listed == group)
+                                        .map(|(_, sections)| sections)
+                                        .unwrap_or_default()
+                                }
                                 key=|item| item.slug()
                                 let:item
                             >

@@ -7,7 +7,7 @@
 
 import { expect, test } from '@playwright/test'
 
-import { adminApi, granted, hydrated, signedIn, stubApi } from '../fixtures.mjs'
+import { FEATURES, HOST, adminApi, granted, hydrated, signedIn, stubApi } from '../fixtures.mjs'
 
 test.use({ viewport: { width: 1400, height: 900 } })
 
@@ -57,6 +57,10 @@ function current(page) {
   return page.locator('nav[aria-label="Administration"] a[aria-current="page"]')
 }
 
+function sectionLink(page, slug) {
+  return sidebar(page).locator(`a[href="/admin/${slug}"]`)
+}
+
 async function consoleOpen(page) {
   await stubApi(page)
   await adminApi(page)
@@ -96,6 +100,46 @@ test('every administration page marks exactly one current link', async ({ page }
     await expect(current(page)).toHaveAttribute('href', `/admin/${slug}`)
     await expect(page.locator('[aria-current="page"]')).toHaveCount(1)
   }
+})
+
+test('a late answer drops omitted sections from a group that keeps its other links', async ({
+  page,
+}) => {
+  // Two reads of `/api/v1/meta` decide this screen: the instance's own answer on `HOST`
+  // opens the console, and the capabilities the screens gate on come from this app's
+  // origin. Holding only the latter leaves the first client paint with no answer, so the
+  // sidebar lists every section. Releasing it narrows the answer without `admin_topology`
+  // or `admin_protocol`; Overview and Audit keep Operations non-empty, so the group stays
+  // and only its inner list changes.
+  const features = FEATURES.filter(
+    (name) => name !== 'admin_topology' && name !== 'admin_protocol',
+  )
+  await stubApi(page, { features })
+  await adminApi(page)
+  let release
+  const held = new Promise((resolve) => {
+    release = resolve
+  })
+  await page.route(
+    (url) => url.pathname === '/api/v1/meta' && url.host !== HOST,
+    async (route) => {
+      await held
+      await route.fallback()
+    },
+  )
+  await signedIn(page)
+  await granted(page)
+  await page.goto('/admin/overview')
+  await hydrated(page)
+
+  await expect(sectionLink(page, 'system')).toBeVisible()
+  await expect(sectionLink(page, 'protocol')).toBeVisible()
+  release()
+
+  await expect(sectionLink(page, 'system')).toHaveCount(0)
+  await expect(sectionLink(page, 'protocol')).toHaveCount(0)
+  await expect(sectionLink(page, 'overview')).toBeVisible()
+  await expect(sectionLink(page, 'audit')).toBeVisible()
 })
 
 test('below xl the sidebar becomes a one-line disclosure naming the section', async ({ page }) => {
