@@ -51,7 +51,11 @@ async function stubMisskey(page) {
   // instance serves as `POST` only: a `GET` is a `405`.
   await page.route('**/api/meta', (route) => {
     const request = route.request()
-    probes.push({ method: request.method(), body: request.postData() })
+    probes.push({
+      method: request.method(),
+      body: request.postData(),
+      contentType: request.headers()['content-type'],
+    })
     if (request.method() !== 'POST') return route.fulfill({ status: 405, headers: CORS })
     return route.fulfill({
       headers: CORS,
@@ -117,13 +121,18 @@ test('a Misskey note draws its reaction map, takes a reaction, gives it back, an
   await page.goto(`/status/${HOST}/n1`)
   await hydrated(page)
 
-  // The probe spoke the method the instance serves, with the empty JSON body it expects.
-  expect(instance.probes).toContainEqual({ method: 'POST', body: '{}' })
-
   // The map the note reported, keyed the way Misskey spells each key: a Unicode emoji and a
-  // custom shortcode, each with its own count.
+  // custom shortcode, each with its own count. Awaiting it first is also what guarantees
+  // the probe settled: the note and its reactions only arrive once the session knows which
+  // protocol it is speaking.
   const heart = page.locator('[aria-label="❤️ reaction, 2"]')
   await expect(heart).toBeVisible()
+  // The probe spoke the method the instance serves, with the empty JSON body it expects.
+  expect(instance.probes).toContainEqual({
+    method: 'POST',
+    body: '{}',
+    contentType: 'application/json',
+  })
   await expect(page.locator('[aria-label=":blob: reaction, 1"]')).toBeVisible()
   // A Misskey note has no boost, so the control is not drawn rather than drawn and refused.
   await expect(page.locator('button[title="Boost to your followers"]')).toHaveCount(0)
