@@ -287,6 +287,19 @@ pub(super) async fn patience<F: std::future::Future>(
     }
 }
 
+/// Drops this page's answered extension question.
+///
+/// The answer describes the host of the session that asked it, and a screen reads it
+/// without naming a host: leaving it in place would answer the extension question for the
+/// account that arrives. What the host answered is still remembered in storage, because
+/// that is a fact about the server rather than about the account that is leaving, and it is
+/// the fallback a host that does not answer at all is read from.
+fn forget_extension_answer() {
+    EXTENSIONS.with_borrow_mut(|known| *known = None);
+    FEATURES.with_borrow_mut(|held| *held = None);
+    extensions_revision().update(|revision| *revision = revision.wrapping_add(1));
+}
+
 /// Forgets what was asked, for when the session changes under it.
 pub fn forget_extensions() {
     // The remembered answer belongs to the account that is leaving, not to the browser: a
@@ -295,9 +308,7 @@ pub fn forget_extensions() {
     if let Some(host) = session_host() {
         forget_support(&host);
     }
-    EXTENSIONS.with_borrow_mut(|known| *known = None);
-    FEATURES.with_borrow_mut(|held| *held = None);
-    extensions_revision().update(|revision| *revision = revision.wrapping_add(1));
+    forget_extension_answer();
 }
 
 #[cfg_attr(
@@ -628,8 +639,7 @@ fn build_live(instance: &Instance, token: &str) -> Result<Live, String> {
             // A painted page carries the answer in its island; only a document without
             // one (a static deploy, a client-side route) has to ask.
             if crate::state::bridge::capabilities::seeded().is_none() {
-                sdk.load_capabilities().await;
-                crate::state::bridge::capabilities::note_negotiated();
+                crate::state::bridge::capabilities::negotiate(&sdk);
             }
             probe_extensions().await;
         }
@@ -722,6 +732,21 @@ pub fn active_key() -> Option<String> {
     accounts::active()
 }
 
+/// Drops what a screen read about the account on show, for the one replacing it.
+///
+/// A switch and a sign-in both change whose account is on screen without rebuilding the
+/// document, and the SDK the browser keeps for each of its accounts survives a switch: the
+/// notifications page, the rail's cards, the extension answer and a staff role are all
+/// reads about one account that a view would otherwise keep showing for the next. The
+/// capability answer the document was painted with is not here: [`capabilities::seeded`]
+/// reads it only for the host whose session the island described.
+fn forget_account_views() {
+    notifications::forget();
+    sidebar::forget();
+    forget_extension_answer();
+    admin::forget_standing();
+}
+
 /// Show another account without signing out of this one.
 ///
 /// Reuses an already-installed SDK when present, or lazily installs the stored account
@@ -758,6 +783,9 @@ pub fn switch(key: &str) -> Result<(), String> {
     SDK.with_borrow_mut(|slot| *slot = Some(sdk));
     accounts::set_active(Some(key));
     forget_feed_id();
+    // The reads of the account that just left describe it, not the account arriving: the
+    // rail would otherwise paint its cards, its unread count and its capabilities.
+    forget_account_views();
     feed_ui().error.set(None);
     posts_ui().error.set(None);
     session::activate(&meta.host, &meta.token, &meta.id, &meta.acct);
@@ -789,8 +817,9 @@ pub fn forget(key: &str) {
                 provider::forget();
                 misskey::forget();
                 style::on_signed_out();
-                notifications::forget();
-                sidebar::forget();
+                forget_account_views();
+                // The session the island was painted for has ended, so its answer goes with
+                // it even on this host: the next sign-in asks its own instance.
                 capabilities::forget();
                 revision().update(|generation| *generation += 1);
             }
@@ -864,17 +893,26 @@ pub fn session_host() -> Option<String> {
     with_sdk(|sdk| sdk.state().session.get().map(|session| session.host))
 }
 
-/// The `(host, account_id)` an admin grant would be used for, if signed in.
+/// Which account is signed in, as the `(host, account_id)` pair.
 ///
-/// Granting needs both: the instance address decides where the token is sent, and the
-/// account id decides whose grant a later transport may read.
-pub fn admin_scope() -> Option<(String, String)> {
+/// The pair, not the id alone: two instances can hand out the same numeric id, so a screen
+/// that remembered only the id would keep one host's answer for the other host's account.
+#[must_use]
+pub fn session_identity() -> Option<(String, String)> {
     with_sdk(|sdk| {
         sdk.state()
             .session
             .get()
             .map(|session| (session.host, session.account_id))
     })
+}
+
+/// The `(host, account_id)` an admin grant would be used for, if signed in.
+///
+/// Granting needs both: the instance address decides where the token is sent, and the
+/// account id decides whose grant a later transport may read.
+pub fn admin_scope() -> Option<(String, String)> {
+    session_identity()
 }
 
 /// Forgets the signed-in account's admin grant.
@@ -1001,6 +1039,36 @@ mod tests {
         );
     }
 
+    /// One notification as the instance sends it, for the rail's read.
+    fn notice(id: &str) -> notifications::Notice {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "type": "favourite",
+            "created_at": "2026-11-07T12:00:00.000Z",
+            "account": { "id": "9", "acct": "grace" },
+        }))
+        .expect("a notification the client can read")
+    }
+
+    /// Puts the server-painted island in the document, returning the node to remove.
+    fn paint_island(capabilities: serde_json::Value) -> web_sys::Element {
+        let document = web_sys::window()
+            .expect("the tests run in a browser window")
+            .document()
+            .expect("the document is readable");
+        let island = document.create_element("div").expect("a div is created");
+        island.set_id("nodus-page");
+        island.set_text_content(Some(
+            &serde_json::json!({ "capabilities": capabilities }).to_string(),
+        ));
+        document
+            .body()
+            .expect("the body exists")
+            .append_child(&island)
+            .expect("the island is appended");
+        island
+    }
+
     #[test]
     fn signing_out_the_last_account_clears_its_in_memory_session() {
         reset();
@@ -1039,5 +1107,83 @@ mod tests {
 
         assert_eq!(account_list(), vec![broken]);
         assert_signed_out(&custom);
+    }
+
+    #[test]
+    fn switching_accounts_reads_the_capability_answer_of_the_host_on_screen() {
+        reset();
+        sign_in_account("stub.instance", "token-a", "1", "ada@stub.instance");
+        let first = active_key().expect("the signed-in account is the active one");
+
+        // The island is the answer the first paint gated on, painted for the account the
+        // document was served for: its own instance's surfaces.
+        let island = paint_island(serde_json::json!({
+            "contract": "0.1.0",
+            "provider": "nodus",
+            "features": ["admin", "moderation", "drive", "feed_accounts"],
+            "unknown": []
+        }));
+        capabilities::reread_island();
+        assert!(
+            capabilities::seeded().is_some(),
+            "the island carries an answer for the host it was painted for"
+        );
+
+        sign_in_account("other.instance", "token-b", "1", "bea@other.instance");
+        let second = active_key().expect("the second sign-in is the active one");
+
+        switch(&second).expect("the second account is live in this page");
+        assert!(
+            capabilities::seeded().is_none(),
+            "the island answered for the host that is no longer on screen"
+        );
+
+        // Back on the host the island was painted for, its answer is the one the first
+        // paint used: the SDK of that account never negotiated for itself.
+        switch(&first).expect("the first account is live in this page");
+        let restored = capabilities::seeded();
+        island.remove();
+        assert!(
+            restored.is_some_and(|at| at.knows_extensions()),
+            "the answer the document was painted with was dropped with the account that left"
+        );
+    }
+
+    #[test]
+    fn switching_accounts_drops_the_reads_of_the_account_that_left() {
+        reset();
+        // Two instances, the same numeric account id on both: the id alone cannot say
+        // which account is on screen.
+        sign_in_account("stub.instance", "token-a", "1", "ada@stub.instance");
+        let first = active_key().expect("the signed-in account is the active one");
+        sign_in_account("other.instance", "token-b", "1", "bea@other.instance");
+
+        // What the screens read for the account on screen: its instance serves the
+        // extension surface, and the rail has a notification to show.
+        settle("other.instance", true, vec!["admin".to_owned()]);
+        notifications::push(notice("5001"));
+        assert!(supports_extensions().get_untracked());
+        assert_eq!(notifications::items().get_untracked().len(), 1);
+        assert_eq!(notifications::available().get_untracked(), Some(true));
+
+        switch(&first).expect("the first account is still live in this page");
+
+        assert_eq!(
+            session_identity(),
+            Some(("stub.instance".to_owned(), "1".to_owned()))
+        );
+        assert!(
+            !supports_extensions().get_untracked(),
+            "the extension answer named the host that left"
+        );
+        assert!(
+            notifications::items().get_untracked().is_empty(),
+            "the rail kept the previous account's notifications"
+        );
+        assert_eq!(
+            notifications::available().get_untracked(),
+            None,
+            "the previous account's notification endpoint was still reported as present"
+        );
     }
 }

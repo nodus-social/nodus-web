@@ -13,7 +13,7 @@ use nodus_pages::pages::settings::migration::{
 };
 
 use crate::state::alive::Alive;
-use crate::state::bridge::{migration, revision, with_sdk};
+use crate::state::bridge::{migration, revision, session_identity, with_sdk};
 
 /// One alias as the card paints it: a resolved account says `@user` locally and
 /// `@user@host` remotely; an unresolved row says the actor URI this instance stored,
@@ -60,16 +60,41 @@ pub fn MigrationCard() -> impl IntoView {
     let (busy, set_busy) = signal(false);
     let (loaded, set_loaded) = signal(false);
     let (error, set_error) = signal(None::<String>);
+    // Which account the list belongs to. The card is not remounted by a switch — the screen
+    // it sits on stays — so the aliases read for the account that left would be the ones its
+    // buttons act on: a `DELETE` for one account's alias sent to the other account's
+    // instance.
+    let (asked, set_asked) = signal(None::<(String, String)>);
+    let identity = Signal::derive(move || {
+        revision.get();
+        session_identity()
+    });
 
-    let read = Callback::new(move |()| {
-        if busy.get_untracked() {
+    // One read per account. A card that remounts is a new card, not a new list, so the
+    // effect only runs while the answer for the account on show is still missing; a switch
+    // drops the previous account's list and asks the new one's instance.
+    Effect::new(move |_| {
+        let current = identity.get();
+        if asked.get_untracked() == current {
             return;
         }
+        set_asked.set(current.clone());
+        set_busy.set(false);
+        set_loaded.set(false);
+        set_error.set(None);
+        set_aliases.set(Vec::new());
+        let Some(wanted) = current else {
+            return;
+        };
         set_busy.set(true);
         let alive = alive;
         spawn_local(async move {
             let outcome = migration::aliases().await;
             alive.if_alive(|| {
+                // An answer for an account that is no longer on show describes nobody.
+                if asked.get_untracked().as_ref() != Some(&wanted) {
+                    return;
+                }
                 set_busy.set(false);
                 set_loaded.set(true);
                 match outcome {
@@ -81,14 +106,6 @@ pub fn MigrationCard() -> impl IntoView {
                 }
             });
         });
-    });
-
-    // One read when the session is there. A card that remounts is a new card, not a new
-    // list, so the effect only runs while the first answer is still missing.
-    Effect::new(move |_| {
-        if signed_in.get() && !loaded.get_untracked() {
-            read.run(());
-        }
     });
 
     let on_add_alias = Callback::new(move |acct: String| {

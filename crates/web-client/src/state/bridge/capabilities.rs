@@ -18,21 +18,34 @@
 //! rather than repeated. A page without the island (a static deploy, a client-side route,
 //! an answer that failed server-side) still negotiates, which is the fallback.
 
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+
 use leptos::prelude::*;
 use nodus_client_sdk::protocol::Protocol;
 use nodus_ui::capabilities::{Capabilities, Surface};
 
-use super::provider;
+use super::{WebSdk, provider};
 
 thread_local! {
     /// The island's answer, read once. `Some(None)` records that this document had none,
     /// so a static page does not re-parse the DOM on every read.
-    static SEEDED: std::cell::RefCell<Option<Option<Capabilities>>> =
-        const { std::cell::RefCell::new(None) };
+    static SEEDED: RefCell<Option<Option<Capabilities>>> = const { RefCell::new(None) };
+    /// The host whose session the island described, as it was when the island was read.
+    ///
+    /// The server paints the answer for the account that asked for the document, so it is
+    /// that account's instance's answer and not the browser's: see [`belongs_to_session`].
+    static SEED_HOST: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The SDK whose question is in flight.
+    ///
+    /// Held rather than a flag because one SDK can be asked by two paths at once (the
+    /// build that installed it and a sign-in that replaced the session under it), and the
+    /// second must not send a request the first already sent.
+    static ASKING: RefCell<Option<Weak<WebSdk>>> = const { RefCell::new(None) };
     /// Whether the negotiation this document started has landed. Created by
     /// [`install`] before the first mount, for the same reason the other counters are:
     /// a signal minted mid-render belongs to that render and is disposed with it.
-    static NEGOTIATED: std::cell::RefCell<Option<RwSignal<bool>>> = const { std::cell::RefCell::new(None) };
+    static NEGOTIATED: RefCell<Option<RwSignal<bool>>> = const { RefCell::new(None) };
 }
 
 /// Creates the signal [`serves`] watches for the negotiated answer.
@@ -55,21 +68,98 @@ pub(crate) fn note_negotiated() {
     negotiated().set(true);
 }
 
+/// Asks the account's instance what it serves, once per SDK at a time.
+///
+/// The answer is the SDK's own, which is what lets a screen read it for whichever account
+/// is on screen: [`seeded`] only ever speaks for the host the document was painted for.
+pub(super) fn negotiate(sdk: &Rc<WebSdk>) {
+    let asking = ASKING.with_borrow(|asking| {
+        asking
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .is_some_and(|asking| Rc::ptr_eq(&asking, sdk))
+    });
+    if asking {
+        return;
+    }
+    ASKING.with_borrow_mut(|asking| *asking = Some(Rc::downgrade(sdk)));
+    let sdk = Rc::clone(sdk);
+    wasm_bindgen_futures::spawn_local(async move {
+        sdk.load_capabilities().await;
+        ASKING.with_borrow_mut(|asking| *asking = None);
+        note_negotiated();
+    });
+}
+
+/// Settles the capability answer for a session a sign-in has just put on screen.
+///
+/// A sign-in replaces the session the document was painted for, and the island answered
+/// for that account's host: the SDK built for the account arriving took an answer that
+/// describes another instance (or was never asked at all), so it asks its own.
+pub(super) fn settle_session(sdk: &Rc<WebSdk>) {
+    if seeded().is_some() || !island_answered() {
+        return;
+    }
+    negotiate(sdk);
+}
+
+/// Whether the document's island carried an answer, whatever host it described.
+fn island_answered() -> bool {
+    SEEDED.with_borrow(|slot| matches!(slot, Some(Some(_))))
+}
+
 /// Drops the island's capability answer, for the session that painted it ending.
 ///
 /// `Some(None)` rather than `None`: the island is still in the document, and a lazy re-read
 /// would resurrect the previous account's answer.
 pub(super) fn forget() {
     SEEDED.with_borrow_mut(|slot| *slot = Some(None));
+    SEED_HOST.with_borrow_mut(|host| *host = None);
 }
 
-/// The capability answer the server painted into this document, if it painted one.
+/// Puts the island back to unread, for a test that has to watch the one read.
+#[cfg(test)]
+pub(super) fn reread_island() {
+    SEEDED.with_borrow_mut(|slot| *slot = None);
+    SEED_HOST.with_borrow_mut(|host| *host = None);
+}
+
+/// The capability answer the server painted into this document, if it painted one for the
+/// account on screen.
 ///
 /// Public to the bridge so `build_live` can skip the negotiation the island already
 /// answered; the read is lazy because the island is read before the mount replaces the
 /// node that holds it.
 pub(crate) fn seeded() -> Option<Capabilities> {
-    SEEDED.with(|slot| slot.borrow_mut().get_or_insert_with(read_island).clone())
+    read_seed();
+    if !belongs_to_session() {
+        return None;
+    }
+    SEEDED.with_borrow(Clone::clone).flatten()
+}
+
+/// Reads the island once, and remembers whose session it described.
+fn read_seed() {
+    SEEDED.with(|slot| {
+        if slot.borrow().is_some() {
+            return;
+        }
+        let answer = read_island();
+        let host = super::session_host();
+        SEED_HOST.with_borrow_mut(|known| *known = host);
+        *slot.borrow_mut() = Some(answer);
+    });
+}
+
+/// Whether the island's answer describes the account on screen.
+///
+/// The island is painted for the session that asked for the document, so its answer is
+/// about that account's instance and nobody else's: another host would be drawn with the
+/// surfaces the previous one advertised, and the SDK for the account arriving was never
+/// asked its own answer (the island stood in for it). A switch that stays on the host keeps
+/// the answer, because it is a fact about the server rather than about the account.
+fn belongs_to_session() -> bool {
+    SEED_HOST.with_borrow(|known| *known == super::session_host())
 }
 
 /// Reads `#nodus-page`'s `capabilities` value into the typed answer.

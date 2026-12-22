@@ -6,7 +6,7 @@
 
 use crate::router::{self, Route};
 use crate::shell;
-use crate::state::bridge::{init, revision, with_sdk};
+use crate::state::bridge::{init, revision, session_identity, with_sdk};
 use nodus_web::shared::screens::Screen;
 
 use leptos::prelude::*;
@@ -57,29 +57,48 @@ pub(crate) fn App() -> impl IntoView {
     let signed_in = screens.signed_in;
     let extensions = crate::state::bridge::supports_extensions();
 
+    // Who is on screen, as the `(host, account)` pair. A switch replaces the account without
+    // ending the session, so `signed_in` — which only moves when a session begins or ends —
+    // cannot tell the per-account reads below that they are describing an account that left.
+    let identity = Signal::derive(move || {
+        revision.get();
+        session_identity()
+    });
+
     // Who is signed in, as the rail card shows them. Held here rather than read from the
     // store, because the store only holds accounts some page has already drawn: the reader's
     // own profile is otherwise fetched by the screen that shows it.
     let profile = RwSignal::new(None::<nodus_ui::components::rail::ProfileCardData>);
 
-    // One fetch per session: `asked` remembers which account the rail has already asked
-    // about, so a revision that changes nothing does not become another request.
-    let asked = RwSignal::new(None::<String>);
+    // One fetch per identity: `asked` remembers which `(host, account)` the rail has
+    // already asked about, so a revision that changes nothing does not become another
+    // request. The pair and not the id alone, because two instances can hand out the same
+    // numeric id and the rail would then keep one host's card for the other's account.
+    let asked = RwSignal::new(None::<(String, String)>);
     Effect::new(move |_| {
         revision.get();
         let Some(session) = with_sdk(|sdk| sdk.state().session.get()) else {
             profile.set(None);
+            asked.set(None);
             return;
         };
+        let current = (session.host.clone(), session.account_id.clone());
+        if asked.get_untracked().as_ref() != Some(&current) {
+            // The card the rail holds belongs to the account that left, until this one's
+            // is read.
+            profile.set(None);
+            asked.set(None);
+        }
         let stored = with_sdk(|sdk| sdk.read_account(&session.account_id));
         if let Some(account) = stored {
+            asked.set(Some(current));
             profile.set(Some(profile_card(&account, &session.host)));
             return;
         }
-        if asked.get_untracked().as_deref() == Some(session.account_id.as_str()) {
+        if asked.get_untracked().as_ref() == Some(&current) {
             return;
         }
-        asked.set(Some(session.account_id.clone()));
+        asked.set(Some(current.clone()));
         let host = session.host.clone();
         let account_id = session.account_id.clone();
         leptos::task::spawn_local(async move {
@@ -87,6 +106,11 @@ pub(crate) fn App() -> impl IntoView {
             let Ok(account) = actions::account(&account_id).await else {
                 return;
             };
+            // A switch while the read ran has asked about another account, so this answer
+            // is not the one the rail is waiting for.
+            if asked.get_untracked().as_ref() != Some(&current) {
+                return;
+            }
             // Uppercase the account so every screen that shows this reader sees one copy
             // of them; the rail card is simply the first reader of that fact.
             dispatch(nodus_client_sdk::Command::AccountsUpserted {
@@ -96,20 +120,21 @@ pub(crate) fn App() -> impl IntoView {
         });
     });
 
-    // The cards are a read, so they fill once per document and then only on refresh: a rail
+    // The cards are a read, so they fill once per account and then only on refresh: a rail
     // that re-asked on every navigation would be a request per click for something that
-    // changes slower than a conversation does.
+    // changes slower than a conversation does. Keyed on the identity so a switch re-reads
+    // them — the bridge dropped the previous account's cards as it switched.
     Effect::new(move |_| {
-        if signed_in.get() {
+        if identity.get().is_some() {
             crate::state::bridge::sidebar::ensure_loaded();
         }
     });
 
     // Notifications are the rail's badge and a page of their own, so they are read once per
-    // document, like the rail's cards: a badge that re-asked on every click would cost a
+    // account, like the rail's cards: a badge that re-asked on every click would cost a
     // request per navigation to keep a number that changes when someone else acts.
     Effect::new(move |_| {
-        if signed_in.get() {
+        if identity.get().is_some() {
             crate::state::bridge::notifications::ensure_loaded();
         }
     });

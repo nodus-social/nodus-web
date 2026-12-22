@@ -14,9 +14,10 @@ use nodus_web::shared::account_state::Announcement;
 use wasm_bindgen::JsCast as _;
 
 use self::record::StoredSession;
+use super::capabilities;
 use super::feed::load_first_page;
 use super::misskey::MisskeyBridge;
-use super::{WebSdk, WebSdkError, feed_ui, handle, install, provider};
+use super::{WebSdk, WebSdkError, feed_ui, forget_account_views, handle, install, provider};
 
 mod record;
 /// What the signed-in account's own credentials document says about its staff role.
@@ -120,6 +121,12 @@ pub async fn sign_in(host: &str, token: &str) -> Result<(), String> {
             .map_err(|error| rejected(error.to_string()))?,
     };
 
+    // The token is the instance's to accept, and only then does the account on screen
+    // change: a rejected token leaves the session that is already here alone. Whatever was
+    // read for that session — the rail's cards, the notifications, the extension answer, a
+    // staff role — describes the account this sign-in replaces, and the document itself is
+    // not rebuilt to say so.
+    forget_account_views();
     install(&instance, token)?;
 
     let Some(sdk) = handle() else {
@@ -149,6 +156,9 @@ pub async fn sign_in(host: &str, token: &str) -> Result<(), String> {
     // After `sign_in`, because the account handle it returns is what a restored
     // session needs to display before its first request.
     save_session(&endpoint.host, token, &session);
+    // The document's island answered for the host that was on screen before this sign-in,
+    // so the account arriving has to hear its own instance's answer.
+    capabilities::settle_session(&sdk);
     // Tell the SSR host, so its documents can be painted for this account. Failure is
     // not an error the reader needs: the client works without a server session.
     announce_to_server(&endpoint.host, token);
