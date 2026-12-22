@@ -473,11 +473,11 @@ fn schedule_repaint() {
 /// `reactive_graph … Tried to access a reactive value that has already been disposed`,
 /// panic inside a task poll, and leave the executor unable to resume anything.
 ///
-/// The two counters installed here for the same reason must not instead be created under
-/// their own `Owner::new_root`: `new_root` makes itself the current owner and never puts the
-/// previous one back, so a counter first touched mid-render detaches the rest of that render
-/// and the capability answer provided above it falls out of scope — every gated tab is then
-/// drawn as if the instance served it.
+/// Every counter installed here for the same reason must not instead be created under a
+/// detached root: creating one mid-render makes it the current owner and never puts the
+/// previous one back, detaching the rest of that render and pushing the capability answer
+/// provided above it out of scope — every gated tab is then drawn as if the instance served
+/// it.
 pub fn install_reactive_root() {
     if REVISION.with_borrow(Option::is_none) {
         let revision = RwSignal::new(0_u64);
@@ -488,6 +488,8 @@ pub fn install_reactive_root() {
             *slot = Some(RwSignal::new(0_u64));
         }
     });
+    provider::install();
+    misskey::reactions::install();
     capabilities::install();
     admin::install();
     feed_ui();

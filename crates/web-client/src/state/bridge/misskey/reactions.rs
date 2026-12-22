@@ -32,17 +32,32 @@ thread_local! {
 
     /// `Some(false)` once the instance has said it has no reactions; `None` until asked.
     static SERVES: Cell<Option<bool>> = const { Cell::new(None) };
+
+    /// The counter derived signals watch so a tally arriving or a server answering repaints
+    /// them. Created by [`install`] before the first mount, never on first use: a counter
+    /// minted mid-render belongs to whichever card asked first and is disposed with it. A
+    /// detached root owner is no better — installing one makes it the current owner and
+    /// never puts the previous one back, detaching the rest of that render.
+    static REVISION: RefCell<Option<RwSignal<u64>>> = const { RefCell::new(None) };
+}
+
+/// Creates the reaction counter before any card can ask for it.
+///
+/// Called from [`super::super::install_reactive_root`] before the first mount, while no
+/// owner exists. This counter is bumped by a task that can land after the card that started
+/// it is gone, so a counter owned by that card would be disposed by then.
+pub(crate) fn install() {
+    REVISION.with_borrow_mut(|slot| {
+        if slot.is_none() {
+            *slot = Some(RwSignal::new(0_u64));
+        }
+    });
 }
 
 fn revision() -> RwSignal<u64> {
-    thread_local! {
-        /// A root of its own, for the same reason as the protocol counter: this one is
-        /// bumped by a task that can land after the card that started it is gone, and a
-        /// counter owned by that card would be disposed by then.
-        static ROOT: Owner = Owner::new_root(None);
-        static REVISION: RwSignal<u64> = ROOT.with(|root| root.with(|| RwSignal::new(0)));
-    }
-    REVISION.with(|revision| *revision)
+    REVISION
+        .with_borrow(|slot| *slot)
+        .expect("install_reactive_root() must run before the reaction question")
 }
 
 fn bump() {
@@ -188,4 +203,36 @@ pub(super) fn forget() {
     ASKED.with_borrow_mut(HashSet::clear);
     SERVES.with(|serves| serves.set(None));
     bump();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reading_the_reaction_gate_keeps_the_current_owner() {
+        install();
+        let tree = Owner::new();
+        tree.with(|| {
+            let before = Owner::current().expect("an owner is current");
+            let _ = serves().get_untracked();
+            let after = Owner::current().expect("the owner outlives the read");
+            assert_eq!(
+                before, after,
+                "reading the reaction gate must not detach the component tree"
+            );
+        });
+    }
+
+    #[test]
+    fn install_keeps_one_reaction_counter() {
+        install();
+        let first = revision();
+        install();
+        assert_eq!(
+            first,
+            revision(),
+            "installing twice must not replace the counter"
+        );
+    }
 }

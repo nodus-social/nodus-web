@@ -226,8 +226,8 @@ pub fn ensure_standing() {
 ///
 /// Called from [`super::install_reactive_root`] before the first mount, while no owner
 /// exists. A counter created on first use is owned by whichever screen asks first and is
-/// disposed with that screen; creating one under a detached `Owner::new_root` mid-render is
-/// no better, because `new_root` also makes itself the current owner, so the rest of that
+/// disposed with that screen; creating one under a detached root owner mid-render is no
+/// better, because that root also makes itself the current owner, so the rest of that
 /// render can no longer see the capability answer provided above it.
 pub fn install() {
     STANDING_REVISION.with_borrow_mut(|slot| {

@@ -43,18 +43,33 @@ thread_local! {
     /// awaited by every waiter while the instance is asked exactly once.
     #[cfg(target_arch = "wasm32")]
     static PROBING: RefCell<Option<(String, js_sys::Promise)>> = const { RefCell::new(None) };
+
+    /// The counter derived signals watch so a probe landing repaints them.
+    ///
+    /// Created by [`install`] before the first mount, never on first use: a counter minted
+    /// mid-render belongs to whichever card asked first and is disposed with it. A detached
+    /// root owner is no better — installing one makes it the current owner and never puts
+    /// the previous one back, detaching the rest of that render.
+    static REVISION: RefCell<Option<RwSignal<u64>>> = const { RefCell::new(None) };
+}
+
+/// Creates the protocol counter before any screen can ask for it.
+///
+/// Called from [`super::install_reactive_root`] before the first mount, while no owner
+/// exists. The counter outlives whichever card happens to paint first, so it cannot be
+/// created lazily inside one.
+pub(super) fn install() {
+    REVISION.with_borrow_mut(|slot| {
+        if slot.is_none() {
+            *slot = Some(RwSignal::new(0_u64));
+        }
+    });
 }
 
 fn revision() -> RwSignal<u64> {
-    thread_local! {
-        /// A root of its own, deliberately detached from the component tree: the counter
-        /// outlives whichever card happens to paint first. Held in an arena owned by the
-        /// card that created it, the counter would be disposed with that card, and the
-        /// next card to ask which protocol it is reading would panic.
-        static ROOT: Owner = Owner::new_root(None);
-        static REVISION: RwSignal<u64> = ROOT.with(|root| root.with(|| RwSignal::new(0)));
-    }
-    REVISION.with(|revision| *revision)
+    REVISION
+        .with_borrow(|slot| *slot)
+        .expect("install_reactive_root() must run before the protocol question")
 }
 
 /// The protocol the session is talking to, as a signal a view can depend on.
@@ -233,4 +248,36 @@ async fn post_json(url: &str) -> Option<serde_json::Value> {
     }
     let body = response.binary().await.ok()?;
     serde_json::from_slice(&body).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reading_the_protocol_keeps_the_current_owner() {
+        install();
+        let tree = Owner::new();
+        tree.with(|| {
+            let before = Owner::current().expect("an owner is current");
+            let _ = protocol().get_untracked();
+            let after = Owner::current().expect("the owner outlives the read");
+            assert_eq!(
+                before, after,
+                "reading the protocol must not detach the component tree"
+            );
+        });
+    }
+
+    #[test]
+    fn install_keeps_one_protocol_counter() {
+        install();
+        let first = revision();
+        install();
+        assert_eq!(
+            first,
+            revision(),
+            "installing twice must not replace the counter"
+        );
+    }
 }
