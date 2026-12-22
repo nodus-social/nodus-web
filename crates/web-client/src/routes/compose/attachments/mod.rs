@@ -370,13 +370,13 @@ pub fn Attachments(
     let describe = Callback::new(move |(id, text): (String, String)| {
         spawn_local(async move {
             match actions::update_media(&id, &text).await {
-                Ok(updated) => {
+                Ok(updated) => alive.if_alive(|| {
                     media.update(|list| {
                         if let Some(slot) = list.iter_mut().find(|item| item.id == updated.id) {
                             *slot = updated;
                         }
                     });
-                }
+                }),
                 Err(message) => alive.if_alive(|| set_error.set(Some(message))),
             }
         });

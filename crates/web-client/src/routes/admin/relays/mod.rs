@@ -58,13 +58,13 @@ pub fn Relays() -> impl IntoView {
         set_write_error.set(None);
         spawn_local(async move {
             match admin::subscribe_relay(&typed).await {
-                Ok(relay) => {
+                Ok(relay) => alive.if_alive(|| {
                     set_items.update(|rows| rows.push(row(relay)));
                     set_inbox.set(String::new());
-                }
-                Err(message) => set_write_error.set(Some(sentence(message))),
+                }),
+                Err(message) => alive.if_alive(|| set_write_error.set(Some(sentence(message)))),
             }
-            set_busy.set(false);
+            alive.if_alive(|| set_busy.set(false));
         });
     });
 
@@ -75,13 +75,17 @@ pub fn Relays() -> impl IntoView {
         set_write_error.set(None);
         spawn_local(async move {
             match admin::unsubscribe_relay(&id).await {
-                Ok(()) => set_items.update(|rows| rows.retain(|row| row.id != id)),
+                Ok(()) => {
+                    alive.if_alive(|| set_items.update(|rows| rows.retain(|row| row.id != id)))
+                }
                 // The row stays: the instance refused the removal, so the relay is still
                 // subscribed, and a list that dropped it would be the screen lying.
-                Err(message) => set_write_error.set(Some(sentence(message))),
+                Err(message) => alive.if_alive(|| set_write_error.set(Some(sentence(message)))),
             }
-            set_confirming.set(None);
-            set_busy.set(false);
+            alive.if_alive(|| {
+                set_confirming.set(None);
+                set_busy.set(false);
+            });
         });
     });
 

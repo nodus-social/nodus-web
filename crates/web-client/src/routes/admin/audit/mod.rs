@@ -26,20 +26,35 @@ pub fn Audit() -> impl IntoView {
     let (error, set_error) = signal(None::<String>);
     let alive = Alive::new();
 
-    // The filter is the read: the instance decides which rows match it.
+    // The filter is the read: the instance decides which rows match it. A read that comes
+    // back after the moderator has changed the filter is dropped rather than painted: the
+    // rows must belong to the filter the screen now shows.
     Effect::new(move |_| {
         revision.get();
         let filter = query.get();
         set_busy.set(true);
         spawn_local(async move {
-            match admin::audit(&filter).await {
+            let answer = admin::audit(&filter).await;
+            let current = || query.get_untracked() == filter;
+            match answer {
                 Ok(list) => alive.if_alive(|| {
+                    if !current() {
+                        return;
+                    }
                     set_entries.set(list);
                     set_error.set(None);
                 }),
-                Err(message) => alive.if_alive(|| set_error.set(Some(message))),
+                Err(message) => alive.if_alive(|| {
+                    if current() {
+                        set_error.set(Some(message));
+                    }
+                }),
             }
-            alive.if_alive(|| set_busy.set(false));
+            alive.if_alive(|| {
+                if current() {
+                    set_busy.set(false);
+                }
+            });
         });
     });
 

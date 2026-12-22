@@ -103,21 +103,23 @@ pub fn Domains() -> impl IntoView {
         set_error.set(None);
         spawn_local(async move {
             match admin::create_domain_allow(&name).await {
-                Ok(entry) => {
+                Ok(entry) => alive.if_alive(|| {
                     set_domain.set(String::new());
                     set_items.update(|list| list.push(entry));
-                }
-                Err(message) => set_error.set(Some(message)),
+                }),
+                Err(message) => alive.if_alive(|| set_error.set(Some(message))),
             }
-            set_busy.set(false);
+            alive.if_alive(|| set_busy.set(false));
         });
     });
 
     let withdraw = Callback::new(move |id: String| {
         spawn_local(async move {
             match admin::delete_domain_allow(&id).await {
-                Ok(()) => set_items.update(|list| list.retain(|item| item.id != id)),
-                Err(message) => set_error.set(Some(message)),
+                Ok(()) => {
+                    alive.if_alive(|| set_items.update(|list| list.retain(|item| item.id != id)))
+                }
+                Err(message) => alive.if_alive(|| set_error.set(Some(message))),
             }
         });
     });
@@ -134,13 +136,13 @@ pub fn Domains() -> impl IntoView {
         set_block_error.set(None);
         spawn_local(async move {
             match admin::delete_remote_block(&host).await {
-                Ok(()) => {
+                Ok(()) => alive.if_alive(|| {
                     set_confirming.set(None);
                     set_blocks.update(|list| list.retain(|block| block.host != host));
-                }
-                Err(message) => set_block_error.set(Some(message)),
+                }),
+                Err(message) => alive.if_alive(|| set_block_error.set(Some(message))),
             }
-            set_block_busy.set(false);
+            alive.if_alive(|| set_block_busy.set(false));
         });
     });
 
@@ -150,13 +152,13 @@ pub fn Domains() -> impl IntoView {
         set_block_error.set(None);
         spawn_local(async move {
             match admin::export_block_list(&format).await {
-                Ok(bytes) => {
+                Ok(bytes) => alive.if_alive(|| {
                     let name = format!("domain-blocks.{format}");
                     if let Err(message) = save_bytes(&bytes, &name) {
                         set_block_error.set(Some(message));
                     }
-                }
-                Err(message) => set_block_error.set(Some(message)),
+                }),
+                Err(message) => alive.if_alive(|| set_block_error.set(Some(message))),
             }
         });
     });
