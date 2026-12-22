@@ -66,11 +66,13 @@ fn install_links() {
         }
         let handler = LinkHandler::new(|event: web_sys::MouseEvent| {
             if event.default_prevented()
-                || event.button() != 0
-                || event.meta_key()
-                || event.ctrl_key()
-                || event.shift_key()
-                || event.alt_key()
+                || !is_plain_click(
+                    event.button(),
+                    event.meta_key(),
+                    event.ctrl_key(),
+                    event.shift_key(),
+                    event.alt_key(),
+                )
             {
                 return;
             }
@@ -86,8 +88,11 @@ fn install_links() {
             let Some(href) = anchor.get_attribute("href") else {
                 return;
             };
-            let path = href.split(['?', '#']).next().unwrap_or_default();
-            if !is_internal(path) {
+            if !should_route(
+                &href,
+                anchor.has_attribute("download"),
+                anchor.get_attribute("target").as_deref(),
+            ) {
                 return;
             }
             event.prevent_default();
@@ -103,15 +108,40 @@ fn install_links() {
 
 /// Whether `path` is a screen this app renders.
 ///
-/// The shared-post page (`/s/…`) is server-rendered and the API lives under `/api`; both
-/// must be left to the browser, or the app would try to render a page it does not have.
+/// `/auth` and `/auth/…` are the instance's own server-rendered sign-in and two-factor
+/// pages, `/s/…` is the server-rendered shared-post page, and `/api`, `/healthz` and
+/// `/readyz` are the instance's API and probes. All of them must be left to the browser:
+/// the route table does not name them, so routing one would fall through to `/home`.
 fn is_internal(path: &str) -> bool {
     path.starts_with('/')
         && !path.starts_with("//")
+        && path != "/auth"
+        && !path.starts_with("/auth/")
         && !path.starts_with("/api")
         && !path.starts_with("/s/")
         && !path.starts_with("/healthz")
         && !path.starts_with("/readyz")
+}
+
+/// Whether a click on a link with this `href` and these attributes belongs to the SPA.
+///
+/// The path is checked without its query string or fragment. A `download` link and a
+/// `target` other than this browsing context (`_self`, or no target at all) ask the browser
+/// for a file or another tab, which a history push cannot provide.
+fn should_route(href: &str, download: bool, target: Option<&str>) -> bool {
+    let path = href.split(['?', '#']).next().unwrap_or_default();
+    is_internal(path)
+        && !download
+        && target.is_none_or(|target| target.is_empty() || target == "_self")
+}
+
+/// Whether a click is an unmodified primary-button press.
+///
+/// A modified or non-primary click is the browser's: the `href` is real, so
+/// <kbd>ctrl</kbd>/<kbd>cmd</kbd>-click, middle-click and "open in new tab" must keep
+/// working.
+fn is_plain_click(button: i16, meta: bool, ctrl: bool, shift: bool, alt: bool) -> bool {
+    button == 0 && !meta && !ctrl && !shift && !alt
 }
 
 /// Navigates to `to`, pushing a history entry so the URL and the back button work.
@@ -170,12 +200,13 @@ fn current_url() -> Option<String> {
     reason = "Leptos listeners receive the event by value"
 )]
 pub fn link(event: MouseEvent, to: Route) {
-    if event.button() != 0
-        || event.meta_key()
-        || event.ctrl_key()
-        || event.shift_key()
-        || event.alt_key()
-    {
+    if !is_plain_click(
+        event.button(),
+        event.meta_key(),
+        event.ctrl_key(),
+        event.shift_key(),
+        event.alt_key(),
+    ) {
         return;
     }
     event.prevent_default();
@@ -199,4 +230,67 @@ fn current_pathname() -> String {
 pub fn query_param(name: &str) -> Option<String> {
     let search = web_sys::window()?.location().search().ok()?;
     crate::shared::router::parse_query_param(&search, name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_internal, is_plain_click, should_route};
+
+    #[test]
+    fn the_instances_auth_pages_are_left_to_the_browser() {
+        assert!(!is_internal("/auth"));
+        assert!(!is_internal("/auth/2fa"));
+        assert!(!is_internal("/auth/login"));
+        assert!(!should_route("/auth/2fa", false, None));
+        // The exclusion is `/auth` itself or below it, not every path starting with the
+        // word: a screen whose name merely starts with `auth` is still the app's.
+        assert!(is_internal("/authors"));
+    }
+
+    #[test]
+    fn server_rendered_api_and_off_origin_paths_are_left_to_the_browser() {
+        for path in [
+            "/api/v1/meta",
+            "/s/abc",
+            "/healthz",
+            "/readyz",
+            "//evil.example/home",
+            "https://example.com/home",
+        ] {
+            assert!(!is_internal(path), "{path} is not internal");
+        }
+        for path in ["/home", "/settings/two-factor", "/@ada", "/oauth/callback"] {
+            assert!(is_internal(path), "{path} is internal");
+        }
+    }
+
+    #[test]
+    fn downloads_and_other_browsing_contexts_are_left_to_the_browser() {
+        assert!(!should_route("/settings/export", true, None));
+        assert!(!should_route("/settings/export", true, Some("_self")));
+        assert!(!should_route("/drive", false, Some("_blank")));
+        assert!(!should_route("/drive", false, Some("named-window")));
+        assert!(should_route("/drive", false, None));
+        assert!(should_route("/drive", false, Some("")));
+        assert!(should_route("/drive", false, Some("_self")));
+    }
+
+    #[test]
+    fn a_query_or_fragment_does_not_hide_an_excluded_path() {
+        assert!(!should_route("/auth/2fa?from=settings", false, None));
+        assert!(!should_route("/auth/login#code", false, None));
+        assert!(should_route("/search?q=%23rust", false, None));
+        assert!(should_route("/settings/two-factor#security", false, None));
+    }
+
+    #[test]
+    fn modified_and_non_primary_clicks_are_left_to_the_browser() {
+        assert!(is_plain_click(0, false, false, false, false));
+        assert!(!is_plain_click(1, false, false, false, false));
+        assert!(!is_plain_click(2, false, false, false, false));
+        assert!(!is_plain_click(0, true, false, false, false));
+        assert!(!is_plain_click(0, false, true, false, false));
+        assert!(!is_plain_click(0, false, false, true, false));
+        assert!(!is_plain_click(0, false, false, false, true));
+    }
 }

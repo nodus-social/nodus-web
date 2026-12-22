@@ -211,10 +211,26 @@ test('two-factor opens the page that the instance itself serves', async ({ page 
 
   // The section is a door to the instance's own HTML settings, which is where the
   // password login proves the second factor; this app draws no state of its own.
-  const open = page.getByRole('link', { name: "Open this instance's two-factor settings" })
+  const open = page.getByRole('link', { name: "Open this instance’s two-factor settings" })
   await expect(open).toBeVisible()
   await expect(open).toHaveAttribute('href', '/auth/2fa')
-  await expect(page.getByText("asked for by the instance's login")).toBeVisible()
+  await expect(page.getByText("asked for by the instance’s login")).toBeVisible()
+
+  // The door is the instance's server-rendered page, so the click must be a full document
+  // navigation. The SPA router intercepting it would push `/home` and lose the page.
+  await page.route('**/auth/2fa', (route) =>
+    route.fulfill({
+      body: '<!doctype html><title>Two-factor settings</title><h1>Two-factor settings</h1>',
+      contentType: 'text/html',
+    }),
+  )
+  const document = page.waitForRequest(
+    (request) => request.isNavigationRequest() && request.url().endsWith('/auth/2fa'),
+  )
+  await open.click()
+  await document
+  await expect(page).toHaveURL(/\/auth\/2fa$/)
+  await expect(page.getByRole('heading', { name: 'Two-factor settings' })).toBeVisible()
 })
 
 test('the export download asks the instance with the bearer token', async ({ page }) => {
