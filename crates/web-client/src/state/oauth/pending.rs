@@ -24,28 +24,34 @@ const PENDING_KEY: &str = "nodus-oauth/4";
 /// so neither is ever logged or displayed.
 /// What the flow is for.
 ///
-/// A sign-in replaces the session; an admin grant only adds a second token, so the
-/// callback has to know which of the two it is finishing.
+/// A sign-in replaces the session; an admin grant only adds a second token, and a push
+/// upgrade replaces this browser's token for the same account, so the callback has to know
+/// which of the three it is finishing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Purpose {
     /// The ordinary sign-in.
     SignIn,
     /// Asking for `admin:read admin:write` on top of an existing session.
     Admin,
+    /// Asking the existing session for the standard scopes, including `push`, without
+    /// signing out.
+    PushUpgrade,
 }
 
 impl Purpose {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::SignIn => "sign-in",
             Self::Admin => "admin",
+            Self::PushUpgrade => "push-upgrade",
         }
     }
 
-    fn parse(value: &str) -> Option<Self> {
+    pub(super) fn parse(value: &str) -> Option<Self> {
         match value {
             "sign-in" => Some(Self::SignIn),
             "admin" => Some(Self::Admin),
+            "push-upgrade" => Some(Self::PushUpgrade),
             _ => None,
         }
     }

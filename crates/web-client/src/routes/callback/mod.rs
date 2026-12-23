@@ -41,12 +41,24 @@ pub fn Callback() -> impl IntoView {
                     // that is not an internal absolute path is ignored rather than passed
                     // to the history API.
                     Ok(()) => match finished.return_to.as_deref() {
-                        Some(path) if path.starts_with('/') && !path.starts_with("//") => {
-                            navigate_href(path);
-                        }
+                        Some(path) if oauth::safe_return_to(path) => navigate_href(path),
                         _ => navigate(Route::Settings(crate::router::SECTION_DEFAULT.to_owned())),
                     },
                     Err(message) => alive.if_alive(|| error.set(Some(message))),
+                }
+            }
+            Ok(finished) if finished.purpose == oauth::Purpose::PushUpgrade => {
+                let destination = push_destination(finished.return_to.as_deref());
+                // Not `sign_in`: a scope the reader asked to add must not be able to sign
+                // them in as whoever answered the instance's consent page.
+                match bridge::sign_in_same_account(&finished.host, &finished.token).await {
+                    Ok(()) => navigate_href(&destination),
+                    Err(message) => alive.if_alive(|| {
+                        bridge::push::record_upgrade_failure(&bridge::push::upgrade_failure(
+                            &message,
+                        ));
+                        navigate_href(&destination);
+                    }),
                 }
             }
             Ok(finished) => {
@@ -59,7 +71,15 @@ pub fn Callback() -> impl IntoView {
                     Err(message) => alive.if_alive(|| error.set(Some(message))),
                 }
             }
-            Err(message) => alive.if_alive(|| error.set(Some(message))),
+            Err(failure) if failure.purpose == Some(oauth::Purpose::PushUpgrade) => {
+                alive.if_alive(|| {
+                    bridge::push::record_upgrade_failure(&bridge::push::upgrade_failure(
+                        &failure.message,
+                    ));
+                    navigate_href(&push_destination(failure.return_to.as_deref()));
+                });
+            }
+            Err(failure) => alive.if_alive(|| error.set(Some(failure.message))),
         }
     });
 
@@ -74,6 +94,16 @@ pub fn Callback() -> impl IntoView {
     }
 }
 
+/// Where a push upgrade returns: the screen that asked when the pending record carried a
+/// safe in-app path, otherwise notification settings. The current session is still on
+/// screen during the upgrade, so a refusal must land back there rather than on a dead end.
+fn push_destination(return_to: Option<&str>) -> String {
+    match return_to {
+        Some(path) if oauth::safe_return_to(path) => path.to_owned(),
+        _ => Route::Settings("notifications".to_owned()).path(),
+    }
+}
+
 /// Rewrites the address bar to the bare callback path, dropping `?code=…`.
 ///
 /// The code is single-use and must not survive a reload, a bookmark or a shared URL.
@@ -85,5 +115,28 @@ fn strip_query() {
             let path = Route::OauthCallback.path();
             let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&path));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::push_destination;
+    use crate::router::Route;
+
+    #[test]
+    fn a_push_upgrade_returns_to_the_path_that_asked() {
+        let asked = Route::Settings("notifications".to_owned()).path();
+        assert_eq!(push_destination(Some(&asked)), asked);
+    }
+
+    #[test]
+    fn a_missing_or_external_return_path_falls_back_to_notification_settings() {
+        let fallback = Route::Settings("notifications".to_owned()).path();
+        assert_eq!(push_destination(None), fallback);
+        assert_eq!(push_destination(Some("//evil.example/settings")), fallback);
+        assert_eq!(
+            push_destination(Some("https://evil.example/settings")),
+            fallback
+        );
     }
 }

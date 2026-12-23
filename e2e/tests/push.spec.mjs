@@ -15,7 +15,7 @@
 
 import { expect, test } from '@playwright/test'
 
-import { FEATURES, hydrated, signedIn, status, stubApi } from '../fixtures.mjs'
+import { FEATURES, account, hydrated, otherAccount, signedIn, status, stubApi } from '../fixtures.mjs'
 
 /** A real-looking uncompressed P-256 point: `0x04` then 64 bytes. 65 bytes is the length
  * `applicationServerKey` insists on, so a decoder that drops or adds a byte fails loudly. */
@@ -133,7 +133,9 @@ async function instanceWithKey(page, { publicKey = SERVER_KEY } = {}) {
 /**
  * The subscription endpoint, with the verb behaviour the server actually has: 404 until a row
  * exists, `POST` stores and answers the row, `PUT` answers the row, `DELETE` answers 204.
- * `denied` makes `GET` answer the 403 a token without the `push` scope gets.
+ * `denied` makes `GET` answer the 403 a token without the `push` scope gets. It can be a
+ * predicate of the GET count, so a test can refuse the first read and answer later reads
+ * once the upgrade has stored a new token.
  */
 async function subscriptionApi(page, { row = null, refuse = null, denied = false } = {}) {
   const calls = { gets: 0, posts: [], puts: [], deletes: [], order: [] }
@@ -142,7 +144,8 @@ async function subscriptionApi(page, { row = null, refuse = null, denied = false
     const method = request.method()
     if (method === 'GET') {
       calls.gets += 1
-      if (denied) {
+      const refused = typeof denied === 'function' ? denied(calls.gets) : denied
+      if (refused) {
         return route.fulfill({
           status: 403,
           headers: { 'access-control-allow-origin': '*' },
@@ -185,6 +188,48 @@ async function subscriptionApi(page, { row = null, refuse = null, denied = false
 
 const toggle = (page) => page.getByLabel('Push notifications in this browser')
 const kind = (page, label) => page.getByLabel(label, { exact: true })
+
+/**
+ * Answer the instance's OAuth endpoints for a push-scope upgrade.
+ *
+ * `authorize = 'refuse'` makes the instance redirect back with `error=access_denied`;
+ * the default approves with a code and a new token. The scopes the client asked for are
+ * recorded so the test can prove the upgrade requested `push`.
+ */
+async function pushAuth(page, { authorize = 'grant', token = 'upgraded-token' } = {}) {
+  const asked = []
+  await page.route('**/api/v1/apps', (route) =>
+    route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: { id: '1', client_id: 'stub-client', client_secret: 'stub-secret' },
+    }),
+  )
+  await page.route('**/oauth/authorize**', (route) => {
+    const url = new URL(route.request().url())
+    const state = url.searchParams.get('state') ?? ''
+    asked.push({ scope: url.searchParams.get('scope') ?? '', state })
+    const query =
+      authorize === 'refuse'
+        ? `error=access_denied&state=${state}`
+        : `code=stub-code&state=${state}`
+    return route.fulfill({
+      status: 303,
+      headers: { location: `http://127.0.0.1:4173/oauth/callback?${query}` },
+    })
+  })
+  await page.route('**/oauth/token', (route) =>
+    route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: {
+        access_token: token,
+        token_type: 'bearer',
+        scope: 'read write follow push',
+        created_at: 0,
+      },
+    }),
+  )
+  return asked
+}
 
 // The primary path: the instance document publishes the key, which becomes true on the lab
 // after the next rebuild of `nodus-api`. Everything below runs against the fake because no
@@ -297,19 +342,77 @@ test('a refused delete keeps the browser subscription', async ({ page }) => {
   await expect(toggle(page)).toBeChecked()
 })
 
-test('a token from before push was a scope is told to sign in again', async ({ page }) => {
+test('a token without the push scope starts the upgrade and keeps the session on refusal', async ({
+  page,
+}) => {
   await fakePush(page)
   await stubApi(page, { features: [...FEATURES, 'push'], statuses: [status()] })
   await instanceWithKey(page)
   await subscriptionApi(page, { denied: true })
   await signedIn(page)
+  const asked = await pushAuth(page, { authorize: 'refuse' })
   await page.goto('/settings/notifications')
   await hydrated(page)
 
-  // The 403 means the stored token predates the push scope; the card names the action that
-  // fixes it instead of printing the SDK's generic "token rejected" sentence.
-  await expect(page.getByText(/This sign-in did not grant push notifications/)).toBeVisible()
-  await expect(page.getByText('token rejected')).toHaveCount(0)
+  // The 403 starts the instance's own consent page with the standard scopes including
+  // `push`. Denying returns to the card rather than leaving the reader on a dead end, and
+  // the session already stored in this browser is untouched.
+  await expect(page.getByText(/Push notifications are still off:/)).toBeVisible({ timeout: 15000 })
+  await expect(page.getByRole('button', { name: 'Allow push notifications' })).toBeVisible()
+  expect(asked).toHaveLength(1)
+  expect(asked[0].scope.split(' ')).toContain('push')
+  expect(await page.evaluate(() => localStorage.getItem('nodus.session'))).toContain('stub-token')
+})
+
+test('a granted push upgrade stores the new token and returns to notification settings', async ({
+  page,
+}) => {
+  await fakePush(page)
+  await stubApi(page, { features: [...FEATURES, 'push'], statuses: [status()] })
+  await instanceWithKey(page)
+  const calls = await subscriptionApi(page, { denied: (gets) => gets === 1 })
+  await signedIn(page)
+  const asked = await pushAuth(page, { token: 'upgraded-token' })
+  await page.goto('/settings/notifications')
+  await hydrated(page)
+
+  // The upgrade exchanges the code, verifies and stores the new token through sign-in (so
+  // the SSR cookie is announced too), returns to Settings → Notifications, and the card
+  // re-reads the push state with the new grant to offer the toggle again.
+  await expect(toggle(page)).toBeEnabled({ timeout: 15000 })
+  await expect(page).toHaveURL(/\/settings\/notifications$/)
+  expect(await page.evaluate(() => localStorage.getItem('nodus.session'))).toContain('upgraded-token')
+  expect(calls.gets).toBeGreaterThanOrEqual(2)
+  expect(asked).toHaveLength(1)
+  expect(asked[0].scope.split(' ')).toContain('push')
+})
+
+test('a consent granted by another account leaves the signed-in session alone', async ({
+  page,
+}) => {
+  await fakePush(page)
+  await stubApi(page, { features: [...FEATURES, 'push'], statuses: [status()] })
+  await instanceWithKey(page)
+  await subscriptionApi(page, { denied: true })
+  await signedIn(page)
+  await pushAuth(page, { token: 'other-account-token' })
+  // The instance's consent page answers for whoever that browser is logged in as there. The
+  // token it hands back names a different account, and an upgrade that installed it would
+  // sign the reader in as somebody they never asked to be.
+  await page.route('**/api/v1/accounts/verify_credentials', (route) => {
+    const authorization = route.request().headers()['authorization'] ?? ''
+    return route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: authorization.includes('other-account-token') ? otherAccount : account,
+    })
+  })
+  await page.goto('/settings/notifications')
+  await hydrated(page)
+
+  await expect(page.getByText(/approved a different account/)).toBeVisible({ timeout: 15000 })
+  const stored = await page.evaluate(() => localStorage.getItem('nodus.session'))
+  expect(stored).toContain('stub-token')
+  expect(stored).not.toContain('other-account-token')
 })
 
 test('a client the instance published no key to is told so, and offered no toggle', async ({

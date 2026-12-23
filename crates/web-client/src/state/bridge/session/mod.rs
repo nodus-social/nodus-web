@@ -6,6 +6,7 @@
 //! sites keep saying `bridge::sign_in` and friends.
 
 use leptos::prelude::*;
+use nodus_client_core::model::Account;
 use nodus_client_sdk::instance_api::{Instance, InstanceApi};
 use nodus_client_sdk::protocol::Protocol;
 use nodus_client_sdk::state::Session;
@@ -22,6 +23,9 @@ use super::{WebSdk, WebSdkError, feed_ui, forget_account_views, handle, install,
 mod record;
 /// What the signed-in account's own credentials document says about its staff role.
 pub(super) mod staff;
+mod upgrade;
+
+pub use self::upgrade::sign_in_same_account;
 
 /// Re-establishes a stored session without blocking the first paint.
 ///
@@ -76,6 +80,32 @@ fn adopt(stored: &StoredSession) {
     super::style::on_account_activated(&stored.host, &stored.account_id);
 }
 
+/// Asks the instance which account `token` belongs to, in the dialect it speaks.
+///
+/// The probe runs on a throwaway transport, so a token the instance refuses never reaches
+/// the session already on screen. `protocol` is passed in because the caller needs it again
+/// after the answer: `sdk.sign_in` proves the token a second time, through the SDK.
+async fn probe_account(
+    instance: &Instance,
+    token: &str,
+    protocol: Protocol,
+) -> Result<Account, String> {
+    let rejected = |error: String| format!("The instance rejected this token: {error}");
+    match protocol {
+        Protocol::Misskey => {
+            let bridge = MisskeyBridge::with_transport(instance, token, GlooTransport::new());
+            bridge
+                .verify_credentials()
+                .await
+                .map_err(|error| rejected(error.to_string()))
+        }
+        Protocol::Nodus | Protocol::Mastodon => BrowserInstance::new(instance, token)
+            .verify_credentials()
+            .await
+            .map_err(|error| rejected(error.to_string())),
+    }
+}
+
 /// Signs in with a pasted token and loads the first page of the feed.
 ///
 /// The token is verified against the instance on a throwaway transport *before*
@@ -106,20 +136,7 @@ pub async fn sign_in(host: &str, token: &str) -> Result<(), String> {
     // session installs, started once here and awaited.
     provider::watch(&instance);
     let protocol = provider::ensure().await;
-    let rejected = |error: String| format!("The instance rejected this token: {error}");
-    let account = match protocol {
-        Protocol::Misskey => {
-            let bridge = MisskeyBridge::with_transport(&instance, token, GlooTransport::new());
-            bridge
-                .verify_credentials()
-                .await
-                .map_err(|error| rejected(error.to_string()))?
-        }
-        Protocol::Nodus | Protocol::Mastodon => BrowserInstance::new(&instance, token)
-            .verify_credentials()
-            .await
-            .map_err(|error| rejected(error.to_string()))?,
-    };
+    let account = probe_account(&instance, token, protocol).await?;
 
     // The token is the instance's to accept, and only then does the account on screen
     // change: a rejected token leaves the session that is already here alone. Installing

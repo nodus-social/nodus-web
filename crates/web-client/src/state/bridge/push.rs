@@ -11,18 +11,27 @@
 //! Nothing here runs until the reader asks: subscribing registers the worker, which is why
 //! registration lives in [`subscribe`] and not at sign-in.
 
-use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::JsValue;
 use web_sys::{PushSubscription, PushSubscriptionOptionsInit, ServiceWorkerRegistration};
 
+mod browser;
+mod upgrade;
+
+pub use nodus_pages::pages::settings::push::{UPGRADE_ACTION, UPGRADE_REQUIRED};
+
+pub use self::browser::{decode_base64url, supported};
+
+use self::browser::{container, js_error, keys, registered, resolved};
+
+pub(crate) use self::upgrade::{
+    clear_upgrade_attempt, mark_upgrade_attempt, record_upgrade_failure, take_upgrade_notice,
+    upgrade_attempted,
+};
+
 /// Where the worker is served. The SSR host answers it with `Service-Worker-Allowed: /`.
 pub const SCRIPT: &str = "/sw.js";
-
-/// The sentence a browser without a push subscription API gets, in place of the card.
-pub const UNSUPPORTED: &str =
-    "This browser cannot receive push notifications: it has no PushManager or no service worker.";
 
 /// Which kinds to deliver, as the wire spells them.
 ///
@@ -117,128 +126,67 @@ struct Data {
     alerts: Alerts,
 }
 
-/// Decodes the VAPID key from base64url into the bytes `applicationServerKey` wants.
-///
-/// The key arrives base64url, whose alphabet trades `+`/`/` for `-`/`_`. `atob` only knows
-/// standard base64: it rejects `-` and `_` outright, so a key containing either (most of
-/// them, since a 65-byte point encodes to 87 characters) would fail to decode. Translating
-/// the two characters and restoring the stripped padding before decoding is what makes this
-/// work.
-#[must_use]
-pub fn decode_base64url(input: &str) -> Option<Vec<u8>> {
-    let input = input.trim().trim_end_matches('=');
-    if input.is_empty() {
-        return None;
-    }
-    let standard = input.replace('-', "+").replace('_', "/");
-    let padded = match standard.len() % 4 {
-        0 => standard,
-        2 => format!("{standard}=="),
-        3 => format!("{standard}="),
-        _ => return None,
-    };
-    base64::engine::general_purpose::STANDARD
-        .decode(padded)
-        .ok()
-}
-
-fn window() -> Option<web_sys::Window> {
-    web_sys::window()
-}
-
-fn has(object: &JsValue, property: &str) -> bool {
-    js_sys::Reflect::has(object, &JsValue::from_str(property)).unwrap_or(false)
-}
-
-/// Whether this browser can subscribe at all: it needs both interfaces, and `serviceWorker`
-/// only exists in a secure context.
-#[must_use]
-pub fn supported() -> bool {
-    let Some(window) = window() else {
-        return false;
-    };
-    has(window.as_ref(), "PushManager") && has(window.navigator().as_ref(), "serviceWorker")
-}
-
-fn container() -> Result<web_sys::ServiceWorkerContainer, String> {
-    let window = window().ok_or_else(|| String::from(UNSUPPORTED))?;
-    if !has(window.navigator().as_ref(), "serviceWorker") {
-        return Err(String::from(UNSUPPORTED));
-    }
-    Ok(window.navigator().service_worker())
-}
-
-fn js_error(error: &JsValue) -> String {
-    error
-        .as_string()
-        .or_else(|| {
-            error
-                .dyn_ref::<js_sys::Error>()
-                .map(|error| String::from(error.message()))
-        })
-        .unwrap_or_else(|| String::from("the browser refused the push subscription"))
-}
-
-async fn resolved(promise: js_sys::Promise) -> Result<JsValue, String> {
-    wasm_bindgen_futures::JsFuture::from(promise)
-        .await
-        .map_err(|error| js_error(&error))
-}
-
-/// The existing registration, without creating one.
-async fn registered() -> Result<Option<ServiceWorkerRegistration>, String> {
-    let answer = resolved(container()?.get_registration()).await?;
-    if answer.is_null() || answer.is_undefined() {
-        return Ok(None);
-    }
-    answer
-        .dyn_into::<ServiceWorkerRegistration>()
-        .map(Some)
-        .map_err(|_| String::from("the browser answered with something other than a registration"))
-}
-
-fn keys(subscription: &PushSubscription) -> Result<(String, String), String> {
-    let key = |name| -> Result<String, String> {
-        let buffer = subscription
-            .get_key(name)
-            .map_err(|error| js_error(&error))?
-            .ok_or_else(|| {
-                String::from("the browser’s subscription is missing an encryption key")
-            })?;
-        Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(js_sys::Uint8Array::new(&buffer).to_vec()))
-    };
-    Ok((
-        key(web_sys::PushEncryptionKeyName::P256dh)?,
-        key(web_sys::PushEncryptionKeyName::Auth)?,
-    ))
-}
-
-fn push_url() -> Result<url::Url, String> {
+/// `GET`/`POST`/`PUT`/`DELETE /api/v1/push/subscription` base.
+fn push_url() -> Result<url::Url, PushError> {
     super::instance_transport()
-        .ok_or_else(|| String::from("No active instance connection"))?
+        .ok_or_else(|| PushError::Message(String::from("No active instance connection")))?
         .url("/api/v1/push/subscription")
-        .map_err(|error| error.to_string())
+        .map_err(|error| PushError::Message(error.to_string()))
 }
 
-/// The sentence an old token without the `push` scope is shown. A token issued before
-/// `push` joined the standard scopes answers `403` to every push request; the generic
-/// "token rejected" wording reads as an outage rather than the action that fixes it.
-const SCOPE_REFUSED: &str =
-    "This sign-in did not grant push notifications. Sign out and sign in again to allow them.";
+/// Why a push request failed, as the card needs to act on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PushError {
+    /// The token lacks the `push` scope, so the card should offer the upgrade action.
+    MissingScope,
+    /// Any other refusal or transport failure, already phrased for the reader.
+    Message(String),
+}
+
+impl PushError {
+    /// A sentence fit for the card, naming the action that resolves a scope refusal.
+    #[must_use]
+    pub fn sentence(&self) -> &str {
+        match self {
+            Self::MissingScope => SCOPE_REFUSED,
+            Self::Message(message) => message,
+        }
+    }
+}
+
+impl From<String> for PushError {
+    fn from(message: String) -> Self {
+        Self::Message(message)
+    }
+}
+
+/// The sentence shown when the stored token lacks the `push` scope. The action opens the
+/// instance's own consent page and keeps the current session; the page spells the sentence
+/// once so the bridge and the card cannot drift.
+pub const SCOPE_REFUSED: &str = UPGRADE_REQUIRED;
+
+/// The sentence shown when an upgrade could not start or was refused. It names what
+/// happened and the action the card still offers without asking the reader to sign in again.
+#[must_use]
+pub fn upgrade_failure(reason: &str) -> String {
+    format!(
+        "Push notifications are still off: {reason}. Choose “{UPGRADE_ACTION}” to try again; \
+         your current session stays active."
+    )
+}
 
 /// Reads the server's row, or `None` when this account has no subscription.
-pub async fn read() -> Result<Option<Subscription>, String> {
-    let transport =
-        super::instance_transport().ok_or_else(|| String::from("No active instance connection"))?;
+pub async fn read() -> Result<Option<Subscription>, PushError> {
+    let transport = super::instance_transport()
+        .ok_or_else(|| PushError::Message(String::from("No active instance connection")))?;
     match transport
         .fetch::<Subscription>(transport.get(push_url()?))
         .await
     {
         Ok(subscription) => Ok(Some(subscription)),
         Err(nodus_mastodon::Error::Status { status: 404, .. }) => Ok(None),
-        Err(nodus_mastodon::Error::Unauthorized) => Err(SCOPE_REFUSED.to_owned()),
-        Err(error) => Err(error.to_string()),
+        Err(nodus_mastodon::Error::Unauthorized) => Err(PushError::MissingScope),
+        Err(error) => Err(PushError::Message(error.to_string())),
     }
 }
 
@@ -280,16 +228,16 @@ async fn instance_key() -> Option<String> {
 ///
 /// No key from any source is a fact worth printing rather than passing a guess to
 /// `pushManager.subscribe`.
-pub async fn application_server_key() -> Result<Vec<u8>, String> {
+pub async fn application_server_key() -> Result<Vec<u8>, PushError> {
     let encoded = match instance_key().await {
         Some(key) => key,
         None => match read().await? {
             Some(subscription) => subscription.server_key,
-            None => return Err(String::from(NO_KEY)),
+            None => return Err(PushError::Message(String::from(NO_KEY))),
         },
     };
-    decode_base64url(&encoded)
-        .ok_or_else(|| String::from("The instance sent a push key that is not base64url"))
+    let message = "The instance sent a push key that is not base64url";
+    decode_base64url(&encoded).ok_or_else(|| PushError::Message(String::from(message)))
 }
 
 /// What the card needs to know: whether a push key exists, and the server's row if there is
@@ -298,7 +246,7 @@ pub async fn application_server_key() -> Result<Vec<u8>, String> {
 /// The instance document is only asked when there is no row: a subscribed account names its
 /// own key through `server_key`, and one fewer request on the settings tab is one fewer thing
 /// the page waits on.
-pub async fn state() -> Result<State, String> {
+pub async fn state() -> Result<State, PushError> {
     let subscription = read().await?;
     let keyed = subscription.is_some() || instance_key().await.is_some();
     Ok(State {
@@ -320,9 +268,9 @@ pub struct State {
 /// The key is resolved first: a subscription built against the wrong key is useless, and the
 /// sentence saying this client has no key belongs here rather than after the browser has
 /// already been handed a subscription nobody can deliver to.
-pub async fn subscribe(alerts: Alerts) -> Result<(), String> {
-    let transport =
-        super::instance_transport().ok_or_else(|| String::from("No active instance connection"))?;
+pub async fn subscribe(alerts: Alerts) -> Result<(), PushError> {
+    let transport = super::instance_transport()
+        .ok_or_else(|| PushError::Message(String::from("No active instance connection")))?;
     let key = application_server_key().await?;
 
     let registration = resolved(container()?.register(SCRIPT))
@@ -359,7 +307,7 @@ pub async fn subscribe(alerts: Alerts) -> Result<(), String> {
         },
         data: Data { alerts },
     };
-    let body = serde_json::to_vec(&body).map_err(|error| error.to_string())?;
+    let body = serde_json::to_vec(&body).map_err(|error| PushError::Message(error.to_string()))?;
     let answer = transport
         .send_empty(transport.post_body(push_url()?, "application/json", body))
         .await;
@@ -374,11 +322,11 @@ pub async fn subscribe(alerts: Alerts) -> Result<(), String> {
 
 /// Records new alert flags. Only `data.alerts` is sent: the server keeps every kind it was
 /// not told about.
-pub async fn update(alerts: Alerts) -> Result<(), String> {
-    let transport =
-        super::instance_transport().ok_or_else(|| String::from("No active instance connection"))?;
+pub async fn update(alerts: Alerts) -> Result<(), PushError> {
+    let transport = super::instance_transport()
+        .ok_or_else(|| PushError::Message(String::from("No active instance connection")))?;
     let body = serde_json::json!({ "data": { "alerts": alerts } });
-    let body = serde_json::to_vec(&body).map_err(|error| error.to_string())?;
+    let body = serde_json::to_vec(&body).map_err(|error| PushError::Message(error.to_string()))?;
     transport
         .send_empty(transport.put_body(push_url()?, body))
         .await
@@ -390,9 +338,9 @@ pub async fn update(alerts: Alerts) -> Result<(), String> {
 /// A failed delete stops here and leaves the browser subscribed. Unsubscribing first would
 /// leave a row the server still pushes to with no browser behind it, and no way for this
 /// device to name the endpoint that should go.
-pub async fn unsubscribe() -> Result<(), String> {
-    let transport =
-        super::instance_transport().ok_or_else(|| String::from("No active instance connection"))?;
+pub async fn unsubscribe() -> Result<(), PushError> {
+    let transport = super::instance_transport()
+        .ok_or_else(|| PushError::Message(String::from("No active instance connection")))?;
     let Some(registration) = registered().await? else {
         return Ok(());
     };
@@ -423,88 +371,22 @@ pub async fn unsubscribe() -> Result<(), String> {
     let promise = subscription
         .unsubscribe()
         .map_err(|error| js_error(&error))?;
-    resolved(promise).await.map(|_| ())
+    resolved(promise).await?;
+    Ok(())
 }
 
 /// The server's own sentence when it refused, since these refusals are printed as written
 /// (a 501 names the variable an operator must set). A `403` carries no such sentence, so
-/// it names the fresh sign-in that asks for the `push` scope instead.
-fn refusal(error: &nodus_mastodon::Error) -> String {
+/// it maps to the upgrade action instead.
+fn refusal(error: &nodus_mastodon::Error) -> PushError {
     match error {
         nodus_mastodon::Error::Status { message, .. } if !message.trim().is_empty() => {
-            message.clone()
+            PushError::Message(message.clone())
         }
-        nodus_mastodon::Error::Unauthorized => SCOPE_REFUSED.to_owned(),
-        other => other.to_string(),
+        nodus_mastodon::Error::Unauthorized => PushError::MissingScope,
+        other => PushError::Message(other.to_string()),
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn base64url_decodes_the_url_safe_alphabet() {
-        assert_eq!(decode_base64url("SGVsbG8").as_deref(), Some(&b"Hello"[..]));
-        assert_eq!(
-            decode_base64url("SGVsbG8h").as_deref(),
-            Some(&b"Hello!"[..])
-        );
-        assert_eq!(decode_base64url("_-8").as_deref(), Some(&[255, 239][..]));
-        assert_eq!(decode_base64url("SGVsbG8=").as_deref(), Some(&b"Hello"[..]));
-    }
-
-    #[test]
-    fn base64url_refuses_what_is_not_base64() {
-        assert_eq!(decode_base64url(""), None);
-        assert_eq!(decode_base64url("S"), None);
-        assert_eq!(decode_base64url("not base64!"), None);
-    }
-
-    #[test]
-    fn alerts_round_trip_by_wire_name() {
-        let mut alerts = Alerts::default();
-        assert!(alerts.get("reblog"));
-        alerts.set("reblog", false);
-        assert!(!alerts.get("reblog"));
-        assert!(alerts.get("mention"));
-        alerts.set("poll", true);
-        assert!(!alerts.get("poll"));
-    }
-
-    #[test]
-    fn alerts_keep_the_default_for_a_kind_a_row_omits() {
-        let parsed: Result<Alerts, _> = serde_json::from_str(r#"{"favourite": false}"#);
-        let alerts = parsed.unwrap_or_default();
-        assert!(!alerts.favourite);
-        assert!(alerts.mention);
-        assert!(alerts.reblog);
-        assert!(alerts.follow);
-    }
-
-    #[test]
-    fn alerts_serialize_as_the_four_names_the_sender_filters_on() {
-        let value = serde_json::to_value(Alerts::default()).unwrap_or_default();
-        assert_eq!(value["mention"], true);
-        assert_eq!(value["favourite"], true);
-        assert_eq!(value["reblog"], true);
-        assert_eq!(value["follow"], true);
-        assert_eq!(value.as_object().map(serde_json::Map::len), Some(4));
-    }
-
-    #[test]
-    fn a_token_without_the_push_scope_asks_for_a_fresh_sign_in() {
-        let sentence = refusal(&nodus_mastodon::Error::Unauthorized);
-        assert_eq!(sentence, SCOPE_REFUSED);
-        assert!(sentence.contains("sign in again"), "{sentence}");
-    }
-
-    #[test]
-    fn a_server_refusal_keeps_its_own_sentence() {
-        let error = nodus_mastodon::Error::Status {
-            status: 422,
-            message: "still used by a post".to_owned(),
-        };
-        assert_eq!(refusal(&error), "still used by a post");
-    }
-}
+mod tests;

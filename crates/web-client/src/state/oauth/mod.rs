@@ -19,10 +19,13 @@
 use url::Url;
 
 mod api;
+mod host;
 mod pending;
+mod pkce;
 
 pub use pending::Purpose;
-mod pkce;
+
+pub(crate) use host::{Endpoint, normalise_host};
 
 /// The scopes this client actually uses; must stay in step with the scopes the
 /// bridge assumes when it restores a session (`state/bridge/session/mod.rs`).
@@ -53,7 +56,7 @@ pub(super) const ADMIN_SCOPES: &str = "read write follow admin:read admin:write"
 /// redirect, and the code-to-token exchange always agree on the scopes.
 pub(super) const fn scopes_for(purpose: pending::Purpose) -> &'static str {
     match purpose {
-        pending::Purpose::SignIn => SCOPES,
+        pending::Purpose::SignIn | pending::Purpose::PushUpgrade => SCOPES,
         pending::Purpose::Admin => ADMIN_SCOPES,
     }
 }
@@ -65,26 +68,11 @@ pub(super) const fn scopes_for(purpose: pending::Purpose) -> &'static str {
 /// `shared::router`, where the route table that parses the address bar can reach it too.
 pub(crate) const CALLBACK_PATH: &str = crate::shared::router::CALLBACK_PATH;
 
-/// A canonical instance address: the host (with a non-default port) and the scheme its
-/// API is reached over.
-///
-/// The host is the whole identity shared by the session record, the admin grant and the
-/// request builder. Keeping the scheme beside it means one parse decides both, rather
-/// than the grant accepting a loopback address while the request builder quietly sends
-/// it to `https://`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Endpoint {
-    /// Canonical `host[:port]`, lower-cased, without a trailing slash or default port.
-    pub(crate) host: String,
-    /// `http` for a loopback instance, `https` for everything else.
-    pub(crate) scheme: &'static str,
-}
-
-impl Endpoint {
-    /// The absolute URL for `path`, which must begin with `/` (or be empty for the root).
-    pub(crate) fn url(&self, path: &str) -> String {
-        format!("{}://{}{}", self.scheme, self.host, path)
-    }
+/// Whether `path` is an in-app absolute path a callback may navigate to: a single slash,
+/// not a protocol-relative address that leaves the origin.
+#[must_use]
+pub(crate) fn safe_return_to(path: &str) -> bool {
+    path.starts_with('/') && !path.starts_with("//")
 }
 
 /// Starts the flow: register the client, stash the pending record, leave the page.
@@ -116,7 +104,21 @@ pub async fn begin_admin(host: &str, account_id: &str, return_to: &str) -> Resul
     begin_with(host, pending::Purpose::Admin, account_id, return_to).await
 }
 
-/// The shared body of both flows.
+/// Starts an upgrade that adds the standard scopes, including `push`, to the account already
+/// signed in, and returns the browser to `return_to` afterwards.
+///
+/// Nothing about the current session changes until the callback proves a new token;
+/// refusing the instance's consent page leaves it untouched.
+///
+/// # Errors
+///
+/// Same as [`begin`]: bad host input, no usable page origin, the instance refusing app
+/// registration, Web Crypto unavailable, or `sessionStorage` blocked.
+pub async fn begin_push_upgrade(host: &str, return_to: &str) -> Result<(), String> {
+    begin_with(host, pending::Purpose::PushUpgrade, "", return_to).await
+}
+
+/// The shared body of all three flows.
 async fn begin_with(
     host: &str,
     purpose: pending::Purpose,
@@ -163,54 +165,71 @@ async fn begin_with(
 
 /// Completes the flow from the callback's query string.
 ///
-/// Returns `(host, access_token)`; the caller hands both to
-/// [`crate::state::bridge::sign_in`], which verifies the token against the instance
-/// before anything is installed or saved.
+/// The caller hands the token to [`crate::state::bridge::sign_in`], which verifies it
+/// against the instance before anything is installed or saved.
 ///
 /// # Errors
 ///
-/// A message fit for an inline alert: the instance refused (`error=access_denied`),
-/// the callback is missing its code, there is no pending record in this tab, `state`
-/// does not match, or the token exchange was rejected. The pending record is cleared
-/// in every case, including these.
-pub async fn finish(search: &str) -> Result<Finished, String> {
+/// A [`Failure`] carrying the message fit for an inline alert: the instance refused
+/// (`error=access_denied`), the callback is missing its code, there is no pending record in
+/// this tab, `state` does not match, or the token exchange was rejected. The pending record
+/// is cleared in every case, including these. When a pending record existed, the failure
+/// keeps its purpose and return path so the callback can still take the reader back.
+pub async fn finish(search: &str) -> Result<Finished, Failure> {
     // Single use, and cleared before any early return: an authorization code must not
     // be replayable by a reload or a shared URL, and an abandoned attempt must not
     // leave a verifier sitting in storage.
     let record = pending::take();
 
-    let params = web_sys::UrlSearchParams::new_with_str(search)
-        .map_err(|_| "The callback URL could not be read.".to_owned())?;
+    let params = web_sys::UrlSearchParams::new_with_str(search).map_err(|_| {
+        Failure::for_pending(
+            record.as_ref(),
+            "The callback URL could not be read.".to_owned(),
+        )
+    })?;
 
     // Mastodon reports a refusal (the user pressed "Deny") as `error=access_denied`,
     // sometimes with a human-readable `error_description`.
     if let Some(error) = params.get("error") {
         let reason = params.get("error_description").unwrap_or(error);
-        return Err(format!("The instance did not authorize the app: {reason}"));
+        return Err(Failure::for_pending(
+            record.as_ref(),
+            format!("The instance did not authorize the app: {reason}"),
+        ));
     }
 
     let code = params
         .get("code")
         .filter(|code| !code.is_empty())
-        .ok_or_else(|| "The instance’s callback carried no authorization code.".to_owned())?;
+        .ok_or_else(|| {
+            Failure::for_pending(
+                record.as_ref(),
+                "The instance’s callback carried no authorization code.".to_owned(),
+            )
+        })?;
     let state = params.get("state").unwrap_or_default();
 
     let record = record.ok_or_else(|| {
-        "This sign-in did not start in this tab, so there is no pending request to compare \
-         the instance’s answer against. Start again from the sign-in page."
-            .to_owned()
+        Failure::plain(
+            "This sign-in did not start in this tab, so there is no pending request to compare \
+             the instance’s answer against. Start again from the sign-in page."
+                .to_owned(),
+        )
     })?;
     // The CSRF check: only an instance that saw our authorization request can echo the
     // `state` this tab generated.
     if state != record.state {
-        return Err(
+        return Err(Failure::for_pending(
+            Some(&record),
             "The callback’s `state` does not match this tab’s sign-in, so the answer \
                     was discarded. Start again from the sign-in page."
                 .to_owned(),
-        );
+        ));
     }
 
-    let token = api::exchange_code(&record, &code, scopes_for(record.purpose)).await?;
+    let token = api::exchange_code(&record, &code, scopes_for(record.purpose))
+        .await
+        .map_err(|message| Failure::for_pending(Some(&record), message))?;
     Ok(Finished {
         host: record.host,
         token,
@@ -220,6 +239,39 @@ pub async fn finish(search: &str) -> Result<Finished, String> {
     })
 }
 
+/// Why the callback could not finish, with the flow context when this tab still had its
+/// pending record.
+#[derive(Debug)]
+pub struct Failure {
+    /// The reason, fit for an inline alert.
+    pub message: String,
+    /// The flow the callback belonged to, when a pending record named one.
+    pub purpose: Option<Purpose>,
+    /// The in-app path recorded for a return, when the flow recorded one.
+    pub return_to: Option<String>,
+}
+
+impl Failure {
+    fn plain(message: String) -> Self {
+        Self {
+            message,
+            purpose: None,
+            return_to: None,
+        }
+    }
+
+    fn for_pending(record: Option<&pending::Pending>, message: String) -> Self {
+        match record {
+            Some(record) => Self {
+                message,
+                purpose: Some(record.purpose),
+                return_to: (!record.return_to.is_empty()).then(|| record.return_to.clone()),
+            },
+            None => Self::plain(message),
+        }
+    }
+}
+
 /// What the callback learned, and what it is allowed to do with it.
 #[derive(Debug)]
 pub struct Finished {
@@ -227,11 +279,13 @@ pub struct Finished {
     pub host: String,
     /// The access token.
     pub token: String,
-    /// Whether this replaces the session or only adds an admin grant.
+    /// Whether this replaces the session, replaces its token for the same account, or only
+    /// adds an admin grant.
     pub purpose: Purpose,
-    /// The account an admin grant was requested for; empty for a sign-in.
+    /// The account an admin grant was requested for; empty for a sign-in or push upgrade.
     pub account_id: String,
-    /// The in-app path to return to after an admin grant, when one was recorded.
+    /// The in-app path to return to after an admin grant or push upgrade, when one was
+    /// recorded.
     pub return_to: Option<String>,
 }
 
@@ -257,115 +311,6 @@ fn authorize_url(
     Ok(url.into())
 }
 
-/// Trims a pasted address down to a canonical [`Endpoint`].
-///
-/// This is a security boundary, not input polish: the result builds the URLs the code
-/// and token travel to, so credentials, a path, `?`, `#` or whitespace are refused
-/// rather than interpreted. A bare host is the common case; a full URL is accepted
-/// because that is what people paste, and http is allowed only where the sdk allows it
-/// — a loopback instance.
-pub(crate) fn normalise_host(input: &str) -> Result<Endpoint, String> {
-    let raw = input.trim();
-    if raw.is_empty() {
-        return Err("Enter your instance’s domain, for example mastodon.social.".to_owned());
-    }
-    if raw.contains("://") {
-        endpoint_from_url(raw)
-    } else {
-        endpoint_from_bare_host(raw)
-    }
-}
-
-/// Parses a bare `host`, `host:port`, `host/path` and reports why it cannot be used.
-///
-/// The sentinel scheme is `https` only so the `url` crate can find the host and port;
-/// the effective scheme is chosen afterwards from the parsed host.
-fn endpoint_from_bare_host(raw: &str) -> Result<Endpoint, String> {
-    let parsed = Url::parse(&format!("https://{raw}")).map_err(|_| unusable(raw))?;
-    reject_credentials_and_path(&parsed, raw)?;
-
-    let scheme = if is_loopback(&parsed) {
-        "http"
-    } else {
-        "https"
-    };
-    // Reparse under the effective scheme so the default port is dropped from the
-    // canonical host (`localhost:80` becomes `localhost`, not `localhost:80`).
-    let host = canonical_host(&parsed).ok_or_else(|| unusable(raw))?;
-    let reparsed = Url::parse(&format!("{scheme}://{host}")).map_err(|_| unusable(raw))?;
-    let host = canonical_host(&reparsed).ok_or_else(|| unusable(raw))?;
-    Ok(Endpoint { host, scheme })
-}
-
-/// Parses a full URL, keeping an explicit `https` even for a loopback host.
-fn endpoint_from_url(raw: &str) -> Result<Endpoint, String> {
-    let url = Url::parse(raw).map_err(|_| unusable(raw))?;
-    let scheme = match url.scheme() {
-        "https" => "https",
-        "http" if is_loopback(&url) => "http",
-        "http" => {
-            return Err(
-                "Plain http is only supported for a local instance; use https:// for a \
-                 remote domain."
-                    .to_owned(),
-            );
-        }
-        other => {
-            return Err(format!(
-                "“{other}://” addresses are not supported. Enter the instance’s domain, \
-                 for example mastodon.social."
-            ));
-        }
-    };
-    reject_credentials_and_path(&url, raw)?;
-    let host = canonical_host(&url).ok_or_else(|| unusable(raw))?;
-    Ok(Endpoint { host, scheme })
-}
-
-/// Rejects anything that is not an instance root: credentials would end up in every
-/// request URL, and a path or query silently points at a different resource.
-fn reject_credentials_and_path(url: &Url, raw: &str) -> Result<(), String> {
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err(unusable(raw));
-    }
-    if !matches!(url.path(), "" | "/") {
-        return Err(format!(
-            "“{raw}” points at a page, not an instance. Enter just the domain, for \
-             example mastodon.social."
-        ));
-    }
-    if url.query().is_some() || url.fragment().is_some() {
-        return Err(unusable(raw));
-    }
-    Ok(())
-}
-
-/// The canonical `host[:port]`, with the scheme's default port omitted.
-fn canonical_host(url: &Url) -> Option<String> {
-    let host = url.host_str()?;
-    Some(match url.port() {
-        Some(port) => format!("{host}:{port}"),
-        None => host.to_owned(),
-    })
-}
-
-/// The same hosts the sdk accepts over plain http: the local machine and nothing else.
-fn is_loopback(url: &Url) -> bool {
-    match url.host() {
-        Some(url::Host::Domain(domain)) => domain == "localhost" || domain.ends_with(".localhost"),
-        Some(url::Host::Ipv4(address)) => address.is_loopback(),
-        Some(url::Host::Ipv6(address)) => address.is_loopback(),
-        None => false,
-    }
-}
-
-fn unusable(raw: &str) -> String {
-    format!(
-        "“{raw}” is not an instance domain. Enter just the domain, for example \
-         mastodon.social."
-    )
-}
-
 /// This page's origin, which the instance needs as the redirect target.
 ///
 /// `file://` pages report the literal string `null`, which cannot be registered and
@@ -389,139 +334,4 @@ fn window() -> Result<web_sys::Window, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn admin_purpose_maps_to_admin_scopes() {
-        assert_eq!(scopes_for(Purpose::SignIn), SCOPES);
-        assert_eq!(scopes_for(Purpose::Admin), ADMIN_SCOPES);
-        assert!(scopes_for(Purpose::Admin).contains("admin:read"));
-        assert!(scopes_for(Purpose::Admin).contains("admin:write"));
-    }
-
-    #[test]
-    fn sign_in_scopes_include_push() {
-        let requested = scopes_for(Purpose::SignIn);
-        for wanted in ["read", "write", "follow", "push"] {
-            assert!(
-                requested.split(' ').any(|name| name == wanted),
-                "{wanted} missing from {requested}"
-            );
-        }
-    }
-
-    #[test]
-    fn authorize_url_carries_admin_scopes_for_admin_purpose() {
-        let endpoint = normalise_host("mastodon.example").unwrap();
-        let url = authorize_url(
-            &endpoint,
-            "client-id",
-            "https://nodus.example/oauth/callback",
-            "challenge",
-            "state",
-            scopes_for(Purpose::Admin),
-        )
-        .unwrap();
-        let parsed = Url::parse(&url).unwrap();
-        let scope = parsed
-            .query_pairs()
-            .find(|(key, _)| key == "scope")
-            .map(|(_, value)| value.into_owned());
-        assert_eq!(scope.as_deref(), Some(ADMIN_SCOPES));
-    }
-
-    fn endpoint(host: &str, scheme: &'static str) -> Endpoint {
-        Endpoint {
-            host: host.to_owned(),
-            scheme,
-        }
-    }
-
-    #[test]
-    fn bare_host_is_canonical_https() {
-        assert_eq!(
-            normalise_host("mastodon.social").unwrap(),
-            endpoint("mastodon.social", "https")
-        );
-        assert_eq!(
-            normalise_host("  Mastodon.Social/  ").unwrap(),
-            endpoint("mastodon.social", "https")
-        );
-    }
-
-    #[test]
-    fn https_url_loses_its_scheme_and_slash_but_not_its_host() {
-        assert_eq!(
-            normalise_host("https://mastodon.social/").unwrap(),
-            endpoint("mastodon.social", "https")
-        );
-    }
-
-    #[test]
-    fn loopback_defaults_to_http_and_keeps_a_non_default_port() {
-        assert_eq!(
-            normalise_host("localhost:3000").unwrap(),
-            endpoint("localhost:3000", "http")
-        );
-        assert_eq!(
-            normalise_host("http://localhost:3000").unwrap(),
-            endpoint("localhost:3000", "http")
-        );
-        assert_eq!(
-            normalise_host("http://127.0.0.1:8080/").unwrap(),
-            endpoint("127.0.0.1:8080", "http")
-        );
-        assert_eq!(
-            normalise_host("http://[::1]:8080").unwrap(),
-            endpoint("[::1]:8080", "http")
-        );
-    }
-
-    #[test]
-    fn loopback_may_explicitly_ask_for_https() {
-        assert_eq!(
-            normalise_host("https://localhost:3443").unwrap(),
-            endpoint("localhost:3443", "https")
-        );
-    }
-
-    #[test]
-    fn default_ports_are_dropped() {
-        assert_eq!(
-            normalise_host("https://mastodon.social:443").unwrap(),
-            endpoint("mastodon.social", "https")
-        );
-        assert_eq!(
-            normalise_host("localhost:80").unwrap(),
-            endpoint("localhost", "http")
-        );
-    }
-
-    #[test]
-    fn remote_plain_http_is_refused() {
-        let error = normalise_host("http://mastodon.social").unwrap_err();
-        assert!(error.contains("https://"), "{error}");
-    }
-
-    #[test]
-    fn non_http_schemes_are_refused() {
-        assert!(normalise_host("ftp://mastodon.social").is_err());
-        assert!(normalise_host("javascript:alert(1)").is_err());
-    }
-
-    #[test]
-    fn paths_queries_and_credentials_are_refused() {
-        assert!(normalise_host("https://mastodon.social/about").is_err());
-        assert!(normalise_host("mastodon.social/about").is_err());
-        assert!(normalise_host("https://mastodon.social/?query").is_err());
-        assert!(normalise_host("https://user:pass@mastodon.social").is_err());
-    }
-
-    #[test]
-    fn empty_and_malformed_hosts_are_refused() {
-        assert!(normalise_host("").is_err());
-        assert!(normalise_host("   ").is_err());
-        assert!(normalise_host("mastodon.social:notaport").is_err());
-    }
-}
+mod tests;

@@ -8,7 +8,9 @@
 //! instance's answer, not a browser the reader can fix.
 //!
 //! Only the four kinds the sender filters on are offered. An alert kind the card cannot name
-//! is a switch whose label nobody can check against what arrives.
+//! is a switch whose label nobody can check against what arrives. When the stored token does
+//! not include the `push` scope, the card offers one upgrade action instead of a toggle that
+//! would fail.
 
 use leptos::prelude::*;
 
@@ -24,6 +26,15 @@ pub const UNSUPPORTED: &str =
 /// answers with — one sentence reaches the reader either way.
 pub const NO_KEY: &str =
     "This instance did not publish a push key to this client, so this browser cannot subscribe.";
+
+/// The action that asks the instance for the `push` scope without signing out.
+pub const UPGRADE_ACTION: &str = "Allow push notifications";
+
+/// The sentence shown when this session's token has no `push` scope. Spelled once here and
+/// reused by the bridge's error sentence, so the promise (the current session stays active)
+/// and the action cannot drift apart.
+pub const UPGRADE_REQUIRED: &str = "Push notifications are not enabled for this browser yet. \
+     Choose “Allow push notifications” to grant them; your current session stays active.";
 
 /// The kinds of push notification this instance delivers, in the order the card lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,7 +84,10 @@ pub fn BrowserPushCard(
     /// Whether the browser currently holds a subscription.
     #[prop(into)]
     subscribed: Signal<bool>,
-    /// Whether a subscribe, unsubscribe or alert update is in flight.
+    /// Whether the stored token lacks `push` and needs the upgrade action.
+    #[prop(into)]
+    upgrade_needed: Signal<bool>,
+    /// Whether a subscribe, unsubscribe, alert update or upgrade is in flight.
     #[prop(into)]
     working: Signal<bool>,
     /// The alert flags, one per kind, in [`PushKind::ALL`] order.
@@ -89,6 +103,9 @@ pub fn BrowserPushCard(
     /// Called with the kind and its new value when a checkbox changes.
     #[prop(optional_no_strip)]
     on_alert_change: Option<Callback<(PushKind, bool)>>,
+    /// Called when the reader chooses the upgrade action.
+    #[prop(optional_no_strip)]
+    on_upgrade: Option<Callback<()>>,
 ) -> impl IntoView {
     view! {
         <Panel
@@ -103,9 +120,36 @@ pub fn BrowserPushCard(
                 <p class="text-sm opacity-70">{NO_KEY}</p>
             </Show>
 
+            <Show when=move || supported.get() && keyed.get() && upgrade_needed.get()>
+                <div class="flex flex-col gap-3">
+                    <p class="text-sm">{UPGRADE_REQUIRED}</p>
+                    <button
+                        type="button"
+                        class="btn btn-primary btn-sm self-start"
+                        disabled=move || working.get()
+                        on:click=move |_| {
+                            if let Some(on_upgrade) = on_upgrade {
+                                on_upgrade.run(());
+                            }
+                        }
+                    >
+                        {move || if working.get() {
+                            "Opening your instance…"
+                        } else {
+                            UPGRADE_ACTION
+                        }}
+                    </button>
+                    <Show when=move || error.get().is_some()>
+                        <p class="text-sm text-error" role="alert">
+                            {move || error.get().unwrap_or_default()}
+                        </p>
+                    </Show>
+                </div>
+            </Show>
+
             // Nothing at all when either fact is missing: a disabled toggle invites a click
             // that cannot do anything, and the sentence above already said why.
-            <Show when=move || supported.get() && keyed.get()>
+            <Show when=move || supported.get() && keyed.get() && !upgrade_needed.get()>
             <div class="flex flex-col gap-4">
                 <div class="flex items-center justify-between">
                     <span class="text-sm font-medium">"Push notifications in this browser"</span>
@@ -172,86 +216,4 @@ pub fn BrowserPushCard(
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests {
-    use super::*;
-
-    /// A `<For>` inside the card needs a reactive owner, and a test that builds the view
-    /// outside one panics in `for_loop` with "no reactive owner" — the same rule the shell
-    /// documents: a reactive value needs something that outlives it.
-    fn painted(supported: bool, keyed: bool, subscribed: bool, error: Option<&str>) -> String {
-        let owner = Owner::new();
-        owner.with(|| {
-            view! {
-                <BrowserPushCard
-                    supported=Signal::stored(supported)
-                    keyed=Signal::stored(keyed)
-                    subscribed=Signal::stored(subscribed)
-                    working=Signal::stored(false)
-                    alerts=Signal::stored(
-                        PushKind::ALL.iter().map(|kind| (*kind, true)).collect::<Vec<_>>(),
-                    )
-                    error=Signal::stored(error.map(str::to_owned))
-                    on_toggle=Some(Callback::new(|_| {}))
-                    on_alert_change=Some(Callback::new(|_| {}))
-                />
-            }
-            .to_html()
-        })
-    }
-
-    #[test]
-    fn a_browser_without_push_is_told_so_in_one_sentence() {
-        let html = painted(false, false, false, None);
-        assert!(html.contains("cannot receive push notifications"), "{html}");
-        assert!(!html.contains("Notify me about"), "{html}");
-    }
-
-    #[test]
-    fn a_supported_browser_is_offered_the_toggle() {
-        let html = painted(true, true, false, None);
-        assert!(
-            !html.contains("cannot receive push notifications"),
-            "{html}"
-        );
-        assert!(
-            html.contains("Push notifications in this browser"),
-            "{html}"
-        );
-        assert!(!html.contains("Notify me about"), "{html}");
-    }
-
-    #[test]
-    fn a_client_with_no_push_key_is_told_so_and_offered_no_toggle() {
-        let html = painted(true, false, false, None);
-        assert!(html.contains("did not publish a push key"), "{html}");
-        assert!(
-            !html.contains("Push notifications in this browser"),
-            "{html}"
-        );
-        assert!(!html.contains("Notify me about"), "{html}");
-    }
-
-    #[test]
-    fn a_subscription_offers_the_four_kinds() {
-        let html = painted(true, true, true, None);
-        assert!(html.contains("Notify me about"), "{html}");
-        assert!(html.contains("Mentions"), "{html}");
-        assert!(html.contains("Favourites"), "{html}");
-        assert!(html.contains("Boosts"), "{html}");
-        assert!(html.contains("Follows"), "{html}");
-    }
-
-    #[test]
-    fn a_refusal_is_printed_where_the_card_is() {
-        let html = painted(true, true, false, Some("permission was denied"));
-        assert!(html.contains("permission was denied"), "{html}");
-    }
-
-    #[test]
-    fn wire_names_are_the_ones_the_sender_filters_on() {
-        assert_eq!(PushKind::Mention.wire(), "mention");
-        assert_eq!(PushKind::Favourite.wire(), "favourite");
-        assert_eq!(PushKind::Reblog.wire(), "reblog");
-        assert_eq!(PushKind::Follow.wire(), "follow");
-    }
-}
+mod tests;
