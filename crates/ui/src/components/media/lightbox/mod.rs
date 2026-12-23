@@ -6,8 +6,14 @@
 
 use leptos::prelude::*;
 
+use crate::icons::Icon;
+
 /// One picture, filling the screen.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one viewer overlay: the image, its gesture wiring and the controls are one dialog"
+)]
 pub fn Lightbox(
     #[prop(into)] open: Signal<bool>,
     #[prop(into)] url: Signal<String>,
@@ -23,17 +29,47 @@ pub fn Lightbox(
     #[prop(optional_no_strip)] on_cancel: Option<Callback<()>>,
     #[prop(optional_no_strip)] on_swipe_consumed: Option<Callback<()>>,
 ) -> impl IntoView {
+    let panel_element = NodeRef::<leptos::html::Div>::new();
+    let panel_for_focus = panel_element;
+    let close = on_close.unwrap_or_else(|| Callback::new(|()| ()));
+
+    crate::focus::install(
+        open,
+        Signal::derive(|| Some("nodus-lightbox-close".to_owned())),
+        panel_for_focus,
+    );
+
     view! {
         <Show when=move || open.get()>
             <div
+                node_ref=panel_element
                 class="modal modal-open cursor-zoom-out"
-                role="presentation"
-                on:click=move |_| {
-                    if let Some(on_close) = on_close {
-                        on_close.run(());
+                role="dialog"
+                aria-modal="true"
+                aria-label="Image viewer"
+                tabindex="-1"
+                on:click=move |_| close.run(())
+                on:keydown=move |event| {
+                    #[cfg(target_arch = "wasm32")]
+                    if let Some(panel) = panel_for_focus.get() {
+                        crate::focus::keydown(&event, &panel, close);
                     }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let _ = event;
                 }
             >
+                <button
+                    type="button"
+                    id="nodus-lightbox-close"
+                    class="btn btn-circle btn-sm absolute top-2 right-2 cursor-pointer"
+                    aria-label="Close"
+                    on:click=move |event| {
+                        event.stop_propagation();
+                        close.run(());
+                    }
+                >
+                    <Icon icon=Icon::Close/>
+                </button>
                 <div
                     class="pointer-events-none absolute inset-0 flex items-center justify-center p-4"
                     role="presentation"
@@ -118,3 +154,6 @@ pub fn Lightbox(
         </Show>
     }
 }
+
+#[cfg(test)]
+mod tests;

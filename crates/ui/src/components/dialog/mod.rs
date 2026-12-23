@@ -39,7 +39,7 @@ pub fn Dialog(
     let panel_for_focus = panel_element;
     let children = StoredValue::new(children);
 
-    focus::install(open, initial_focus, panel_for_focus);
+    crate::focus::install(open, initial_focus, panel_for_focus);
 
     view! {
         <Show when=move || open.get()>
@@ -61,7 +61,7 @@ pub fn Dialog(
                     on:keydown=move |event| {
                         #[cfg(target_arch = "wasm32")]
                         if let Some(panel) = panel_for_focus.get() {
-                            focus::keydown(&event, &panel, on_close);
+                            crate::focus::keydown(&event, &panel, on_close);
                         }
                         #[cfg(not(target_arch = "wasm32"))]
                         let _ = event;
@@ -71,140 +71,5 @@ pub fn Dialog(
                 </div>
             </div>
         </Show>
-    }
-}
-
-/// The browser half of the contract. Kept in one place so the view stays declarative and
-/// the SSR build carries no DOM code.
-#[cfg(target_arch = "wasm32")]
-mod focus {
-    use leptos::prelude::*;
-    use wasm_bindgen::JsCast as _;
-
-    /// Everything a browser will put in the tab order, minus disabled controls and the
-    /// panel's own `tabindex="-1"`.
-    const FOCUSABLE: &str = "a[href], button:not([disabled]), input:not([disabled]), \
-        select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
-
-    fn document() -> Option<web_sys::Document> {
-        web_sys::window().and_then(|window| window.document())
-    }
-
-    /// Watches `open`: captures the opener on the way in, restores it on the way out.
-    pub fn install(
-        open: Signal<bool>,
-        initial_focus: Signal<Option<String>>,
-        panel: NodeRef<leptos::html::Div>,
-    ) {
-        let opener = StoredValue::new(None::<web_sys::HtmlElement>);
-
-        Effect::new(move |was_open: Option<bool>| {
-            let now = open.get();
-            if now && was_open != Some(true) {
-                let active = document()
-                    .and_then(|document| document.active_element())
-                    .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok());
-                opener.set_value(active);
-                focus_initial(initial_focus.get_untracked(), panel.get());
-            } else if !now && was_open == Some(true) {
-                if let Some(opener) = opener.get_value() {
-                    let _ = opener.focus();
-                }
-                opener.set_value(None);
-            }
-            now
-        });
-    }
-
-    fn focus_initial(id: Option<String>, panel: Option<web_sys::HtmlDivElement>) {
-        if let Some(id) = id
-            && let Some(element) = document()
-                .and_then(|document| document.get_element_by_id(&id))
-                .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-        {
-            let _ = element.focus();
-            return;
-        }
-        if let Some(panel) = panel {
-            let _ = panel.focus();
-        }
-    }
-
-    /// Escape closes; Tab and Shift+Tab stay inside the panel.
-    pub fn keydown(
-        event: &web_sys::KeyboardEvent,
-        panel: &web_sys::HtmlDivElement,
-        on_close: Callback<()>,
-    ) {
-        match event.key().as_str() {
-            "Escape" => {
-                event.prevent_default();
-                event.stop_propagation();
-                on_close.run(());
-            }
-            "Tab" => trap(event, panel),
-            _ => {}
-        }
-    }
-
-    fn trap(event: &web_sys::KeyboardEvent, panel: &web_sys::HtmlDivElement) {
-        let Ok(nodes) = panel.query_selector_all(FOCUSABLE) else {
-            return;
-        };
-        let mut items = Vec::new();
-        for index in 0..nodes.length() {
-            let Some(element) = nodes
-                .item(index)
-                .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok())
-            else {
-                continue;
-            };
-            // `display: none` controls are in the DOM but not in the tab order.
-            if element.offset_parent().is_some() {
-                items.push(element);
-            }
-        }
-        let (Some(first), Some(last)) = (items.first(), items.last()) else {
-            return;
-        };
-
-        let active = document().and_then(|document| document.active_element());
-        let same = |element: &web_sys::HtmlElement| {
-            active
-                .as_ref()
-                .is_some_and(|active| js_sys::Object::is(element.as_ref(), active.as_ref()))
-        };
-        let on_panel = active
-            .as_ref()
-            .is_some_and(|active| js_sys::Object::is(panel.as_ref(), active.as_ref()));
-        let inside = active.as_ref().is_some_and(|active| {
-            active
-                .clone()
-                .dyn_into::<web_sys::Node>()
-                .is_ok_and(|node| panel.contains(Some(&node)))
-        });
-
-        if event.shift_key() {
-            if same(first) || on_panel || !inside {
-                event.prevent_default();
-                let _ = last.focus();
-            }
-        } else if same(last) || on_panel || !inside {
-            event.prevent_default();
-            let _ = first.focus();
-        }
-    }
-}
-
-/// The server has no focus to manage; the view still calls one name in both builds.
-#[cfg(not(target_arch = "wasm32"))]
-mod focus {
-    use leptos::prelude::*;
-
-    pub fn install(
-        _open: Signal<bool>,
-        _initial_focus: Signal<Option<String>>,
-        _panel: NodeRef<leptos::html::Div>,
-    ) {
     }
 }

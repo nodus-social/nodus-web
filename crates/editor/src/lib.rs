@@ -158,7 +158,7 @@ pub fn RichEditor(
 ) -> impl IntoView {
     let element = NodeRef::<leptos::html::Div>::new();
     let alive = StoredValue::new(true);
-    let mounted = StoredValue::new(false);
+    let mounted = RwSignal::new(false);
     // What the editor last told us, so an external `text` change can be told apart from the
     // echo of the writer's own keystroke. Writing that echo back would reset the caret.
     let from_editor = StoredValue::new(String::new());
@@ -173,10 +173,10 @@ pub fn RichEditor(
     // the editor never mounted (the buttons around it worked, which is exactly what "the
     // ProseMirror does not work" looked like). A bounded frame loop is the honest fix.
     let boot = std::rc::Rc::new(move || -> bool {
-        if !alive.get_value() {
+        if alive.try_get_value() != Some(true) {
             return true;
         }
-        if mounted.get_value() {
+        if mounted.get_untracked() {
             return true;
         }
         let Some(node) = element.get_untracked() else {
@@ -232,7 +232,7 @@ pub fn RichEditor(
         ACTIVE.with(|active| *active.borrow_mut() = Some(Handle(mounted_handle.clone())));
         handle.set_value(Some(Handle(mounted_handle)));
         closures.set_value(Some((on_text, on_submit, on_query)));
-        mounted.set_value(true);
+        mounted.set(true);
         true
     });
 
@@ -273,16 +273,16 @@ pub fn RichEditor(
             id="nodus-composer-body"
             node_ref=element
             class="min-h-24 w-full cursor-text text-sm leading-relaxed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            role=move || if mounted.get_value() { "group" } else { "textbox" }
+            role=move || if mounted.get() { "group" } else { "textbox" }
             aria-multiline="true"
             aria-label="Write a post"
             // Before the editor mounts this div *is* the field, so it takes a tab stop and
             // Enter or Space mounts the editor. After the mount ProseMirror is the field:
             // the wrapper steps out of the tab order and stops claiming to be a textbox.
-            tabindex=move || if mounted.get_value() { "-1" } else { "0" }
+            tabindex=move || if mounted.get() { "-1" } else { "0" }
             on:mousedown=mount_button
             on:keydown=move |event| {
-                if mounted.get_value() {
+                if mounted.get_untracked() {
                     return;
                 }
                 if event.key() != "Enter" && event.key() != " " {
@@ -432,25 +432,25 @@ fn when_ready(
     let load_and_mount = {
         let boot = boot.clone();
         move || {
-            if !alive.get_value() || handle.get_value().is_some() {
+            if alive.try_get_value() != Some(true) || handle.get_value().is_some() {
                 return;
             }
             let promise = load_script("/vendor/editor.js", "nodusEditor");
             let boot = std::rc::Rc::clone(&boot);
             leptos::task::spawn_local(async move {
                 let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
-                if !alive.get_value() {
+                if alive.try_get_value() != Some(true) {
                     return;
                 }
                 // The node can still be outside the document on the frame the bundle
                 // arrives (`mount_app` swaps a detached tree in), so this waits for it.
                 for _ in 0..120 {
-                    if !alive.get_value() || boot() {
+                    if alive.try_get_value() != Some(true) || boot() {
                         return;
                     }
                     next_frame().await;
                 }
-                if alive.get_value() {
+                if alive.try_get_value() == Some(true) {
                     web_sys::console::warn_1(&"nodus: the editor element never appeared".into());
                 }
             });
@@ -527,7 +527,9 @@ pub fn EmojiPanel(
         let promise = load_script("/vendor/picker.js", "nodusPicker");
         leptos::task::spawn_local(async move {
             let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
-            if !alive.get_value() || !mounted.get_value() || session.get_value() != current_session
+            if alive.try_get_value() != Some(true)
+                || mounted.try_get_value() != Some(true)
+                || session.try_get_value() != Some(current_session)
             {
                 return;
             }
