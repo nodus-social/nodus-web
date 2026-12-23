@@ -188,9 +188,9 @@
         "tablet",
         "phone"
       ],
-      "reason": "the side banners exist only from the xl breakpoint, so the profile draws no button for them there",
-      "issue": "",
-      "documented": "2026-11-25"
+      "reason": "the editor draws the side banners only from the xl breakpoint",
+      "issue": "nodus-social/nodus-web#10",
+      "documented": "2026-12-23"
     },
     {
       "file": "web/e2e/tests/side-banner-target.spec.mjs",
@@ -200,9 +200,9 @@
         "tablet",
         "phone"
       ],
-      "reason": "the side banners exist only from the xl breakpoint, so the profile draws no button for them there",
-      "issue": "",
-      "documented": "2026-11-25"
+      "reason": "the editor draws the side banners only from the xl breakpoint",
+      "issue": "nodus-social/nodus-web#10",
+      "documented": "2026-12-23"
     }
   ]
 }

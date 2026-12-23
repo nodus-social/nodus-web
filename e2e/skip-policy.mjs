@@ -2,8 +2,9 @@
 // Skip policy for the web e2e suite: every skipped row must be explained.
 //
 // `skip-allowlist.json` lists call sites, not rows: one `test.skip` is two rows
-// across tablet and phone, one `test.fixme` is three, so the eight call sites
-// in `tests/` produce the seventeen rows #42 counts.
+// across tablet and phone, one `test.fixme` is three, and a skip inside a
+// `test.beforeEach`/`test.beforeAll` hook covers every test it guards, so its
+// entry is repeated under each title.
 //
 // The JSON report (default test-results/results.json) is authoritative: a
 // `test.skip` inside a `test.fixme` never runs, so --source-only is advisory.
@@ -149,6 +150,32 @@ function checkReport(reportPath) {
   reportProblems(problems)
 }
 
+/** Line ranges of beforeEach/beforeAll hooks, whose skips guard a whole scope. */
+function hookRanges(lines) {
+  const ranges = []
+  lines.forEach((line, index) => {
+    if (!/^\s*test\.(?:beforeEach|beforeAll)\(/.test(line)) return
+    let depth = 0
+    let opened = false
+    for (let cursor = index; cursor < lines.length; cursor += 1) {
+      for (const character of lines[cursor]) {
+        if (character === '{') {
+          depth += 1
+          opened = true
+        } else if (character === '}') {
+          depth -= 1
+        }
+      }
+      if (opened && depth <= 0) {
+        ranges.push({ start: index + 1, end: cursor + 1 })
+        return
+      }
+    }
+    ranges.push({ start: index + 1, end: lines.length })
+  })
+  return ranges
+}
+
 /** Greps spec sources for test.skip/test.fixme call sites. Advisory only. */
 function scanSource(file) {
   const lines = readFileSync(file, 'utf8').split('\n')
@@ -162,6 +189,7 @@ function scanSource(file) {
     if (match) declarations.push({ line: index + 1, kind: match[1] ?? 'test', title: match[3] })
   })
 
+  const hooks = hookRanges(lines)
   const sites = []
   lines.forEach((line, index) => {
     if (/^\s*(\/\/|\*)/.test(line)) return
@@ -169,15 +197,24 @@ function scanSource(file) {
     let match
     while ((match = callPattern.exec(line))) {
       const lineNumber = index + 1
+      if (hooks.some((range) => lineNumber >= range.start && lineNumber <= range.end)) {
+        sites.push({
+          line: lineNumber,
+          kind: match[1],
+          titles: declarations.length > 0 ? declarations.map((declaration) => declaration.title) : ['(unknown test)'],
+          dead: false,
+        })
+        continue
+      }
       const enclosing = [...declarations].reverse().find((declaration) => declaration.line <= lineNumber)
       if (!enclosing) {
-        sites.push({ line: lineNumber, kind: match[1], title: '(unknown test)', dead: false })
+        sites.push({ line: lineNumber, kind: match[1], titles: ['(unknown test)'], dead: false })
         continue
       }
       // A call on the declaration line is the call site; a skip inside a
       // test.fixme body can never run, because fixme wins before the body.
       const dead = enclosing.kind === 'fixme' && enclosing.line !== lineNumber
-      sites.push({ line: lineNumber, kind: match[1], title: enclosing.title, dead })
+      sites.push({ line: lineNumber, kind: match[1], titles: [enclosing.title], dead })
     }
   })
   return sites
@@ -213,14 +250,16 @@ function checkSource() {
         continue
       }
       live += 1
-      const key = `${belowTests(file)} :: ${site.title}`
-      const entry = allowed.get(key)
-      if (!entry) {
-        problems.push(`source call site not allowlisted: ${file}:${site.line} test.${site.kind} "${site.title}"`)
-        continue
+      for (const title of site.titles) {
+        const key = `${belowTests(file)} :: ${title}`
+        const entry = allowed.get(key)
+        if (!entry) {
+          problems.push(`source call site not allowlisted: ${file}:${site.line} test.${site.kind} "${title}"`)
+          continue
+        }
+        seen.add(key)
+        if (entry.kind !== site.kind) problems.push(`source kind drift: ${key} is test.${site.kind}, the allowlist says ${entry.kind}`)
       }
-      seen.add(key)
-      if (entry.kind !== site.kind) problems.push(`source kind drift: ${key} is test.${site.kind}, the allowlist says ${entry.kind}`)
     }
   }
 
