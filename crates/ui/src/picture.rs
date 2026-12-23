@@ -12,25 +12,155 @@
 //! reader did not ask for can be.
 //!
 //! A URL that is not on the instance's `/media/{id}/` path — a remote account's avatar, for
-//! instance — has no still twin and is drawn as the one layer the instance reported.
+//! instance — has no still twin and is drawn as the one layer the instance reported. Remote
+//! pictures — the still twin as well as the animation — are drawn through this origin's image
+//! proxy, because a remote host may forbid cross-origin embedding with
+//! `Cross-Origin-Resource-Policy: same-origin`.
 
 use leptos::prelude::*;
 
-/// The profile picture to draw for `url`, unchanged.
+/// The same-origin path a remote profile picture is fetched through.
+const IMAGE_PROXY_PATH: &str = "/public-api/image";
+
+/// The profile picture to draw for `url`.
 ///
-/// `url` is the account's `avatar`, already absolute on the instance's media origin. The
-/// animated layer is what `<img>` carries; the still is picked by [`Picture`] from
-/// [`avatar_still`], so a call site that paints a bare `<img>` gets the animation for every
-/// reader.
+/// `url` is the account's `avatar`, absolute on the instance that holds the account. A
+/// picture on another host is rewritten to the same-origin image proxy path: a remote
+/// instance may serve its pictures with `Cross-Origin-Resource-Policy: same-origin`, which
+/// makes the browser refuse to draw them from here. A relative URL, a non-`https` URL (such
+/// as `http://`, `data:` or `blob:`), or a picture already on this host is returned
+/// unchanged. The animated layer is what `<img>` carries; the still is picked by [`Picture`]
+/// from [`avatar_still`], so a call site that paints a bare `<img>` gets the animation for
+/// every reader.
 #[must_use]
 pub fn avatar(url: &str) -> String {
-    url.to_owned()
+    remote_picture_url(url, local_host().as_deref())
 }
 
-/// The profile banner to draw for `url`, unchanged; the rule is the avatar's.
+/// The profile banner to draw for `url`; the rule is the avatar's.
 #[must_use]
 pub fn banner(url: &str) -> String {
-    url.to_owned()
+    remote_picture_url(url, local_host().as_deref())
+}
+
+/// The address a picture is drawn from: `url` unchanged when it is same-origin or not an
+/// absolute `https` URL, and the image proxy path for a picture on another host.
+///
+/// `local_host` is this instance's host name, with or without a port. When it is `None` the
+/// URL cannot be shown to be remote, so it is returned unchanged. Hosts compare without
+/// their port and without case, and an authority carrying credentials is refused rather than
+/// rewritten. Only `https` is proxied because `/public-api/image` refuses any other scheme,
+/// so an `http://` picture is left unchanged rather than pointed at a target that fails.
+#[must_use]
+pub fn remote_picture_url(url: &str, local_host: Option<&str>) -> String {
+    let trimmed = url.trim();
+    let Some((scheme, rest)) = trimmed.split_once("://") else {
+        return url.to_owned();
+    };
+    if !scheme.eq_ignore_ascii_case("https") {
+        return url.to_owned();
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    if authority.is_empty() || authority.contains('@') {
+        return url.to_owned();
+    }
+    let (Some(host), Some(own)) = (host_name(authority), local_host.and_then(local_host_name))
+    else {
+        return url.to_owned();
+    };
+    if host == own {
+        return url.to_owned();
+    }
+    let encoded = percent_encode(trimmed);
+    format!("{IMAGE_PROXY_PATH}?url={encoded}")
+}
+
+/// This instance's host name: the browser's own origin on `wasm32`, and the configured
+/// deployment host on the server.
+///
+/// The server render reads `NODUS_INSTANCE_HOST`, falling back to the host in
+/// `NODUS_BASE_URL`. A build or test with neither leaves the host unknown, which keeps
+/// pictures unchanged rather than guessing an origin.
+#[cfg(target_arch = "wasm32")]
+fn local_host() -> Option<String> {
+    web_sys::window()
+        .and_then(|window| window.location().host().ok())
+        .and_then(|host| local_host_name(&host))
+}
+
+/// The configured deployment host, when the environment names one.
+#[cfg(not(target_arch = "wasm32"))]
+fn local_host() -> Option<String> {
+    ["NODUS_INSTANCE_HOST", "NODUS_BASE_URL"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find_map(|value| local_host_name(&value))
+}
+
+/// The host name in a configured instance address, accepting a bare host or a full URL.
+fn local_host_name(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    let without_scheme = trimmed.split_once("://").map_or(trimmed, |(_, rest)| rest);
+    let authority = without_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or(without_scheme);
+    if authority.contains('@') {
+        return None;
+    }
+    host_name(authority)
+}
+
+/// The lowercased host name a `host[:port]` authority names, without its port.
+///
+/// Bracketed IPv6 literals lose their brackets, and a non-numeric port is malformed and
+/// refused. `None` means the value is not a host name.
+fn host_name(authority: &str) -> Option<String> {
+    let trimmed = authority.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return None;
+    }
+    let host = if let Some(rest) = trimmed.strip_prefix('[') {
+        let (inside, after) = rest.split_once(']')?;
+        let port = after.strip_prefix(':').unwrap_or(after);
+        if !port.chars().all(|ch| ch.is_ascii_digit()) {
+            return None;
+        }
+        inside
+    } else if trimmed.matches(':').count() > 1 {
+        // A bare IPv6 literal has no port to strip: every colon belongs to the address.
+        trimmed
+    } else {
+        match trimmed.split_once(':') {
+            Some((_, port)) if !port.chars().all(|ch| ch.is_ascii_digit()) => return None,
+            Some((host, _)) => host,
+            None => trimmed,
+        }
+    };
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
+/// Percent-encodes a URL for the proxy's `url` query value.
+fn percent_encode(value: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(char::from(byte));
+            }
+            _ => {
+                out.push('%');
+                out.push(char::from(HEX[usize::from(byte >> 4)]));
+                out.push(char::from(HEX[usize::from(byte & 0x0F)]));
+            }
+        }
+    }
+    out
 }
 
 /// The still twin of an avatar, when the URL has one.
@@ -51,8 +181,19 @@ pub fn banner_still(url: &str) -> Option<String> {
 }
 
 fn still(url: &str, layer: &str) -> Option<String> {
+    still_for(url, layer, local_host().as_deref())
+}
+
+/// The still twin of `url` on the host `local_host` names, drawn the way any picture is.
+///
+/// The twin lives on the same host as the animation, so a remote twin has to go through
+/// [`remote_picture_url`] exactly as its animation does: the peer's
+/// `Cross-Origin-Resource-Policy` covers `avatar_static` as much as `avatar`, and a
+/// reduced-motion reader handed the raw URL would get a broken picture instead of a still.
+fn still_for(url: &str, layer: &str, local_host: Option<&str>) -> Option<String> {
     let base = url.strip_suffix(layer)?;
-    Some(format!("{base}{layer}_static"))
+    let twin = format!("{base}{layer}_static");
+    Some(remote_picture_url(&twin, local_host))
 }
 
 /// The intrinsic box a picture's known shape reserves.
@@ -159,7 +300,7 @@ mod tests {
 
     use super::{
         Picture, PictureBox, PictureProps, avatar, avatar_box, avatar_still, banner_box,
-        banner_still,
+        banner_still, remote_picture_url, still_for,
     };
     use crate::components::lists::account_row::{AccountRow, AccountRowProps};
 
@@ -344,6 +485,38 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_remote_still_twin_is_drawn_through_this_origins_proxy() {
+        assert_eq!(
+            still_for(
+                "https://far.example/media/1/avatar",
+                "/avatar",
+                Some("nodus.test")
+            )
+            .as_deref(),
+            Some("/public-api/image?url=https%3A%2F%2Ffar.example%2Fmedia%2F1%2Favatar_static")
+        );
+        // A twin on this host or on an unknown host keeps its own address, as the animation
+        // does.
+        assert_eq!(
+            still_for(
+                "https://nodus.test/media/1/avatar",
+                "/avatar",
+                Some("nodus.test")
+            )
+            .as_deref(),
+            Some("https://nodus.test/media/1/avatar_static")
+        );
+        assert_eq!(
+            still_for("https://far.example/media/1/avatar", "/avatar", None).as_deref(),
+            Some("https://far.example/media/1/avatar_static")
+        );
+        assert_eq!(
+            still_for("https://far.example/avatars/ada.gif", "/avatar", None),
+            None
+        );
+    }
+
     fn account() -> Account {
         Account {
             id: "1".to_owned(),
@@ -390,6 +563,82 @@ mod tests {
         assert!(
             html.contains("src=\"https://social.test/media/1/avatar\""),
             "the animation is not painted: {html}"
+        );
+    }
+
+    #[test]
+    fn a_picture_on_this_host_is_drawn_from_its_own_address() {
+        for url in [
+            "https://social.test/media/1/avatar",
+            "https://SOCIAL.test/media/1/avatar",
+            "https://social.test:8443/media/1/avatar",
+        ] {
+            assert_eq!(
+                remote_picture_url(url, Some("social.test")),
+                url,
+                "a same-host picture must stay on its own address"
+            );
+        }
+        assert_eq!(
+            remote_picture_url(
+                "https://social.test/media/1/avatar",
+                Some("Social.Test:18443")
+            ),
+            "https://social.test/media/1/avatar"
+        );
+    }
+
+    #[test]
+    fn a_remote_picture_is_fetched_through_this_origins_proxy() {
+        // The two hosts a notification's remote author used, as the API handed them over.
+        assert_eq!(
+            remote_picture_url(
+                "https://holos.finn.win/img/icon.png?v=1",
+                Some("nodus.example")
+            ),
+            "/public-api/image?url=https%3A%2F%2Fholos.finn.win%2Fimg%2Ficon.png%3Fv%3D1"
+        );
+        assert_eq!(
+            remote_picture_url(
+                "https://discover.holos.social/img/icon.png?v=1",
+                Some("nodus.example")
+            ),
+            "/public-api/image?url=https%3A%2F%2Fdiscover.holos.social%2Fimg%2Ficon.png%3Fv%3D1"
+        );
+    }
+
+    #[test]
+    fn a_picture_that_is_not_an_absolute_remote_https_url_is_left_alone() {
+        for url in [
+            "/media/1/avatar",
+            "media/1/avatar.png",
+            "data:image/png;base64,AAAA",
+            "blob:https://social.test/9b2f",
+            "mailto:alice@social.test",
+            "javascript:alert(1)",
+            "http://far.example/avatar.png",
+            "https://user:pass@far.example/avatar.png",
+            "https:///avatar.png",
+            "https://far.example:port/avatar.png",
+            "",
+        ] {
+            assert_eq!(
+                remote_picture_url(url, Some("social.test")),
+                url,
+                "expected {url:?} to be passed through"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_local_host_leaves_every_picture_unchanged() {
+        assert_eq!(
+            remote_picture_url("https://far.example/avatar.png", None),
+            "https://far.example/avatar.png"
+        );
+        assert_eq!(
+            remote_picture_url("https://far.example/avatar.png", Some("  ")),
+            "https://far.example/avatar.png"
         );
     }
 }

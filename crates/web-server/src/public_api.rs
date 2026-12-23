@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::validate::{host_valid, id_valid, public_http_client};
+use crate::validate::{host_valid, id_valid, normalized_host, public_http_client};
 use crate::{App, session_of};
 
 fn local_host() -> Option<String> {
@@ -721,6 +721,142 @@ pub async fn following(
         token.as_deref(),
     )
     .await
+}
+
+/// The largest upstream image this host will fetch and relay.
+///
+/// A profile picture is tens of kilobytes at most; 8 MiB leaves room for an animated
+/// avatar's frames without letting a hostile peer buffer this process out of memory.
+const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+
+/// The upstream raster image types this host will relay to a browser.
+///
+/// `image/svg+xml` is a document that can run script, and `text/html` is a document at all:
+/// handing either back on this origin's address would turn an `<img src>` into a page this
+/// site vouches for, so only raster formats are listed.
+const IMAGE_CONTENT_TYPES: [&str; 8] = [
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/avif",
+    "image/bmp",
+    "image/x-icon",
+    "image/vnd.microsoft.icon",
+];
+
+/// The target of an image proxy request, when `raw` is an absolute public `https` URL.
+///
+/// The check runs before a request is built; the outbound client repeats the
+/// loopback/private/metadata refusal at DNS and redirect time, so a public host name that
+/// resolves to `127.0.0.1` is refused by the resolver as well.
+fn valid_image_target(raw: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(raw.trim()).ok()?;
+    if url.scheme() != "https" {
+        return None;
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    host_valid(&normalized_host(&url)).then_some(url)
+}
+
+/// Whether an image target names this host, which would make the proxy fetch itself.
+///
+/// A picture URL back on this origin is already same-origin, and fetching it from here would
+/// recurse once per hop until the connection budget ran out. The host is compared without
+/// its port and without case, the way `local_host_name` reads this host's own name.
+fn names_this_host(target: &reqwest::Url, local_host: Option<&str>) -> bool {
+    let Some(local) = local_host.map(host_of).filter(|host| !host.is_empty()) else {
+        return false;
+    };
+    target
+        .host_str()
+        .is_some_and(|host| host.eq_ignore_ascii_case(local))
+}
+
+/// The raster image type of an upstream answer, or `None` when it may not be relayed.
+///
+/// Only the media type is read, ignoring parameters and case; the response this host sends
+/// carries the allowlisted name, never the header value the peer wrote.
+fn image_content_type(headers: &HeaderMap) -> Option<&'static str> {
+    let value = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
+    let media_type = value.split(';').next().unwrap_or(value).trim();
+    IMAGE_CONTENT_TYPES
+        .into_iter()
+        .find(|known| media_type.eq_ignore_ascii_case(known))
+}
+
+/// The query of `GET /public-api/image`.
+#[derive(Debug, Deserialize)]
+pub struct ImageQuery {
+    url: String,
+}
+
+/// `GET /public-api/image?url=…` — a same-origin copy of a remote profile picture.
+///
+/// A remote instance can serve its pictures with `Cross-Origin-Resource-Policy: same-origin`,
+/// which stops a browser from drawing them on any other origin and leaves a notification's
+/// author faceless. This host fetches the picture through the same SSRF-hardened client the
+/// public reads use and hands the bytes back on an address the browser trusts: only raster
+/// images are relayed, with a content type this host picked from the allowlist and fixed
+/// cache/security headers, never headers the peer chose to send. A target on this host is
+/// refused with 400: it is not remote, and proxying it would only call this host again.
+pub async fn image(Query(query): Query<ImageQuery>, headers: HeaderMap) -> Response {
+    let Some(target) = valid_image_target(&query.url) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    if names_this_host(&target, local_host_name(&headers).as_deref()) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let client = match external_client() {
+        Ok(client) => client,
+        Err(error) => {
+            let message = error_detail(&error);
+            tracing::warn!(%message, "image proxy client unavailable");
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+    };
+    let response = match client.get(target).send().await {
+        Ok(response) => response,
+        Err(error) => {
+            let message = error_detail(&error);
+            tracing::warn!(%message, "image proxy fetch failed");
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+    };
+    let status = response.status();
+    if status == StatusCode::NOT_FOUND {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    if !status.is_success() {
+        return StatusCode::BAD_GATEWAY.into_response();
+    }
+    let Some(content_type) = image_content_type(response.headers()) else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    let body = match read_bounded(response, MAX_IMAGE_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(BodyReadError::TooLarge) => {
+            return (StatusCode::BAD_GATEWAY, "upstream image too large").into_response();
+        }
+        Err(BodyReadError::Upstream(error)) => {
+            let message = error_detail(&error);
+            tracing::warn!(%message, "image proxy body read failed");
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, "default-src 'none'"),
+        ],
+        body,
+    )
+        .into_response()
 }
 
 #[cfg(test)]

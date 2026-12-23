@@ -1,6 +1,7 @@
 use super::{
     BodyReadError, Read, answers_for, context_from_origin, from_origin, host_of, host_valid,
-    read_bounded, read_json, statuses_from_origin,
+    image_content_type, names_this_host, read_bounded, read_json, statuses_from_origin,
+    valid_image_target,
 };
 use axum::body::to_bytes;
 use axum::http::StatusCode;
@@ -239,6 +240,114 @@ fn host_valid_rejects_ssrf_and_malformed_hosts() {
     ] {
         assert!(!host_valid(bad), "expected host_valid({bad:?}) to be false");
     }
+}
+
+#[test]
+fn an_image_proxy_target_must_be_a_public_https_url() {
+    for good in [
+        "https://holos.finn.win/img/icon.png?v=1",
+        "https://discover.holos.social/img/icon.png?v=1",
+        "https://mastodon.social/system/accounts/avatars/1/original/a.png",
+    ] {
+        assert!(
+            valid_image_target(good).is_some(),
+            "expected {good} to be fetchable"
+        );
+    }
+
+    for bad in [
+        "http://holos.finn.win/img/icon.png?v=1",
+        "https://localhost/img/icon.png",
+        "https://foo.localhost/img/icon.png",
+        "https://127.0.0.1/img/icon.png",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://10.0.0.1/img/icon.png",
+        "https://192.168.1.1/img/icon.png",
+        "https://user:pass@holos.finn.win/img/icon.png",
+        "https://user@holos.finn.win/img/icon.png",
+        "file:///etc/passwd",
+        "ftp://holos.finn.win/img/icon.png",
+        "data:image/png;base64,AAAA",
+        "/public-api/image?url=https%3A%2F%2Fholos.finn.win%2Fimg%2Ficon.png",
+        "not a url",
+        "",
+    ] {
+        assert!(
+            valid_image_target(bad).is_none(),
+            "expected {bad:?} to be refused"
+        );
+    }
+}
+
+#[test]
+fn an_image_target_on_this_host_is_refused() {
+    let target = |raw: &str| valid_image_target(raw).expect("a public https target");
+
+    assert!(
+        names_this_host(
+            &target("https://nodus.test/media/1/avatar"),
+            Some("nodus.test")
+        ),
+        "a picture on this host is not remote"
+    );
+    assert!(
+        names_this_host(
+            &target("https://NODUS.test:18443/media/1/avatar"),
+            Some("nodus.test:18443")
+        ),
+        "the host compares without case and without its port"
+    );
+    assert!(!names_this_host(
+        &target("https://far.example/media/1/avatar"),
+        Some("nodus.test")
+    ));
+    assert!(
+        !names_this_host(
+            &target("https://nodus.test.example/media/1/avatar"),
+            Some("nodus.test")
+        ),
+        "a host that merely starts with this one is another host"
+    );
+    assert!(
+        !names_this_host(&target("https://nodus.test/media/1/avatar"), None),
+        "an unknown local host refuses nothing"
+    );
+}
+
+#[test]
+fn only_raster_images_are_relayed_with_an_allowlisted_content_type() {
+    let relayed = |value: &str| {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            axum::http::header::CONTENT_TYPE,
+            axum::http::header::HeaderValue::from_str(value).expect("a valid header value"),
+        );
+        image_content_type(&headers)
+    };
+    for good in [
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp",
+        "image/avif",
+        "image/bmp",
+        "image/x-icon",
+        "image/vnd.microsoft.icon",
+        "image/PNG; charset=binary",
+    ] {
+        assert!(relayed(good).is_some(), "expected {good} to be relayed");
+    }
+    for bad in [
+        "image/svg+xml",
+        "text/html; charset=utf-8",
+        "application/octet-stream",
+        "application/json",
+        "text/plain",
+        "",
+    ] {
+        assert!(relayed(bad).is_none(), "expected {bad:?} to be refused");
+    }
+    assert!(image_content_type(&axum::http::HeaderMap::new()).is_none());
 }
 
 /// A one-shot HTTP server returning raw bytes, so a test can omit `Content-Length`.

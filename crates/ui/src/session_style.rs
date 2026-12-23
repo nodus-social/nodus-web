@@ -383,6 +383,15 @@ impl NavPlacement {
     }
 }
 
+/// The column a stored category card lands in when its JSON names none.
+///
+/// [`ModuleRail`]'s own default is the right column, which is right for the module cards but
+/// wrong here: a layout stored before a card carried a `rail` would deserialize onto the right
+/// column and leave the left navigation empty.
+fn default_nav_rail() -> ModuleRail {
+    ModuleRail::Left
+}
+
 /// One category card of the rail's navigation.
 ///
 /// Categories are the reader's, not the app's: the default layout ships three (Read,
@@ -396,7 +405,7 @@ pub struct NavRail {
     /// Which column the card sits in. Categories are rail furniture like cards are, so a
     /// reader can keep navigation on the left and everything else on the right, or the
     /// other way round.
-    #[serde(default)]
+    #[serde(default = "default_nav_rail")]
     pub rail: ModuleRail,
 }
 
@@ -498,6 +507,11 @@ impl NavLayout {
     /// Drops categories with no id or a repeated one, gives them usable labels, and files
     /// every orphaned item under the first card — so a layout written before categories
     /// existed still opens with its links where the reader left them.
+    ///
+    /// An item whose `rail` is empty or names a card this layout does not have is filed
+    /// under the first card, and a layout with no usable card at all gets the starting cards
+    /// back: without the filing, [`Self::left_rails`] draws cards with nothing under them and
+    /// no way off the page.
     fn normalize_rails(&mut self) {
         let mut seen = HashSet::new();
         self.rails
@@ -822,6 +836,9 @@ impl NavLayout {
     }
 
     /// Validate and clean all navigation items, preserving safe ordering.
+    ///
+    /// Category cards are normalized here as well: a layout stored with empty item rails or
+    /// without cards must open on a visible rail instead of empty cards.
     pub fn sanitize(&mut self) {
         let mut seen = HashSet::new();
         let mut clean = Vec::new();
@@ -857,6 +874,10 @@ impl NavLayout {
             .map(|label| sanitize_text(label, MAX_LABEL_LEN))
             .filter(|label| !label.is_empty())
             .or_else(|| Some(String::from("More")));
+        // A stored layout can carry items with an empty `rail` and an empty `rails` list
+        // (deserialized before categories existed, or read straight from a cached session).
+        // Without filing, every card draws empty, so normalization is part of sanitizing.
+        self.normalize_rails();
     }
 }
 
@@ -2196,6 +2217,91 @@ mod hidden_tests {
         assert_eq!(layout.rails, default_nav_rails());
         assert!(layout.items.iter().all(|item| item.rail == "read"));
         assert_eq!(layout.items_of_rail("read").len(), 2);
+    }
+
+    #[test]
+    fn a_stored_card_that_names_no_rail_lands_on_the_left() {
+        // A card stored before it could name its column: `ModuleRail`'s own default is the
+        // right column, so deserializing onto it leaves the left navigation empty.
+        let json = serde_json::json!({
+            "items": [
+                {
+                    "id": "home",
+                    "label": "Home",
+                    "path": "/home",
+                    "placement": "left",
+                    "rail": "read"
+                }
+            ],
+            "rails": [{ "id": "read", "label": "Read" }]
+        });
+        let layout = parse_nav(Some(&json));
+        assert!(
+            layout
+                .rails_in(ModuleRail::Left)
+                .iter()
+                .any(|rail| rail.id == "read"),
+            "the card landed on the right: {:?}",
+            layout.rails
+        );
+        let drawn: Vec<&str> = layout
+            .left_rails()
+            .into_iter()
+            .flat_map(|(_, items)| items.into_iter().map(|item| item.id.as_str()))
+            .collect();
+        assert_eq!(drawn, ["home"]);
+    }
+
+    #[test]
+    fn a_stored_layout_with_empty_rails_sanitizes_to_a_visible_rail() {
+        // The shape a stored Mastodon session style was found in: the layout has links but
+        // names no category cards, so `left_rails` draws every card empty. Sanitizing is the
+        // step every path through a stored style takes, including the cached session style
+        // the server paints without re-reading the metadata.
+        let stored = serde_json::json!({
+            "items": [
+                { "id": "home", "label": "Home", "path": "/home", "placement": "left", "rail": "" },
+                { "id": "lists", "label": "Lists", "path": "/lists", "placement": "left" }
+            ],
+            "rails": []
+        });
+        let style = SessionStyle {
+            nav: serde_json::from_value(stored).unwrap(),
+            ..SessionStyle::default()
+        }
+        .sanitized();
+        assert_eq!(style.nav.rails, default_nav_rails());
+        assert!(
+            style.nav.items.iter().all(|item| item.rail == "read"),
+            "{:?}",
+            style.nav.items
+        );
+        let visible: Vec<&str> = style
+            .nav
+            .left_rails()
+            .into_iter()
+            .flat_map(|(_, items)| items.into_iter().map(|item| item.id.as_str()))
+            .collect();
+        assert_eq!(visible, ["home", "lists"]);
+
+        // Cards that exist keep their names, and an item naming a card that was dropped is
+        // filed under the first card that survived.
+        let mut layout = NavLayout {
+            rails: vec![NavRail::new("pins", "Pins")],
+            items: vec![NavItemConfig {
+                id: "home".to_owned(),
+                label: "Home".to_owned(),
+                path: "/home".to_owned(),
+                pinned: false,
+                placement: NavPlacement::Left,
+                rail: String::new(),
+            }],
+            ..NavLayout::default()
+        };
+        layout.sanitize();
+        assert_eq!(layout.rails, vec![NavRail::new("pins", "Pins")]);
+        assert_eq!(layout.items[0].rail, "pins");
+        assert_eq!(layout.left_rails()[0].1.len(), 1);
     }
 
     #[test]

@@ -39,6 +39,8 @@ web-sys = { version = "0.3", features = [
     "FileList",
     "HtmlHeadElement",
     "HtmlElement",
+    # The browser's own host is what decides which pictures need this origin's image proxy.
+    "Location",
     # The motion preference the pictures follow is a media query, read where a browser is.
     "MediaQueryList",
     "Node",

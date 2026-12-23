@@ -199,6 +199,7 @@ fn router(app: Arc<App>) -> Router {
             "/public-api/account/{host}/{id}/following",
             get(public_api::following),
         )
+        .route("/public-api/image", get(public_api::image))
         .route("/public-api/translate", post(translate::translate))
         .route("/authorize_interaction", get(authorize_interaction))
         .route("/", get(index))
@@ -796,9 +797,13 @@ async fn resolve_staff(app: &App, session: &Session) -> bool {
 }
 
 /// Resolves the active account's `SessionStyle`, fetching fine-grained metadata once when uncached.
+///
+/// Every branch sanitizes: a style restored from the session file (or cached before a
+/// sanitizing fix) is painted as stored, and an unsanitized layout whose items name no rail
+/// draws an empty navigation.
 async fn resolve_style(app: &App, session: &Session) -> SessionStyle {
     if let Some(style) = session.style.as_ref() {
-        return style.clone();
+        return style.clone().sanitized();
     }
     if let Some(cached) = app
         .sessions
@@ -806,7 +811,7 @@ async fn resolve_style(app: &App, session: &Session) -> SessionStyle {
     {
         app.sessions
             .set_style(&session.host, &session.account_id, cached.clone());
-        return cached;
+        return cached.sanitized();
     }
     let fetched = match Client::new(&session.host, &session.token) {
         Ok(client) => client.client_metadata_style().await.unwrap_or_default(),
@@ -814,7 +819,7 @@ async fn resolve_style(app: &App, session: &Session) -> SessionStyle {
     };
     app.sessions
         .set_style(&session.host, &session.account_id, fetched.clone());
-    fetched
+    fetched.sanitized()
 }
 
 async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Response {
@@ -1435,6 +1440,17 @@ mod tests {
             "/public-api/account/10.0.0.1/1".to_owned(),
             "/public-api/status/192.168.1.1/1".to_owned(),
             "/public-api/status/foo.localhost/1".to_owned(),
+            // The image proxy takes its target as a query parameter, so it is checked here
+            // in its encoded form as well: it must refuse before any connection is made.
+            format!("/public-api/image?url=http%3A%2F%2F127.0.0.1%3A{canary_port}%2Ficon.png"),
+            format!("/public-api/image?url=https%3A%2F%2F127.0.0.1%3A{canary_port}%2Ficon.png"),
+            "/public-api/image?url=https%3A%2F%2F169.254.169.254%2Flatest%2Fmeta-data%2F"
+                .to_owned(),
+            "/public-api/image?url=https%3A%2F%2F10.0.0.1%2Ficon.png".to_owned(),
+            "/public-api/image?url=https%3A%2F%2Flocalhost%2Ficon.png".to_owned(),
+            "/public-api/image?url=https%3A%2F%2Fuser%3Apass%40holos.finn.win%2Ficon.png"
+                .to_owned(),
+            "/public-api/image".to_owned(),
         ] {
             let resp = client.get(format!("{base}{path}")).send().await.unwrap();
             assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "path={path}");
@@ -1559,6 +1575,36 @@ mod tests {
                 .unwrap();
             assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "path={path}");
         }
+    }
+
+    #[tokio::test]
+    async fn resolve_style_normalizes_a_stored_layout_without_rail_names() {
+        use nodus_ui::session_style::{NavLayout, default_nav_rails};
+
+        let (app, _, _) = test_app("nodus.test");
+        let stored: NavLayout = serde_json::from_value(serde_json::json!({
+            "items": [{ "id": "home", "label": "Home", "path": "/home", "placement": "left", "rail": "" }],
+            "rails": []
+        }))
+        .unwrap();
+        let session = Session {
+            host: "nodus.test".to_owned(),
+            token: "tok".to_owned(),
+            account_id: "1".to_owned(),
+            acct: "alice@nodus.test".to_owned(),
+            protocol: protocol::Protocol::Mastodon,
+            display_name: String::new(),
+            avatar: String::new(),
+            admin: Some(false),
+            style: Some(SessionStyle {
+                nav: stored,
+                ..SessionStyle::default()
+            }),
+        };
+        let resolved = resolve_style(&app, &session).await;
+        assert_eq!(resolved.nav.rails, default_nav_rails());
+        assert_eq!(resolved.nav.items[0].rail, "read");
+        assert_eq!(resolved.nav.left_rails()[0].1.len(), 1);
     }
 
     #[tokio::test]
