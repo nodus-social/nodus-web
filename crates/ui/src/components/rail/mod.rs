@@ -691,13 +691,16 @@ fn nav_item_row(
                 .map(|edit| {
                     view! {
                         <Show when=move || edit.is_active()>
+                            // The overlay must not swallow the row's drag surface: the box is
+                            // pointer-transparent, only the compact buttons accept input, and
+                            // their width keeps them clear of the row's centre.
                             <span
-                                class="absolute inset-y-0 right-0 flex items-center gap-0.5 rounded-box bg-base-200 pl-2 opacity-0 pointer-events-none transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+                                class="absolute inset-y-0 right-0 flex items-center gap-0.5 rounded-box bg-base-200 pl-1 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
                                 data-style-controls="nav-item"
                             >
                                 <button
                                     type="button"
-                                    class="btn btn-ghost btn-sm focus-visible:ring-2 focus-visible:ring-primary"
+                                    class="btn btn-ghost btn-sm px-1 pointer-events-auto focus-visible:ring-2 focus-visible:ring-primary"
                                     title="Pin this entry to the top of its rail"
                                     on:click=move |_| {
                                         edit.toggle_nav_pin(&id.get_untracked());
@@ -711,7 +714,7 @@ fn nav_item_row(
                                 <Show when=move || !is_required_nav_item(&id.get())>
                                     <button
                                         type="button"
-                                        class="btn btn-ghost btn-sm focus-visible:ring-2 focus-visible:ring-primary"
+                                        class="btn btn-ghost btn-sm px-1 pointer-events-auto focus-visible:ring-2 focus-visible:ring-primary"
                                         title="Hide this entry"
                                         on:click=move |_| {
                                             edit.hide_nav_item(&id.get_untracked());

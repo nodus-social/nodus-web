@@ -737,7 +737,10 @@ impl NavLayout {
         }
     }
 
-    /// Move `dragged_id` onto the position of `target_id` (and adopt `target_id`'s placement).
+    /// Drop `dragged_id` onto `target_id`, adopting `target_id`'s placement.
+    ///
+    /// The target is the anchor, not a gap: dragging an entry onto the next one moves it
+    /// after that entry, while dragging a later entry onto an earlier one moves it before.
     pub fn reorder_before(&mut self, dragged_id: &str, target_id: &str) {
         if dragged_id == target_id {
             return;
@@ -751,12 +754,10 @@ impl NavLayout {
         let target_placement = self.items[target_idx].placement;
         let mut dragged = self.items.remove(from_idx);
         dragged.placement = target_placement;
-        let insert_idx = if from_idx < target_idx {
-            target_idx - 1
-        } else {
-            target_idx
-        };
-        self.items.insert(insert_idx.min(self.items.len()), dragged);
+        // An original target index already carries the direction: removing an earlier item
+        // shifts a later target left, so inserting at its old index lands after it; an
+        // earlier target stays put, so the same insert lands before it.
+        self.items.insert(target_idx, dragged);
     }
 
     /// Shift `id` earlier (`delta < 0`) or later (`delta > 0`) among items in the same placement.
@@ -1229,10 +1230,12 @@ impl SessionStyle {
         self.modules = default_modules();
     }
 
-    /// Move `dragged` to `target`'s position in the rail.
+    /// Drop `dragged` onto `target` in the same rail.
     ///
-    /// Cards are a stack, not a grid, so a drag only ever reorders: the drop target decides
-    /// where the dragged card lands, and everything after it shifts down.
+    /// Cards are a stack, not a grid, so a drag only ever reorders. An original target
+    /// index already encodes the direction: removing an earlier card shifts a later target
+    /// left, so inserting there lands after it; an earlier target stays put, so the same
+    /// insert lands before it. Dropping onto the next card therefore moves past it.
     pub fn reorder_module(&mut self, dragged: ModuleKind, target: ModuleKind) {
         if dragged == target {
             return;
@@ -1250,8 +1253,7 @@ impl SessionStyle {
             return;
         }
         let moved = self.modules.remove(from);
-        let to = if from < to { to - 1 } else { to };
-        self.modules.insert(to.min(self.modules.len()), moved);
+        self.modules.insert(to, moved);
     }
 
     /// Primary thumbnail image for account switchers and summaries.
@@ -1690,7 +1692,7 @@ impl StyleEditor {
         true
     }
 
-    /// Drop `dragged` onto `target`'s position, adopting its placement.
+    /// Drop `dragged` onto `target`, adopting its placement and landing relative to it.
     pub fn reorder_nav_item(self, dragged: &str, target: &str) {
         let (dragged, target) = (dragged.to_owned(), target.to_owned());
         self.draft
@@ -2132,6 +2134,39 @@ mod hidden_tests {
     }
 
     #[test]
+    fn dropping_a_module_on_its_next_card_moves_it_after_that_card() {
+        let mut style = SessionStyle::default();
+        for kind in [
+            ModuleKind::LiveFeed,
+            ModuleKind::Notifications,
+            ModuleKind::TrendingTags,
+        ] {
+            style.add_module(kind, ModuleRail::Right);
+        }
+
+        style.reorder_module(ModuleKind::LiveFeed, ModuleKind::Notifications);
+        assert_eq!(
+            style.modules_in(ModuleRail::Right),
+            vec![
+                ModuleKind::Notifications,
+                ModuleKind::LiveFeed,
+                ModuleKind::TrendingTags,
+            ]
+        );
+
+        // Dragging a later card upward lands it before the target.
+        style.reorder_module(ModuleKind::TrendingTags, ModuleKind::LiveFeed);
+        assert_eq!(
+            style.modules_in(ModuleRail::Right),
+            vec![
+                ModuleKind::Notifications,
+                ModuleKind::TrendingTags,
+                ModuleKind::LiveFeed,
+            ]
+        );
+    }
+
+    #[test]
     fn the_rail_is_made_of_category_cards() {
         let layout = NavLayout::default();
         let rails = layout.left_rails();
@@ -2550,12 +2585,13 @@ mod tests {
         nav.toggle_pin("saved");
         nav.reorder_before("search", "lists");
 
+        // Search started before Lists and adopted the right rail, so it lands after Lists.
         let right_ids: Vec<&str> = nav
             .items_in(NavPlacement::Right)
             .into_iter()
             .map(|item| item.id.as_str())
             .collect();
-        assert_eq!(right_ids, vec!["search", "lists"]);
+        assert_eq!(right_ids, vec!["lists", "search"]);
 
         let left_ids: Vec<&str> = nav
             .items_in(NavPlacement::Left)
@@ -2578,6 +2614,32 @@ mod tests {
             )),
             Some(("Faves", true, NavPlacement::Submenu))
         );
+    }
+
+    #[test]
+    fn dragging_a_nav_item_onto_the_next_one_moves_it_after() {
+        let mut nav = NavLayout::default();
+        nav.reorder_before("home", "messages");
+
+        let read: Vec<&str> = nav
+            .items_of_rail("read")
+            .into_iter()
+            .map(|item| item.id.as_str())
+            .collect();
+        assert_eq!(read, vec!["messages", "home", "notifications"]);
+    }
+
+    #[test]
+    fn dragging_a_later_nav_item_upward_moves_it_before_the_target() {
+        let mut nav = NavLayout::default();
+        nav.reorder_before("notifications", "home");
+
+        let read: Vec<&str> = nav
+            .items_of_rail("read")
+            .into_iter()
+            .map(|item| item.id.as_str())
+            .collect();
+        assert_eq!(read, vec!["notifications", "home", "messages"]);
     }
 
     #[test]
