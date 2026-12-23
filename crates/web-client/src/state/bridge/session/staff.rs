@@ -5,7 +5,7 @@
 //! read: it is the one account read a session token is allowed to make, so it answers the
 //! same way for an administrator, a moderator and a plain account. The admin-scoped
 //! account list is not that question — it refuses every token without `admin:read`,
-//! including the SPA's own `read write follow` grant, so it reads "not staff" about the
+//! including the SPA's own `read write follow push` grant, so it reads "not staff" about the
 //! people who run the instance.
 //!
 //! The SDK's `Account` model names only the portable Mastodon fields and drops `role`, so

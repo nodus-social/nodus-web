@@ -75,10 +75,10 @@ impl Screens {
         // `/api/v1/meta` does publish a `drive` feature (`drive`, and beside it `drive_share`
         // and `drive_attach`), so the door follows that name and falls back to the grant the
         // session already carries — an older instance, or one whose answer has not arrived
-        // yet, still has the user's scopes to go on. The stored session is `read write follow`
-        // (see `session::scopes`), so `read` is the wider grant a drive-readable token
-        // carries; a token without `read:drive` still gets the server's 403, which the screen
-        // shows rather than hides.
+        // yet, still has the user's scopes to go on. The stored session is
+        // `read write follow push` (see `session::scopes`), so `read` is the wider grant a
+        // drive-readable token carries; a token without `read:drive` still gets the
+        // server's 403, which the screen shows rather than hides.
         let libraries_on = crate::state::bridge::capabilities::served(Surface::Libraries);
         let drive_feature = crate::state::bridge::capabilities::served(Surface::Drive);
         let drive_on =

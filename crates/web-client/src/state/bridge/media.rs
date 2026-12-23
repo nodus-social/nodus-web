@@ -8,6 +8,11 @@
 use serde::Deserialize;
 
 /// One row, as `GET /api/v1/media/library` answers it.
+///
+/// The server sends more per row than this screen shows (`type`, `size`, dimensions and
+/// digest), and `description` is optional because the backend is still adding it; only `id`
+/// is required, while unknown fields and absent optional fields are tolerated so one added
+/// field cannot blank the library.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Row {
     pub id: String,
@@ -26,6 +31,16 @@ pub struct Row {
     pub usage_id: Option<String>,
     #[serde(default)]
     pub duplicate_of: Option<String>,
+}
+
+/// The envelope `GET /api/v1/media/library` answers with.
+///
+/// The rows travel under `media` beside the page `limit`; this screen shows the whole
+/// answer it was given and never pages, so the bound is ignored.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct LibraryPayload {
+    #[serde(default)]
+    media: Vec<Row>,
 }
 
 impl Row {
@@ -59,10 +74,11 @@ fn library_url(id: Option<&str>) -> Result<url::Url, String> {
 /// Reads the whole library.
 pub async fn load() -> Result<Vec<Row>, String> {
     let transport = transport()?;
-    transport
+    let payload: LibraryPayload = transport
         .fetch(transport.get(library_url(None)?))
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    Ok(payload.media)
 }
 
 /// Deletes one picture.
@@ -81,5 +97,66 @@ pub async fn delete(id: &str) -> Result<(), String> {
             message,
         }) if !message.trim().is_empty() => Err(message),
         Err(error) => Err(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_library_envelope_yields_its_rows() {
+        let answer = r#"{
+            "media": [{
+                "id": "7",
+                "url": "https://files.example/7.png",
+                "preview_url": "https://files.example/7_small.png",
+                "description": "A red bicycle",
+                "created_at": "2026-11-07T12:00:00Z",
+                "usage": "none",
+                "usage_id": null,
+                "duplicate_of": null,
+                "type": "image",
+                "size": 1234,
+                "width": 640,
+                "height": 480,
+                "digest": "abc"
+            }],
+            "limit": 40
+        }"#;
+        let payload: LibraryPayload = serde_json::from_str(answer).expect("the envelope parses");
+        assert_eq!(payload.media.len(), 1);
+        assert_eq!(payload.media[0].id, "7");
+        assert_eq!(payload.media[0].usage, "none");
+        assert_eq!(
+            payload.media[0].picture(),
+            "https://files.example/7_small.png"
+        );
+    }
+
+    #[test]
+    fn a_row_missing_its_optional_fields_still_parses() {
+        let row: Row = serde_json::from_str(r#"{"id":"8"}"#).expect("a sparse row parses");
+        assert_eq!(row.id, "8");
+        assert!(row.url.is_empty());
+        assert_eq!(row.picture(), "");
+        assert_eq!(row.usage, "");
+        assert_eq!(row.created_at, None);
+    }
+
+    #[test]
+    fn a_row_without_an_id_is_refused() {
+        let row: Result<Row, _> = serde_json::from_str(r#"{"url":"https://files.example/9.png"}"#);
+        assert!(row.is_err(), "a row without an id has no key or delete URL");
+    }
+
+    #[test]
+    fn an_empty_envelope_is_an_empty_library() {
+        let empty: LibraryPayload =
+            serde_json::from_str(r#"{"media":[],"limit":40}"#).expect("an empty list parses");
+        assert!(empty.media.is_empty());
+        let omitted: LibraryPayload =
+            serde_json::from_str("{}").expect("a missing list is empty, not malformed");
+        assert!(omitted.media.is_empty());
     }
 }

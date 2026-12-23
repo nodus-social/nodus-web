@@ -25,16 +25,17 @@ pub use pending::Purpose;
 mod pkce;
 
 /// The scopes this client actually uses; must stay in step with the scopes the
-/// bridge assumes when it restores a session (`state/bridge/session.rs`).
+/// bridge assumes when it restores a session (`state/bridge/session/mod.rs`).
 ///
 /// Mastodon accepts this space-separated form in the registration, the authorization
-/// request and the token exchange. Asking for more would make the consent screen
-/// worse without buying a feature.
-pub(super) const SCOPES: &str = "read write follow";
+/// request and the token exchange. `push` is what `GET /api/v1/push/subscription`
+/// requires; without it the browser-push card answers 403.
+pub(super) const SCOPES: &str = "read write follow push";
 
 /// The scopes the moderation screens need, requested only when the operator asks.
 ///
-/// Both the registration and the token must carry these, and Mastodon refuses an
+/// An admin grant never calls the push routes; those belong to the session token. Both the
+/// registration and the token must carry these, and Mastodon refuses an
 /// authorization request that asks for more than the app was registered with — which
 /// is why the upgrade registers a second app rather than widening the first.
 #[cfg_attr(
@@ -397,6 +398,17 @@ mod tests {
         assert_eq!(scopes_for(Purpose::Admin), ADMIN_SCOPES);
         assert!(scopes_for(Purpose::Admin).contains("admin:read"));
         assert!(scopes_for(Purpose::Admin).contains("admin:write"));
+    }
+
+    #[test]
+    fn sign_in_scopes_include_push() {
+        let requested = scopes_for(Purpose::SignIn);
+        for wanted in ["read", "write", "follow", "push"] {
+            assert!(
+                requested.split(' ').any(|name| name == wanted),
+                "{wanted} missing from {requested}"
+            );
+        }
     }
 
     #[test]

@@ -133,14 +133,22 @@ async function instanceWithKey(page, { publicKey = SERVER_KEY } = {}) {
 /**
  * The subscription endpoint, with the verb behaviour the server actually has: 404 until a row
  * exists, `POST` stores and answers the row, `PUT` answers the row, `DELETE` answers 204.
+ * `denied` makes `GET` answer the 403 a token without the `push` scope gets.
  */
-async function subscriptionApi(page, { row = null, refuse = null } = {}) {
+async function subscriptionApi(page, { row = null, refuse = null, denied = false } = {}) {
   const calls = { gets: 0, posts: [], puts: [], deletes: [], order: [] }
   await page.route('**/api/v1/push/subscription', async (route) => {
     const request = route.request()
     const method = request.method()
     if (method === 'GET') {
       calls.gets += 1
+      if (denied) {
+        return route.fulfill({
+          status: 403,
+          headers: { 'access-control-allow-origin': '*' },
+          json: { error: 'This action requires the push scope' },
+        })
+      }
       return row
         ? route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: row })
         : route.fulfill({
@@ -287,6 +295,21 @@ test('a refused delete keeps the browser subscription', async ({ page }) => {
   expect(faked.unsubscribes).toBe(0)
   // The card still says subscribed, because the server still has the row that delivers.
   await expect(toggle(page)).toBeChecked()
+})
+
+test('a token from before push was a scope is told to sign in again', async ({ page }) => {
+  await fakePush(page)
+  await stubApi(page, { features: [...FEATURES, 'push'], statuses: [status()] })
+  await instanceWithKey(page)
+  await subscriptionApi(page, { denied: true })
+  await signedIn(page)
+  await page.goto('/settings/notifications')
+  await hydrated(page)
+
+  // The 403 means the stored token predates the push scope; the card names the action that
+  // fixes it instead of printing the SDK's generic "token rejected" sentence.
+  await expect(page.getByText(/This sign-in did not grant push notifications/)).toBeVisible()
+  await expect(page.getByText('token rejected')).toHaveCount(0)
 })
 
 test('a client the instance published no key to is told so, and offered no toggle', async ({

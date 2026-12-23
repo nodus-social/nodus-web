@@ -67,7 +67,7 @@ endpoint, which requires it in the query string.
 1. instance picker           → GET https://host/api/v2/instance   (name, version, capabilities)
 2. register the app once     → POST https://host/api/v1/apps
                               {client_name: "Nodus", redirect_uris: <client>/callback,
-                               scopes: "read write follow", website}
+                               scopes: "read write follow push", website}
                               → client_id  (no client_secret: public client)
 3. authorize                 → https://host/oauth/authorize?response_type=code&client_id=…
                                  &redirect_uri=…&scope=…&code_challenge=S256(verifier)
@@ -87,9 +87,10 @@ Details that matter:
 - Scopes requested are the ones the client actually uses. `write:follows` is
   included because following is a first-class client action; our server never
   receives that scope unless the user grants background sync.
-- A token created with `read write follow` is a normal Mastodon session; the
+- A token created with `read write follow push` is a normal Mastodon session; the
   instance shows it under *Preferences → Authorized applications*, which is the
-  revocation path we point users to in Settings.
+  revocation path we point users to in Settings. `push` is what the browser-push card
+  needs on `GET /api/v1/push/subscription`.
 - Sign-out: close the WebSocket, `POST https://host/oauth/revoke` with
   `client_id` + `token`, clear IndexedDB and `sessionStorage`, then (if sync was
   granted) `DELETE /api/v1/sync/token` on our API.

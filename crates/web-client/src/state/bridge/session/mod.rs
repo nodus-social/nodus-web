@@ -444,10 +444,15 @@ const RESTORE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10)
 
 /// The scopes a pasted token is assumed to carry.
 ///
-/// The instance's token page hands out `read write follow`; OAuth will let the
-/// user narrow this, and PKCE will request exactly what the app uses.
+/// The instance's token page hands out the standard `read write follow push`; OAuth
+/// lets the user narrow this, and PKCE requests exactly what the app uses.
 pub(super) fn scopes() -> Vec<String> {
-    vec!["read".to_owned(), "write".to_owned(), "follow".to_owned()]
+    vec![
+        "read".to_owned(),
+        "write".to_owned(),
+        "follow".to_owned(),
+        "push".to_owned(),
+    ]
 }
 
 /// The `sessionStorage` key that keeps the one reload from becoming a loop.
@@ -567,4 +572,16 @@ fn forget_on_server() {
             let _ = response;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_assumed_session_scopes_match_the_oauth_request() {
+        let assumed = scopes().join(" ");
+        assert_eq!(assumed, crate::state::oauth::SCOPES);
+        assert!(assumed.split(' ').any(|scope| scope == "push"));
+    }
 }

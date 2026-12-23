@@ -128,7 +128,7 @@ impl Client {
     /// The answer is read from the caller's **own** credentials document, which every
     /// account may read and which now publishes the account's role. The pending queue and
     /// the admin account list are staff-only endpoints, but they answer `403` to a token
-    /// without `admin:read` — including the SPA's own `read write follow` grant — so asking
+    /// without `admin:read` — including the SPA's own `read write follow push` grant — so asking
     /// them said "not staff" about the instance's administrators.
     ///
     /// A failure is not staff: an unreadable document leaves no role to draw a door from.

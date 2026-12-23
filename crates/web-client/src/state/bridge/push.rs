@@ -221,6 +221,12 @@ fn push_url() -> Result<url::Url, String> {
         .map_err(|error| error.to_string())
 }
 
+/// The sentence an old token without the `push` scope is shown. A token issued before
+/// `push` joined the standard scopes answers `403` to every push request; the generic
+/// "token rejected" wording reads as an outage rather than the action that fixes it.
+const SCOPE_REFUSED: &str =
+    "This sign-in did not grant push notifications. Sign out and sign in again to allow them.";
+
 /// Reads the server's row, or `None` when this account has no subscription.
 pub async fn read() -> Result<Option<Subscription>, String> {
     let transport =
@@ -231,6 +237,7 @@ pub async fn read() -> Result<Option<Subscription>, String> {
     {
         Ok(subscription) => Ok(Some(subscription)),
         Err(nodus_mastodon::Error::Status { status: 404, .. }) => Ok(None),
+        Err(nodus_mastodon::Error::Unauthorized) => Err(SCOPE_REFUSED.to_owned()),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -420,12 +427,14 @@ pub async fn unsubscribe() -> Result<(), String> {
 }
 
 /// The server's own sentence when it refused, since these refusals are printed as written
-/// (a 501 names the variable an operator must set).
+/// (a 501 names the variable an operator must set). A `403` carries no such sentence, so
+/// it names the fresh sign-in that asks for the `push` scope instead.
 fn refusal(error: &nodus_mastodon::Error) -> String {
     match error {
         nodus_mastodon::Error::Status { message, .. } if !message.trim().is_empty() => {
             message.clone()
         }
+        nodus_mastodon::Error::Unauthorized => SCOPE_REFUSED.to_owned(),
         other => other.to_string(),
     }
 }
@@ -481,5 +490,21 @@ mod tests {
         assert_eq!(value["reblog"], true);
         assert_eq!(value["follow"], true);
         assert_eq!(value.as_object().map(serde_json::Map::len), Some(4));
+    }
+
+    #[test]
+    fn a_token_without_the_push_scope_asks_for_a_fresh_sign_in() {
+        let sentence = refusal(&nodus_mastodon::Error::Unauthorized);
+        assert_eq!(sentence, SCOPE_REFUSED);
+        assert!(sentence.contains("sign in again"), "{sentence}");
+    }
+
+    #[test]
+    fn a_server_refusal_keeps_its_own_sentence() {
+        let error = nodus_mastodon::Error::Status {
+            status: 422,
+            message: "still used by a post".to_owned(),
+        };
+        assert_eq!(refusal(&error), "still used by a post");
     }
 }

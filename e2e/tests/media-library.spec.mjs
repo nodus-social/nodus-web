@@ -84,7 +84,7 @@ async function stubLibrary(page) {
     }
     return route.fulfill({
       headers: { 'access-control-allow-origin': '*' },
-      json: [unused, used, stale],
+      json: { media: [unused, used, stale], limit: 40 },
     })
   })
   return deletes

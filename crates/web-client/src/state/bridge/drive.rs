@@ -128,7 +128,7 @@ fn scopes() -> Vec<String> {
 /// Whether the session's grant names the drive's read scope, or a token broad enough to
 /// carry it.
 ///
-/// The client's stored session assumes `read write follow` (see `session::scopes`), so a
+/// The client's stored session assumes `read write follow push` (see `session::scopes`), so a
 /// strict `read:drive` test would hide the door from every session this client can
 /// create. `read` is the honest wider grant those tokens carry: the server still answers
 /// `403` for a token that lacks the drive scope, and the screen says so.
