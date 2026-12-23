@@ -1,7 +1,9 @@
-use leptos::prelude::{Owner, RenderHtml as _};
+use leptos::prelude::{Callback, Owner, RenderHtml as _, Set as _, Signal, signal};
 use nodus_client_core::model::{Account, CustomEmoji, Mention, Status, Visibility};
 
-use super::translate::{TranslationProgress, auto_wanted, can_translate, same_language};
+use super::translate::{
+    self, Translation, TranslationProgress, auto_wanted, can_translate, same_language,
+};
 use super::{StatusBody, StatusBodyProps};
 
 fn sample_status(content: &str, emojis: Vec<CustomEmoji>) -> Status {
@@ -197,6 +199,34 @@ fn ssr_paints_the_manual_translate_control_and_never_auto_translates() {
     assert!(rendered.contains("Translate"), "{rendered}");
     assert!(!rendered.contains("Translating…"), "{rendered}");
     assert!(!rendered.contains("Show original"), "{rendered}");
+}
+
+#[test]
+fn the_translate_control_announces_progress_and_errors() {
+    let rendered = Owner::new().with(|| {
+        let (translating, set_translating) = signal(false);
+        let (translated, _) = signal(None::<Translation>);
+        let (error, set_error) = signal(None::<String>);
+        set_translating.set(true);
+        set_error.set(Some("The translation service is away.".to_owned()));
+        translate::control(
+            Signal::derive(|| true),
+            translating,
+            translated,
+            error,
+            Callback::new(|()| {}),
+        )
+        .to_html()
+    });
+    // The state word is the live region: `Translating…` replaces the label inside a node
+    // that was already on the page, so a screen reader announces it (HIG C4).
+    assert!(rendered.contains("Translating…"), "{rendered}");
+    assert!(rendered.contains("role=\"status\""), "{rendered}");
+    assert!(rendered.contains("role=\"alert\""), "{rendered}");
+    assert!(
+        rendered.contains("The translation service is away."),
+        "{rendered}"
+    );
 }
 
 #[test]

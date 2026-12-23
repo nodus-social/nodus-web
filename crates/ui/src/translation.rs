@@ -8,6 +8,8 @@
 //! The signals are reference-counted rather than arena-allocated: their lifetime is the
 //! document, not the component that happens to read one first.
 
+use std::collections::HashSet;
+
 use leptos::prelude::*;
 
 use self::storage::{browser_language, forget, store, stored};
@@ -170,18 +172,25 @@ fn serialize_auto(auto: bool) -> &'static str {
 
 /// The post ids in a stored record, deduplicated with the newest occurrence kept last and
 /// trimmed to the newest [`MAX_DISMISSED`] entries.
+///
+/// Read newest first so the cap stops the scan: once [`MAX_DISMISSED`] distinct ids are in
+/// hand, every older line is either a duplicate of one of them or one the cap would drop
+/// anyway. That keeps a long record from costing a pass over the whole list per line.
 fn parse_dismissed(raw: &str) -> Vec<String> {
-    let mut ids: Vec<String> = Vec::new();
-    for line in raw.lines() {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut newest: Vec<&str> = Vec::new();
+    for line in raw.lines().rev() {
         let id = line.trim();
-        if id.is_empty() {
+        if id.is_empty() || !seen.insert(id) {
             continue;
         }
-        ids.retain(|known| known.as_str() != id);
-        ids.push(id.to_owned());
+        newest.push(id);
+        if newest.len() == MAX_DISMISSED {
+            break;
+        }
     }
-    trim_dismissed(&mut ids);
-    ids
+    newest.reverse();
+    newest.into_iter().map(str::to_owned).collect()
 }
 
 fn serialize_dismissed(ids: &[String]) -> String {

@@ -63,6 +63,29 @@ fn a_dismissed_record_keeps_only_the_newest_five_hundred() {
 }
 
 #[test]
+fn a_dismissed_record_stops_reading_at_the_newest_entries() {
+    // A record twice the cap, closed by a repeated id: the repeat holds no place of its
+    // own, so an id older than the newest entries must not come back by reading further.
+    let numbers = MAX_DISMISSED * 2;
+    let mut lines: Vec<String> = (0..numbers).map(|id| id.to_string()).collect();
+    lines.push("newest".to_owned());
+    lines.push("newest".to_owned());
+    let parsed = parse_dismissed(&lines.join("\n"));
+    assert_eq!(parsed.len(), MAX_DISMISSED);
+    assert_eq!(parsed.last().map(String::as_str), Some("newest"));
+    let oldest_kept = (numbers - (MAX_DISMISSED - 1)).to_string();
+    assert_eq!(
+        parsed.first().map(String::as_str),
+        Some(oldest_kept.as_str())
+    );
+    assert_eq!(
+        parsed.iter().filter(|id| *id == "newest").count(),
+        1,
+        "{parsed:?}"
+    );
+}
+
+#[test]
 fn remembering_moves_an_existing_id_to_the_newest_end() {
     let mut ids = vec!["1".to_owned(), "2".to_owned()];
     remember_id(&mut ids, "1");

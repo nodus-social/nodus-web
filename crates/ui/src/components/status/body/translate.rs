@@ -88,7 +88,10 @@ pub(super) fn auto_wanted(
 /// Sends one translation request and folds the answer into the card's signals.
 ///
 /// Both the button and the automatic path call this; callers guard against duplicate
-/// requests, so this performs exactly the request they decided on.
+/// requests, so this performs exactly the request they decided on. The answer lands after
+/// an await, when the card may already have unmounted and disposed its signals, so every
+/// write past the await is a `try_set`: a disposed card drops the answer instead of
+/// panicking inside the wasm executor.
 pub(super) fn request(
     target: String,
     text: String,
@@ -132,13 +135,17 @@ pub(super) fn request(
                 Err(error) => Err(format!("Could not reach the translator: {error}")),
             };
             match result {
-                Ok(translation) => set_translated.set(Some(Translation {
-                    content: translation.content,
-                    spoiler: translation.spoiler,
-                })),
-                Err(error) => set_error.set(Some(error)),
+                Ok(translation) => {
+                    set_translated.try_set(Some(Translation {
+                        content: translation.content,
+                        spoiler: translation.spoiler,
+                    }));
+                }
+                Err(error) => {
+                    set_error.try_set(Some(error));
+                }
             }
-            set_translating.set(false);
+            set_translating.try_set(false);
         });
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -165,14 +172,23 @@ pub(super) fn control(
                     disabled=move || translating.get()
                     on:click=move |_| start.run(())
                 >
-                    {move || match (translating.get(), translated.get().is_some()) {
-                        (true, _) => "Translating…".to_owned(),
-                        (false, true) => "Show original".to_owned(),
-                        (false, false) => "Translate".to_owned(),
-                    }}
+                    // The label is the card's translation state and it changes once the
+                    // request is under way: a live region that exists from the first paint
+                    // is what lets a screen reader announce `Translating…` when it replaces
+                    // `Translate`. Not a role on the button itself, which has to stay a
+                    // button.
+                    <span role="status">
+                        {move || match (translating.get(), translated.get().is_some()) {
+                            (true, _) => "Translating…".to_owned(),
+                            (false, true) => "Show original".to_owned(),
+                            (false, false) => "Translate".to_owned(),
+                        }}
+                    </span>
                 </button>
                 <Show when=move || error.get().is_some()>
-                    <span class="text-xs text-error">{move || error.get().unwrap_or_default()}</span>
+                    <span class="text-xs text-error" role="alert">
+                        {move || error.get().unwrap_or_default()}
+                    </span>
                 </Show>
             </div>
         </Show>
