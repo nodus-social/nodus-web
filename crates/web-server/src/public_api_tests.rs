@@ -1,6 +1,6 @@
 use super::{
-    BodyReadError, Read, answers_for, context_answers_for, from_origin, host_of, host_valid,
-    read_bounded, statuses_answer_for,
+    BodyReadError, Read, answers_for, context_from_origin, from_origin, host_of, host_valid,
+    read_bounded, read_json, statuses_from_origin,
 };
 use axum::body::to_bytes;
 use axum::http::StatusCode;
@@ -114,36 +114,77 @@ async fn an_anonymous_profile_read_prefers_this_origin() {
 }
 
 #[test]
-fn a_stored_context_or_status_list_must_name_the_requested_host() {
-    let context = |host: &str| {
-        json!({
-            "ancestors": [copied_post(host)],
-            "descendants": []
-        })
-    };
-    assert!(context_answers_for(
-        &context("mastodon.test"),
-        "mastodon.test"
-    ));
-    assert!(!context_answers_for(
-        &context("nodus.test"),
-        "mastodon.test"
-    ));
-    assert!(!context_answers_for(&json!({}), "mastodon.test"));
+fn a_stored_context_is_answered_when_its_focal_post_lives_on_the_requested_host() {
+    let focal = copied_post("mastodon.test");
+    let thread = json!({
+        "ancestors": [copied_post("mastodon.test"), copied_post("nodus.test")],
+        "descendants": [json!({
+            "id": "01m7yzm222215gn85zsr68vhcx4",
+            "uri": null,
+            "url": "https://nodus.test/@ada/01m7yzm222215gn85zsr68vhcx4",
+            "reblog": copied_post("third.test")
+        })]
+    });
 
-    let statuses = |host: &str| json!([copied_post(host)]);
-    assert!(statuses_answer_for(
-        &statuses("mastodon.test"),
-        "mastodon.test"
-    ));
-    assert!(!statuses_answer_for(
-        &statuses("nodus.test"),
-        "mastodon.test"
-    ));
-    assert!(!statuses_answer_for(
-        &json!({"error": "not a list"}),
-        "mastodon.test"
-    ));
+    assert!(
+        context_from_origin(&focal, Some(thread.clone()), "mastodon.test").is_some(),
+        "foreign replies and local boost wrappers are part of a federated thread"
+    );
+    assert!(
+        context_from_origin(
+            &copied_post("nodus.test"),
+            Some(thread.clone()),
+            "mastodon.test"
+        )
+        .is_none(),
+        "a focal row naming another instance must not answer under this host"
+    );
+    assert!(
+        context_from_origin(&focal, Some(json!({})), "mastodon.test").is_none(),
+        "a thread needs both ancestors and descendants"
+    );
+    assert!(context_from_origin(&focal, None, "mastodon.test").is_none());
+}
+
+#[test]
+fn a_stored_status_list_is_answered_when_its_account_lives_on_the_requested_host() {
+    let account = json!({
+        "id": "01m7yznagw96czhm7tzaqyk8w6",
+        "acct": "ada@mastodon.test",
+        "url": "https://mastodon.test/@ada"
+    });
+    let statuses = json!([
+        copied_post("mastodon.test"),
+        json!({
+            "id": "01m7yzm333315gn85zsr68vhcx4",
+            "uri": null,
+            "url": "https://nodus.test/@ada/01m7yzm333315gn85zsr68vhcx4",
+            "reblog": copied_post("third.test")
+        })
+    ]);
+
+    assert!(
+        statuses_from_origin(&account, Some(statuses.clone()), "mastodon.test").is_some(),
+        "a local boost wrapper on the page must not refuse the account's list"
+    );
+    assert!(
+        statuses_from_origin(
+            &json!({"id": "1", "acct": "ada@nodus.test", "url": "https://nodus.test/@ada"}),
+            Some(statuses.clone()),
+            "mastodon.test"
+        )
+        .is_none(),
+        "an account row naming another instance must not answer under this host"
+    );
+    assert!(
+        statuses_from_origin(
+            &account,
+            Some(json!({"error": "not a list"})),
+            "mastodon.test"
+        )
+        .is_none()
+    );
+    assert!(statuses_from_origin(&account, None, "mastodon.test").is_none());
 }
 
 #[test]
@@ -259,4 +300,38 @@ async fn relay_read_accepts_a_body_at_the_cap() {
         .expect("test server answered");
     let body = read_bounded(response, 5).await.expect("body at the cap");
     assert_eq!(body, b"hello");
+}
+
+#[tokio::test]
+async fn json_read_rejects_an_oversized_body() {
+    let url = raw_body_server(
+        b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"padding\":\"0123456789abcdef\"}",
+    )
+    .await;
+    let response = reqwest::Client::new()
+        .get(url)
+        .send()
+        .await
+        .expect("test server answered");
+    assert!(
+        read_json(response, 8).await.is_none(),
+        "a lookup must share the relay's byte cap, not buffer the whole body"
+    );
+}
+
+#[tokio::test]
+async fn json_read_accepts_a_body_within_the_cap() {
+    let url = raw_body_server(
+        b"HTTP/1.1 200 OK\r\nContent-Length: 14\r\nConnection: close\r\n\r\n{\"ok\":\"hello\"}",
+    )
+    .await;
+    let response = reqwest::Client::new()
+        .get(url)
+        .send()
+        .await
+        .expect("test server answered");
+    let value = read_json(response, 64)
+        .await
+        .expect("valid JSON at the cap");
+    assert_eq!(value["ok"], "hello");
 }

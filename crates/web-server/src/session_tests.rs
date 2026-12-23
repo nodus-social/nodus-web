@@ -32,11 +32,22 @@ fn stored(path: &std::path::Path) -> HashMap<String, Session> {
         .expect("sessions file is valid JSON")
 }
 
+#[cfg(unix)]
+fn mode_of(path: &std::path::Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .expect("metadata")
+        .permissions()
+        .mode()
+        & 0o777
+}
+
 #[test]
 fn sessions_file_is_private_and_replaced_atomically() {
     let dir = temp_dir();
     let path = dir.join("sessions.json");
     std::fs::write(&path, b"{}").expect("seed file");
+    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))
@@ -44,17 +55,20 @@ fn sessions_file_is_private_and_replaced_atomically() {
     }
 
     let sessions = Sessions::load(Some(path.clone()));
+    #[cfg(unix)]
+    assert_eq!(
+        mode_of(&path),
+        0o600,
+        "loading an existing file must tighten a pre-upgrade 0644 file"
+    );
     let id = sessions.insert(session("mastodon.test", "1", "secret-token"));
 
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&path)
-            .expect("metadata")
-            .permissions()
-            .mode()
-            & 0o777;
-        assert_eq!(mode, 0o600, "the OAuth token file must stay private");
-    }
+    #[cfg(unix)]
+    assert_eq!(
+        mode_of(&path),
+        0o600,
+        "the OAuth token file must stay private"
+    );
     let stored = stored(&path);
     assert_eq!(stored.len(), 1);
     assert_eq!(stored.get(&id).expect("new session").token, "secret-token");
@@ -116,4 +130,30 @@ fn a_re_login_without_a_cookie_still_replaces_the_accounts_old_session() {
 
     assert!(sessions.get(&old).is_none());
     assert!(sessions.get(&new).is_some());
+}
+
+#[test]
+fn a_re_login_removes_the_presented_cookie_even_for_another_account() {
+    let sessions = Sessions::load(None);
+    let other = sessions.insert(session("mastodon.test", "other", "other-token"));
+    let old = sessions.insert(session("mastodon.test", "1", "old-token"));
+    let new = sessions.replace(Some(&other), session("mastodon.test", "2", "new-token"));
+
+    assert!(sessions.get(&other).is_none());
+    assert!(
+        sessions.get(&old).is_some(),
+        "another account's live session is untouched"
+    );
+    assert!(sessions.get(&new).is_some());
+}
+
+#[test]
+fn a_failed_write_still_keeps_the_session_in_memory() {
+    let dir = temp_dir();
+    let path = dir.join("missing").join("sessions.json");
+    let sessions = Sessions::load(Some(path));
+    let id = sessions.insert(session("mastodon.test", "1", "token"));
+
+    assert_eq!(sessions.get(&id).expect("in-memory session").token, "token");
+    std::fs::remove_dir_all(&dir).expect("clean temp dir");
 }

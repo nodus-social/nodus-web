@@ -103,6 +103,9 @@ impl Sessions {
     /// everyone to sign in again.
     #[must_use]
     pub fn load(path: Option<PathBuf>) -> Self {
+        if let Some(path) = path.as_ref() {
+            crate::session_file::tighten(path);
+        }
         let inner = path
             .as_ref()
             .and_then(|path| std::fs::read(path).ok())

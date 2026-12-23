@@ -78,7 +78,7 @@ async fn local_json(headers: &HeaderMap, path: &str, remote_host: &str) -> Optio
     if !response.status().is_success() {
         return None;
     }
-    response.json().await.ok()
+    read_json(response, MAX_RELAY_BYTES).await
 }
 
 /// Whether a row this origin stored is an object that lives on `host`, the instance the
@@ -111,28 +111,32 @@ fn answers_for(row: &Value, host: &str) -> bool {
     }
 }
 
-/// Whether every status in a stored status list names `host`.
-fn statuses_answer_for(statuses: &Value, host: &str) -> bool {
-    statuses
-        .as_array()
-        .is_some_and(|statuses| statuses.iter().all(|status| answers_for(status, host)))
+/// The stored thread when its focal status names `host`.
+///
+/// The focal post is the row that proves the thread came from the host the address named.
+/// The replies and boosts inside it are deliberately not checked one by one: a thread
+/// legitimately carries foreign-origin replies and local boost wrappers, and requiring
+/// every row to name one host would refuse every federated conversation.
+fn context_from_origin(focal: &Value, context: Option<Value>, host: &str) -> Option<Value> {
+    if !answers_for(focal, host) {
+        return None;
+    }
+    let context = context?;
+    context.get("ancestors").and_then(Value::as_array)?;
+    context.get("descendants").and_then(Value::as_array)?;
+    Some(context)
 }
 
-/// Whether every status in a stored context object names `host`.
+/// The stored status list when the account row it belongs to names `host`.
 ///
-/// The context endpoint answers an object of `ancestors` and `descendants`, so the rows
-/// inside it are what prove the thread came from the host the address named.
-fn context_answers_for(context: &Value, host: &str) -> bool {
-    let Some(ancestors) = context.get("ancestors").and_then(Value::as_array) else {
-        return false;
-    };
-    let Some(descendants) = context.get("descendants").and_then(Value::as_array) else {
-        return false;
-    };
-    ancestors
-        .iter()
-        .chain(descendants)
-        .all(|status| answers_for(status, host))
+/// As with a thread, only the row that establishes the collection's identity is checked:
+/// a page of an account's statuses can include boosts wrapped by this origin and posts
+/// copied from other instances.
+fn statuses_from_origin(account: &Value, statuses: Option<Value>, host: &str) -> Option<Value> {
+    if !answers_for(account, host) {
+        return None;
+    }
+    statuses.filter(Value::is_array)
 }
 
 /// The kind of read a stored row may answer, which decides who it answers for.
@@ -195,7 +199,7 @@ async fn hydrate(path: &str) -> Option<Value> {
     if !response.status().is_success() {
         return None;
     }
-    response.json().await.ok()
+    read_json(response, MAX_RELAY_BYTES).await
 }
 
 fn hydrated_account(account: &Value) -> Value {
@@ -346,10 +350,10 @@ async fn json(url: &str, token: Option<&str>) -> Option<Value> {
     if !response.status().is_success() {
         return None;
     }
-    response.json().await.ok()
+    read_json(response, MAX_RELAY_BYTES).await
 }
 
-/// The largest upstream answer this host will relay.
+/// The largest upstream answer this host will read or relay.
 ///
 /// A public read is a JSON document holding at most one page of statuses or accounts;
 /// 2 MiB is far above what one costs, and the cap stops a hostile peer from making this
@@ -381,6 +385,15 @@ async fn read_bounded(
         body.extend_from_slice(&chunk);
     }
     Ok(body)
+}
+
+/// Reads a JSON answer through the same byte cap as the relay.
+///
+/// `reqwest::Response::json()` buffers the whole body before parsing, so a peer that
+/// answers a lookup with an endless body would allocate this process to death.
+async fn read_json(response: reqwest::Response, max_bytes: usize) -> Option<Value> {
+    let body = read_bounded(response, max_bytes).await.ok()?;
+    serde_json::from_slice(&body).ok()
 }
 
 async fn relay(url: String, token: Option<&str>) -> Response {
@@ -566,8 +579,12 @@ pub async fn context(
     if !valid_target(&host, &id) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    if let Some(body) = local_json(&headers, &format!("/api/v1/statuses/{id}/context"), &host).await
-        && context_answers_for(&body, &host)
+    if let Some(focal) = local_json(&headers, &format!("/api/v1/statuses/{id}"), &host).await
+        && let Some(body) = context_from_origin(
+            &focal,
+            local_json(&headers, &format!("/api/v1/statuses/{id}/context"), &host).await,
+            &host,
+        )
     {
         return Json(body).into_response();
     }
@@ -627,16 +644,20 @@ pub async fn account_statuses(
         .map(|max| format!("?max_id={max}"))
         .unwrap_or_default();
     if token.is_none()
-        && let Some(body) = local_json(
-            &headers,
-            &format!(
-                "/api/v1/accounts/{id}/statuses?limit=20{}",
-                suffix.replace('?', "&")
-            ),
+        && let Some(account) = local_json(&headers, &format!("/api/v1/accounts/{id}"), &host).await
+        && let Some(body) = statuses_from_origin(
+            &account,
+            local_json(
+                &headers,
+                &format!(
+                    "/api/v1/accounts/{id}/statuses?limit=20{}",
+                    suffix.replace('?', "&")
+                ),
+                &host,
+            )
+            .await,
             &host,
         )
-        .await
-        && statuses_answer_for(&body, &host)
     {
         return Json(body).into_response();
     }
