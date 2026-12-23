@@ -12,6 +12,7 @@ use std::rc::Rc;
 use std::task::Poll;
 
 use nodus_client_core::actions::StatusActions;
+use nodus_client_core::model::PageParams;
 use nodus_client_core::rest::{HttpRequest, HttpResponse, Transport};
 use nodus_client_core::{Error, Instance, InstanceApi};
 use serde_json::{Value, json};
@@ -166,6 +167,93 @@ fn a_verb_misskey_has_no_wire_for_answers_unsupported_and_posts_nothing() {
         }
     }
     assert!(transport.sent().is_empty(), "no verb is posted blind");
+}
+
+#[test]
+fn chat_history_is_read_once_per_page_with_the_viewer_kept() {
+    let messages = json!([
+        {
+            "id": "m1",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "fromUserId": "me",
+            "fromUser": { "id": "me", "username": "ada" },
+            "toUserId": "u1",
+            "toUser": { "id": "u1", "username": "alice" },
+            "text": "hi",
+            "isRead": false
+        },
+        {
+            "id": "m2",
+            "createdAt": "2026-01-02T00:00:00Z",
+            "fromUserId": "u2",
+            "fromUser": { "id": "u2", "username": "bob" },
+            "toUserId": "me",
+            "toUser": { "id": "me", "username": "ada" },
+            "text": "yo",
+            "isRead": true
+        }
+    ]);
+    let (bridge, transport) = bridge(vec![
+        json!({ "id": "me", "username": "ada" }),
+        messages,
+        json!([]),
+    ]);
+
+    let first =
+        block_on(bridge.conversations(PageParams::first(20))).expect("the fake instance answers");
+    assert_eq!(first.items.len(), 2);
+    assert_eq!(first.items[0].id, "u1");
+    assert_eq!(first.items[0].accounts[0].acct, "alice");
+    assert!(first.items[0].unread);
+    assert_eq!(first.items[1].id, "u2");
+    assert!(!first.items[1].unread);
+    let preview = first.items[1]
+        .last_status
+        .as_ref()
+        .expect("the newest message previews");
+    assert_eq!(preview.account.acct, "bob");
+    assert!(preview.content.contains("yo"), "{}", preview.content);
+    assert!(first.next_max_id.is_none());
+
+    let second = block_on(bridge.conversations(PageParams::first(20)))
+        .expect("the fake instance answers again");
+    assert!(second.items.is_empty());
+
+    let sent = transport.sent();
+    assert_eq!(sent.len(), 3, "one viewer read and two history pages");
+    assert!(sent[0].url.ends_with("/api/i"), "{:?}", sent[0].url);
+    assert!(
+        sent[1].url.ends_with("/api/chat/history"),
+        "{:?}",
+        sent[1].url
+    );
+    assert_eq!(
+        sent[1].body,
+        json!({ "i": "token", "limit": 20, "room": false })
+    );
+    assert!(
+        sent[2].url.ends_with("/api/chat/history"),
+        "{:?}",
+        sent[2].url
+    );
+}
+
+#[test]
+fn marking_a_chat_read_loads_that_partners_timeline() {
+    let (bridge, transport) = bridge(vec![json!([])]);
+    block_on(bridge.mark_conversation_read("u1")).expect("the fake instance answers");
+
+    let sent = transport.sent();
+    assert_eq!(sent.len(), 1);
+    assert!(
+        sent[0].url.ends_with("/api/chat/messages/user-timeline"),
+        "{:?}",
+        sent[0].url
+    );
+    assert_eq!(
+        sent[0].body,
+        json!({ "i": "token", "userId": "u1", "limit": 1 })
+    );
 }
 
 #[test]

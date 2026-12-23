@@ -5,9 +5,12 @@
 //! older than [`TTL_MS`]. Offline, that means a page still renders — stamped with the
 //! moment it was fetched, never with the pretence that it is current.
 
+use nodus_client_core::model::PageParams;
+use nodus_client_sdk::Command;
 use nodus_client_sdk::page::{PageEntry, PageItems, PageKind};
+use nodus_client_sdk::protocol::Protocol;
 
-use super::handle;
+use super::{dispatch, handle, misskey, provider};
 
 /// How long a page is trusted before a visit refreshes it.
 pub const TTL_MS: i64 = 60_000;
@@ -72,6 +75,9 @@ pub async fn ensure_after(kind: PageKind, cursor: Option<String>) -> Result<bool
         return Ok(false);
     }
     let answer = async {
+        if kind == PageKind::Conversations && provider::ensure().await == Protocol::Misskey {
+            return misskey_conversations(cursor.as_deref()).await;
+        }
         let sdk = handle().ok_or_else(|| "the SDK is not installed".to_owned())?;
         let limit = super::actions::PAGE;
         sdk.ensure_page(kind.clone(), cursor.as_deref(), limit, TTL_MS)
@@ -81,6 +87,45 @@ pub async fn ensure_after(kind: PageKind, cursor: Option<String>) -> Result<bool
     .await;
     release(&kind, cursor.as_deref());
     answer
+}
+
+/// Loads direct chats for a Misskey session, whose `/api/chat/history` the SDK's Mastodon
+/// client cannot reach.
+///
+/// The SDK state machine's instance is the Mastodon client, so its page read would post
+/// `/api/v1/conversations` to a server that serves only `/api/chat/history`. The bridge
+/// owns that read; this writes its answer through the same `PageLoaded` command so the
+/// screen reads the SDK store as it does for every other page. `chat/history` has no
+/// cursor, so a continuation request has nothing older to ask for.
+async fn misskey_conversations(cursor: Option<&str>) -> Result<bool, String> {
+    if cursor.is_some() {
+        return Ok(false);
+    }
+    let now = crate::platform::clock::now_ms();
+    if let Some(held) = read(&PageKind::Conversations)
+        && held.is_fresh(now, TTL_MS)
+        && held.items != PageItems::Empty
+    {
+        return Ok(false);
+    }
+    let asked = super::session_identity();
+    let bridge = misskey::current().ok_or_else(|| "Misskey bridge is not installed".to_owned())?;
+    let limit = super::actions::PAGE;
+    let page = bridge
+        .conversations(PageParams::first(limit))
+        .await
+        .map_err(|error| error.to_string())?;
+    if !super::still_signed_in_as(asked.as_ref()) {
+        return Ok(false);
+    }
+    dispatch(Command::PageLoaded {
+        kind: PageKind::Conversations,
+        items: PageItems::Conversations(page.items),
+        cursor: page.next_max_id,
+        append: false,
+        fetched_at: now,
+    });
+    Ok(true)
 }
 
 /// Reloads a page even when the held one is fresh.

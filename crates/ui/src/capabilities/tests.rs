@@ -21,6 +21,16 @@ fn full_nodus() -> Capabilities {
     Capabilities::from_parts("0.1.0", &names)
 }
 
+/// A Misskey answer with an explicit feature set, independent of the SDK's baseline rows.
+fn misskey_with(features: &[Feature]) -> Capabilities {
+    Capabilities {
+        contract: String::new(),
+        provider: nodus_protocol::Provider::Misskey,
+        features: nodus_protocol::ActiveFeatures::from_slice(features),
+        unknown: Vec::new(),
+    }
+}
+
 /// Every surface against the three answers, as the probes decided them:
 /// `(surface, nodus, mastodon, misskey)`. Nodus is a server publishing the full list; the
 /// two baselines are the SDK's rows, which answer whether the server has the route at all.
@@ -41,7 +51,7 @@ const SURFACES: &[(Surface, bool, bool, bool)] = &[
     (Surface::Search, true, true, true),
     (Surface::Directory, true, true, true),
     (Surface::Markers, true, true, false),
-    (Surface::Conversations, true, true, false),
+    (Surface::Conversations, true, true, true),
     // The pages inside the two staff areas. Their baselines are the SDK's probed rows: a
     // Mastodon instance has most of these consoles and no escalation, protocol or topology
     // one, and a Misskey instance has neither escalation nor appeals.
@@ -84,7 +94,10 @@ fn the_three_answers_gate_every_surface() {
 
     let nodus = full_nodus();
     let mastodon = Capabilities::mastodon();
-    let misskey = Capabilities::misskey();
+    // The `conversations` baseline correction lands in the SDK separately; adding it here
+    // pins the gate's read without depending on which checkout carries that row.
+    let mut misskey = Capabilities::misskey();
+    misskey.features.insert(Feature::Conversations);
     for &(surface, in_nodus, in_mastodon, in_misskey) in SURFACES {
         assert_eq!(surface.served(&nodus), in_nodus, "nodus {}", surface.name());
         assert_eq!(
@@ -116,12 +129,21 @@ fn a_misskey_session_draws_no_bookmarks_and_a_mastodon_session_no_drive() {
     );
     assert!(!Surface::Bookmarks.served(&misskey));
     assert!(!admits(Some(&misskey), Surface::Bookmarks));
-    assert!(!Surface::Conversations.served(&misskey));
 
     let mastodon = Capabilities::mastodon();
     assert_eq!(Surface::of_path("/drive"), Some(Surface::Drive));
     assert!(!Surface::Drive.served(&mastodon));
     assert!(!admits(Some(&mastodon), Surface::Drive));
+}
+
+/// Misskey's chat history serves direct conversations; the gate draws the Messages door
+/// from the capability answer rather than from the provider.
+#[test]
+fn a_misskey_conversations_answer_draws_the_messages_door() {
+    let misskey = misskey_with(&[Feature::Conversations]);
+    assert_eq!(Surface::of_path("/messages"), Some(Surface::Conversations));
+    assert!(Surface::Conversations.served(&misskey));
+    assert!(admits(Some(&misskey), Surface::Conversations));
 }
 
 /// A Nodus instance that serves lists but not the drive draws the first and explains the

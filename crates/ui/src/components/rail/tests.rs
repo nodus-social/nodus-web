@@ -9,7 +9,7 @@ use std::sync::Arc;
 use leptos::prelude::*;
 
 use super::{ExtraDoors, Rail};
-use crate::capabilities::{Capabilities, provide_serves, staff_door};
+use crate::capabilities::{Capabilities, Feature, provide_serves, staff_door};
 use crate::icons::Icon;
 use crate::session_style::{
     BannerRegionKind, ImageSlot, NavItemConfig, NavPlacement, NavRail, SessionStyle, StyleEditor,
@@ -165,6 +165,30 @@ fn painted(style: SessionStyle, at: Capabilities) -> String {
         }
         .to_html()
     })
+}
+
+/// A Misskey answer with an explicit feature set, independent of the SDK's baseline rows.
+fn misskey_with(features: &[Feature]) -> Capabilities {
+    Capabilities {
+        contract: String::new(),
+        provider: nodus_protocol::Provider::Misskey,
+        features: nodus_protocol::ActiveFeatures::from_slice(features),
+        unknown: Vec::new(),
+    }
+}
+
+/// The Messages door follows the capability answer: a Misskey instance that serves
+/// conversations draws it, and one whose answer omits the name loses the row.
+#[test]
+fn a_misskey_conversations_answer_gates_the_messages_door() {
+    let served = painted(
+        SessionStyle::default(),
+        misskey_with(&[Feature::Conversations]),
+    );
+    assert!(served.contains("href=\"/messages\""), "{served}");
+
+    let absent = painted(SessionStyle::default(), misskey_with(&[]));
+    assert!(!absent.contains("href=\"/messages\""), "{absent}");
 }
 
 /// No staff surfaces and no other group warranted by the instance: the Library card loses

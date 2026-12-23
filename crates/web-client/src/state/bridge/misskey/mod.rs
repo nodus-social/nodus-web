@@ -2,10 +2,11 @@
 //!
 //! A newtype rather than a second client: `MisskeyInstance` already implements the read
 //! surface, but `StatusActions` and the SDK type are both foreign to this crate, so the
-//! implementation has to live on a type of ours (the orphan rule). The two places Misskey's
+//! implementation has to live on a type of ours (the orphan rule). The places Misskey's
 //! wire and the shared model disagree are corrected here and nowhere else — which "like" the
-//! star means, and a tally `Status` has no field for — because every other provider shares
-//! that model and must not see Misskey's reading of it.
+//! star means, a tally `Status` has no field for, and the chat history that fills the
+//! Messages list — because every other provider shares that model and must not see Misskey's
+//! reading of it.
 //!
 //! One difference is left standing on purpose: a Misskey status reports the *reaction* total
 //! in `favourites_count`, since that is the number Misskey's own note carries. The star's
@@ -13,13 +14,18 @@
 //! a second request per card and a model change shared by every provider, so the console
 //! leaves the number as the instance reports it and the star as the verb it runs.
 
+use std::cell::RefCell;
+use std::fmt;
+
 use nodus_client_core::model::Status;
 use nodus_client_core::rest::Transport;
 use nodus_client_core::{Instance, InstanceApi, Result};
 use nodus_mastodon::GlooTransport;
 use nodus_misskey::{MisskeyInstance, Reactions};
+use url::Url;
 
 pub mod actions;
+pub mod chat;
 pub mod reactions;
 pub mod read;
 
@@ -44,17 +50,39 @@ pub struct Note {
     pub reacted: bool,
 }
 
-/// An instance's note verbs.
-#[derive(Debug, Clone)]
+/// An instance's verbs, including the chat reads the SDK's Misskey client does not expose.
+#[derive(Clone)]
 pub struct MisskeyBridge<T: Transport> {
     inner: MisskeyInstance<T>,
+    /// Kept beside `inner` for the raw chat calls: the SDK client keeps these fields private
+    /// and its `conversations` returns `Unsupported` until it grows the same mapping.
+    base: Url,
+    token: String,
+    transport: T,
+    /// The signed-in account's id, read from `/api/i` once per bridge.
+    viewer: RefCell<Option<String>>,
+}
+
+impl<T: Transport> fmt::Debug for MisskeyBridge<T> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("MisskeyBridge")
+            .field("inner", &self.inner)
+            .field("base", &self.base.as_str())
+            .field("token", &"<redacted>")
+            .finish_non_exhaustive()
+    }
 }
 
 impl<T: Transport> MisskeyBridge<T> {
     /// One instance, one token, one transport.
     pub fn with_transport(instance: &Instance, token: &str, transport: T) -> Self {
         Self {
-            inner: MisskeyInstance::with_transport(instance, token, transport),
+            inner: MisskeyInstance::with_transport(instance, token, transport.clone()),
+            base: instance.base.clone(),
+            token: token.to_owned(),
+            transport,
+            viewer: RefCell::new(None),
         }
     }
 

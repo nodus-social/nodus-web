@@ -109,10 +109,10 @@ impl<T: Transport> InstanceApi for MisskeyBridge<T> {
         self.inner().account_statuses(id, params)
     }
 
-    // The fourteen reads below are passed through for the same reason as the rest: where
-    // Misskey serves the read, its own client knows the endpoint; where it does not, that
-    // client answers `Error::Unsupported` itself, which is the honest answer for a page to
-    // draw as "this server has no bookmarks" rather than an empty list.
+    // The reads below are passed through for the same reason as the rest: where Misskey
+    // serves the read, its own client knows the endpoint; where it does not, that client
+    // answers `Error::Unsupported` itself, which is the honest answer for a page to draw as
+    // "this server has no bookmarks" rather than an empty list.
     fn featured_tags(&self, id: &LocalId) -> impl Future<Output = Result<Vec<FeaturedTag>>> {
         self.inner().featured_tags(id)
     }
@@ -125,11 +125,15 @@ impl<T: Transport> InstanceApi for MisskeyBridge<T> {
         self.inner().favourites(params)
     }
 
+    /// Direct chats, read from `/api/chat/history` instead of passed through: the SDK's
+    /// Misskey client has no conversations implementation yet, while the endpoint answers
+    /// one newest message per counterparty. The bridge's chat module maps that list onto the
+    /// shared conversation rows.
     fn conversations(
         &self,
         params: PageParams,
     ) -> impl Future<Output = Result<Page<Conversation>>> {
-        self.inner().conversations(params)
+        MisskeyBridge::conversations(self, params)
     }
 
     fn lists(&self) -> impl Future<Output = Result<Vec<List>>> {

@@ -770,11 +770,20 @@ pub async fn follow_tag(name: &str, on: bool) -> Result<Option<Tag>, String> {
 
 /// Marks a conversation as read.
 pub async fn mark_conversation_read(id: &str) -> Result<(), String> {
+    if let Some(bridge) = misskey_bridge().await {
+        return call(bridge.mark_conversation_read(id)).await;
+    }
     call(transport()?.mark_conversation_read(id)).await
 }
 
 /// Mutes or unmutes a conversation.
 pub async fn mute_conversation(id: &str, muted: bool) -> Result<Conversation, String> {
+    if misskey_bridge().await.is_some() {
+        // Misskey has no per-conversation mute for a direct chat; muting the account would
+        // also hide its notes, which is a different verb. Answer before the Mastodon path
+        // so the row reports this limit instead of a 404 from an endpoint Misskey lacks.
+        return Err("Muting a direct conversation is not available on Misskey.".to_owned());
+    }
     call(transport()?.mute_conversation(id, muted)).await
 }
 
