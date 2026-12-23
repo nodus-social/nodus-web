@@ -207,11 +207,11 @@ impl Reader {
     }
 
     /// The rail's picture of this reader, with the browser's own rules: a blank display
-    /// name prints the handle, and the card links to the permanent address another
-    /// instance can resolve (`handles::profile_path_for`), not to this host's numbering.
+    /// name prints the handle, and the card links to the reader's handle path, not to this
+    /// host's numbering.
     #[must_use]
     pub fn card(&self) -> nodus_ui::components::rail::ProfileCardData {
-        use nodus_web::shared::handles::{host_of_acct, name_of_acct, profile_path_for};
+        use nodus_web::shared::handles::{host_of_acct, name_of_acct};
 
         // A session's `acct` is already fully qualified (`name@host`); the browser's account
         // reports a bare local name. Splitting it here keeps the painted handle identical to
@@ -227,9 +227,9 @@ impl Reader {
             handle: format!("@{name}@{host}"),
             avatar_url: self.avatar.clone(),
             avatar_shape: None,
-            // The rail outlives a session switch, so it names the account the way another
-            // instance understands it — the browser's own rule.
-            href: profile_path_for(&self.acct, Some(&self.host)),
+            // The rail outlives a session switch, so it names the account by handle instead
+            // of by whichever instance happens to be open now.
+            href: nodus_ui::links::account_path(&self.acct),
         }
     }
 }
@@ -1642,8 +1642,12 @@ mod tests {
             "the session's avatar is not in the rail: {rail}"
         );
         assert!(
-            html.contains("/accounts/misskey.test/ada"),
+            html.contains("/@ada@misskey.test"),
             "the rail card must link to the account: {html}"
+        );
+        assert!(
+            !html.contains("/accounts/misskey.test/ada"),
+            "the rail card must not link to the canonical profile address: {html}"
         );
         assert!(
             html.contains("@ada@misskey.test"),

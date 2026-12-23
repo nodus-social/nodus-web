@@ -700,7 +700,10 @@ async fn public_account(app: &App, path: &str) -> Option<String> {
 /// `/@name@host/{id}` is what a shared remote post looks like. The server reads pages by the
 /// canonical `/accounts/{host}/{name}` and `/status/{host}/{id}` forms, so the handle form is
 /// rewritten before the read rather than learned twice.
-fn canonical_path(path: &str) -> Option<String> {
+///
+/// `session_host` names the instance a signed-in reader is using, so a bare `/@name`
+/// resolves there rather than depending on the deployment's environment.
+fn canonical_path(path: &str, session_host: Option<&str>) -> Option<String> {
     let rest = path.strip_prefix("/@")?;
     let mut steps = rest.split('/').filter(|step| !step.is_empty());
     let handle = steps.next()?.trim_start_matches('@');
@@ -720,14 +723,40 @@ fn canonical_path(path: &str) -> Option<String> {
         (None, None) => {
             // A bare handle names an account here only when this deployment knows which
             // instance it is; without that the client resolves it against the session.
-            let host = std::env::var("NODUS_INSTANCE_HOST").unwrap_or_default();
-            let host = host.trim().to_owned();
-            if host.is_empty() {
-                return None;
-            }
-            format!("/accounts/{host}/{name}")
+            let host = session_host
+                .map(str::trim)
+                .filter(|host| !host.is_empty())
+                .map(ToOwned::to_owned)
+                .or_else(|| {
+                    std::env::var("NODUS_INSTANCE_HOST")
+                        .ok()
+                        .map(|host| host.trim().to_owned())
+                        .filter(|host| !host.is_empty())
+                });
+            format!("/accounts/{}/{name}", host?)
         }
     })
+}
+
+#[cfg(test)]
+mod canonical_tests {
+    use super::canonical_path;
+
+    #[test]
+    fn handle_paths_keep_traffic_on_this_origin() {
+        assert_eq!(
+            canonical_path("/@ada@remote.test", Some("mine.test")).as_deref(),
+            Some("/accounts/remote.test/ada")
+        );
+        assert_eq!(
+            canonical_path("/@ada", Some("mine.test")).as_deref(),
+            Some("/accounts/mine.test/ada")
+        );
+        assert_eq!(
+            canonical_path("/@ada@remote.test/123", Some("mine.test")).as_deref(),
+            Some("/status/remote.test/123")
+        );
+    }
 }
 
 /// A server render is one pass over a finished tree: nothing reads a signal after it, so a
@@ -827,9 +856,13 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
     if is_asset(address) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let canonical = canonical_path(address);
+    let session = session_of(&app, &headers);
+    let canonical = canonical_path(
+        address,
+        session.as_ref().map(|session| session.host.as_str()),
+    );
     let path = canonical.as_deref().unwrap_or(address);
-    let Some(session) = session_of(&app, &headers) else {
+    let Some(session) = session else {
         if let Some(id) = path.strip_prefix("/accounts/") {
             if !id.contains('/') {
                 if let Ok(host) = std::env::var("NODUS_INSTANCE_HOST") {

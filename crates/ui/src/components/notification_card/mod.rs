@@ -23,7 +23,7 @@ pub fn NotificationCard(
     let who = notification.account.clone();
     let heading = display_name(&who.display_name, &who.acct);
     let said = describe_notification(notification.kind);
-    let profile = format!("/accounts/{}", who.id);
+    let profile = crate::links::account_path(&who.acct);
     let created_at = notification.created_at.clone();
     let avatar = crate::picture::avatar(&who.avatar);
     let still = crate::picture::avatar_still(&who.avatar);

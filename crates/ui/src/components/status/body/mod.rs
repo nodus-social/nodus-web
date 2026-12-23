@@ -373,11 +373,16 @@ fn StatusChips(
                 let:mention
             >
                 {
-                    let href = format!("/search?q={}", encode(&format!("@{}", mention.acct)));
+                    let href = crate::links::account_path(&mention.acct);
+                    let shown = format!("@{}", mention.acct.trim_start_matches('@'));
+                    // The chip draws a glyph and a bound handle, so the name has to be spelled
+                    // out: an audit reads `{shown}` as no label, and the visible handle stays
+                    // inside the name it announces (HIG C1, WCAG 2.5.3).
+                    let label = format!("Open {shown} profile");
                     view! {
-                        <a class="badge badge-ghost badge-sm gap-1" href=href title="Search this account">
+                        <a class="badge badge-ghost badge-sm gap-1" href=href title="Open this profile" aria-label=label>
                             <Icon icon=Icon::At class="size-3"/>
-                            {format!("@{}", mention.acct)}
+                            {shown}
                         </a>
                     }
                 }
@@ -550,7 +555,7 @@ fn PollOption(
 #[cfg(test)]
 mod tests {
     use leptos::prelude::{Owner, RenderHtml as _};
-    use nodus_client_core::model::{Account, CustomEmoji, Status, Visibility};
+    use nodus_client_core::model::{Account, CustomEmoji, Mention, Status, Visibility};
 
     use super::{StatusBody, StatusBodyProps};
 
@@ -645,6 +650,52 @@ mod tests {
                 .matches("src=\"https://cdn.test/wave.png\"")
                 .count(),
             1,
+            "{rendered}"
+        );
+    }
+
+    #[test]
+    fn mention_chips_link_to_the_profile_handle() {
+        let mut status = sample_status("<p>@alice</p>", Vec::new());
+        status.mentions = vec![
+            Mention {
+                id: "1".to_owned(),
+                username: "alice".to_owned(),
+                acct: "alice@example.org".to_owned(),
+                url: "https://example.org/@alice".to_owned(),
+            },
+            Mention {
+                id: "2".to_owned(),
+                username: "bob".to_owned(),
+                acct: "bob".to_owned(),
+                url: String::new(),
+            },
+        ];
+        let rendered = Owner::new().with(|| {
+            StatusBody(StatusBodyProps {
+                status,
+                on_open_media: None,
+                on_vote: None,
+                interactive: false,
+                revealed_init: false,
+                target_language: "en".to_owned(),
+            })
+            .to_html()
+        });
+        assert!(
+            rendered.contains("href=\"/@alice@example.org\""),
+            "{rendered}"
+        );
+        assert!(rendered.contains("href=\"/@bob\""), "{rendered}");
+        assert!(!rendered.contains("/search?q="), "{rendered}");
+        // The chip is a glyph plus a bound handle, so the announced name has to carry the
+        // handle the reader sees rather than rely on `title` alone (a11y_guard C1).
+        assert!(
+            rendered.contains("aria-label=\"Open @alice@example.org profile\""),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("aria-label=\"Open @bob profile\""),
             "{rendered}"
         );
     }

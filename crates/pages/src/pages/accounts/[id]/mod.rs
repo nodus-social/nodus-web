@@ -442,7 +442,7 @@ fn default_card(status: Status, age_of: Option<Callback<String, String>>) -> Any
             .as_deref()
             .and_then(nodus_web::shared::handles::host_of_url)
     });
-    let author_path = nodus_web::shared::handles::profile_path_for(&inner.account.acct, host);
+    let author_path = nodus_ui::links::account_path(&inner.account.acct);
     let thread_path = nodus_web::shared::handles::status_path(host, &inner.id);
     view! {
         <StatusCard
@@ -552,10 +552,8 @@ mod tests {
         let html = render_profile(account);
         assert!(html.contains("This account has moved to"), "{html}");
         assert!(html.contains("@heir@example.social"), "{html}");
-        assert!(
-            html.contains("href=\"/accounts/example.social/heir\""),
-            "{html}"
-        );
+        assert!(html.contains("href=\"/@heir@example.social\""), "{html}");
+        assert!(!html.contains("href=\"/accounts/"), "{html}");
         assert!(html.contains("data-profile-moved"), "{html}");
     }
 

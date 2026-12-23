@@ -11,6 +11,7 @@ pub mod components;
 mod drag;
 mod focus;
 pub mod html;
+pub mod links;
 pub mod mfm;
 pub mod picture;
 pub mod script;

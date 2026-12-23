@@ -33,7 +33,7 @@ pub fn AccountRow(
     account: Account,
     /// The instance's sanitised bio HTML, drawn under the handle.
     note: String,
-    /// Opens the profile inside the app.
+    /// Opens the profile inside the app; receives the profile path, not an id.
     #[prop(optional)]
     on_open: Option<Callback<String>>,
     /// The screen's own trailing control, such as an undo verb.
@@ -46,11 +46,10 @@ pub fn AccountRow(
     let avatar = crate::picture::avatar(&account.avatar);
     let still = crate::picture::avatar_still(&account.avatar);
     let has_avatar = !avatar.is_empty();
-    let id = account.id.clone();
-    let href = format!("/accounts/{id}");
-    // The id is read by two handlers, so it lives in a stored value: a `String` captured by
+    let href = crate::links::account_path(&account.acct);
+    // The path is read by two handlers, so it lives in a stored value: a `String` captured by
     // value would make the first handler `FnOnce`, and a stored value is `Copy`.
-    let target = StoredValue::new(id);
+    let target = StoredValue::new(href.clone());
 
     let note = crate::html::body(&note);
 
@@ -110,7 +109,7 @@ pub fn AccountRow(
 /// `prevent_default`.
 fn open_account(
     event: &leptos::ev::MouseEvent,
-    id: StoredValue<String>,
+    path: StoredValue<String>,
     on_open: Option<Callback<String>>,
 ) {
     #[cfg(not(target_arch = "wasm32"))]
@@ -118,7 +117,7 @@ fn open_account(
     if let Some(on_open) = on_open {
         #[cfg(target_arch = "wasm32")]
         event.prevent_default();
-        on_open.run(id.get_value());
+        on_open.run(path.get_value());
     }
 }
 
@@ -166,5 +165,10 @@ mod tests {
         assert!(!rendered.contains("onerror"), "{rendered}");
         assert!(!rendered.contains("<script"), "{rendered}");
         assert!(rendered.contains("<p>hello</p>"), "{rendered}");
+        assert!(
+            rendered.contains("href=\"/@alice@example.org\""),
+            "{rendered}"
+        );
+        assert!(!rendered.contains("/accounts/"), "{rendered}");
     }
 }

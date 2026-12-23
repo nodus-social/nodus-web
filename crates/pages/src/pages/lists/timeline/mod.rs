@@ -93,7 +93,7 @@ fn read_only_card(status: Status, age: String) -> AnyView {
             .as_deref()
             .and_then(nodus_web::shared::handles::host_of_url)
     });
-    let author_path = nodus_web::shared::handles::profile_path_for(&status.account.acct, host);
+    let author_path = nodus_ui::links::account_path(&status.account.acct);
     let thread_path = nodus_web::shared::handles::status_path(host, &status.id);
 
     StatusCard(StatusCardProps {

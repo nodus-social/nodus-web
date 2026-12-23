@@ -50,7 +50,7 @@ pub fn Results(
                     <li class="card border border-base-300 bg-base-100 shadow-sm">
                         <a
                             class="card-body flex-row items-center gap-3 p-3"
-                            href=format!("/accounts/{}", account.id)
+                            href=nodus_ui::links::account_path(&account.acct)
                         >
                             <div class="avatar">
                                 <div class="w-10 rounded-full bg-base-300">
@@ -127,7 +127,7 @@ pub fn Results(
 /// optional: a setter for one takes the bare value, and a section that only has the option to
 /// forward it would have to invent one.
 fn read_only_card(status: Status, age: String) -> AnyView {
-    let author_path = format!("/accounts/{}", status.account.id);
+    let author_path = nodus_ui::links::account_path(&status.account.acct);
     let thread_path = format!("/status/{}", status.id);
 
     StatusCard(StatusCardProps {

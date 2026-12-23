@@ -328,7 +328,7 @@ mod tests {
             handle: "@luxuride@nodus.luxuride.eu".to_owned(),
             avatar_url: "https://cdn.example/lux.png".to_owned(),
             avatar_shape: None,
-            href: "/accounts/01EXAMPLE".to_owned(),
+            href: "/@luxuride@nodus.luxuride.eu".to_owned(),
         };
         let html = Owner::new().with(|| {
             view! {
@@ -347,7 +347,7 @@ mod tests {
         assert!(html.contains("Lux"));
         assert!(html.contains("@luxuride@nodus.luxuride.eu"));
         assert!(html.contains("https://cdn.example/lux.png"));
-        assert!(html.contains(r#"href="/accounts/01EXAMPLE""#));
+        assert!(html.contains(r#"href="/@luxuride@nodus.luxuride.eu""#));
     }
 
     /// The side banners are grid tracks, and the reading column is placed in the middle one.

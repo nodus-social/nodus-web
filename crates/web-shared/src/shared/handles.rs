@@ -2,13 +2,15 @@
 //!
 //! An id is only meaningful on the instance that minted it. Mastodon numbers its accounts
 //! and nodus uses ULIDs, so `/accounts/1234` and `/accounts/01M7…` are not addresses: they
-//! are "some instance's account 1234" with the instance left out. Every link this site
-//! draws therefore carries the host, exactly as the ActivityPub forms do
-//! (`/accounts/{host}/{id}`, `/status/{host}/{id}`), and a reader can paste one to another
-//! instance and be understood.
+//! are "some instance's account 1234" with the instance left out. The canonical server
+//! forms therefore carry the host, exactly as the ActivityPub forms do
+//! (`/accounts/{host}/{name}`, `/status/{host}/{id}`), while links readers see use the
+//! Mastodon handle form (`/@name` and `/@name@server`, built by `nodus_ui::links`). Both the
+//! browser router and the server rewrite the handle form to the canonical address for the
+//! read.
 //!
-//! The helpers here keep that rule in one place: the host comes from the `acct` when the
-//! account names one, and from the caller's own instance when it does not.
+//! The helpers here read the host and name out of those handles: the host comes from the
+//! `acct` when the account names one, and from the caller's own instance when it does not.
 
 /// The instance an `acct` names: `user@example.social` → `example.social`.
 ///
@@ -45,17 +47,6 @@ pub fn host_of_url(url: &str) -> Option<&str> {
     (!host.is_empty()).then_some(host)
 }
 
-/// `/accounts/{host}/{id}`, or the bare `/accounts/{id}` when no host is known.
-///
-/// The fallback exists for the one case that cannot be resolved, not as a preference: a
-/// link without a host is whoever happens to be reading it.
-pub fn account_path(host: Option<&str>, id: &str) -> String {
-    match host.map(str::trim).filter(|host| !host.is_empty()) {
-        Some(host) => format!("/accounts/{host}/{}", id.trim()),
-        None => format!("/accounts/{}", id.trim()),
-    }
-}
-
 /// `/status/{host}/{id}`, or `/status/{id}` when no host is known.
 pub fn status_path(host: Option<&str>, id: &str) -> String {
     match host.map(str::trim).filter(|host| !host.is_empty()) {
@@ -64,18 +55,9 @@ pub fn status_path(host: Option<&str>, id: &str) -> String {
     }
 }
 
-/// The permanent address of the account an `acct` names: `/accounts/{host}/{name}`.
-///
-/// `local_host` is what this instance calls itself, used only when the `acct` does not
-/// already name an instance. The name is taken from the `acct` rather than from an id, so
-/// the address survives a database move and means the same thing to every instance.
-pub fn profile_path_for(acct: &str, local_host: Option<&str>) -> String {
-    account_path(host_of_acct(acct).or(local_host), name_of_acct(acct))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{account_path, host_of_acct, host_of_url, profile_path_for, status_path};
+    use super::{host_of_acct, host_of_url, status_path};
 
     #[test]
     fn an_acct_names_its_instance_only_when_it_has_one() {
@@ -103,30 +85,9 @@ mod tests {
     #[test]
     fn links_carry_the_instance_that_minted_the_id() {
         assert_eq!(
-            account_path(Some("nodus.luxuride.eu"), "01M7GK5K"),
-            "/accounts/nodus.luxuride.eu/01M7GK5K"
-        );
-        assert_eq!(
             status_path(Some("nodus.luxuride.eu"), "01M7GK5K"),
             "/status/nodus.luxuride.eu/01M7GK5K"
         );
-        // Without a known host the id keeps the old shape rather than inventing one.
-        assert_eq!(account_path(None, "01M7GK5K"), "/accounts/01M7GK5K");
-    }
-
-    #[test]
-    fn a_profile_address_names_the_instance_and_the_handle() {
-        // A local account carries no host, so the reading instance supplies it.
-        assert_eq!(
-            profile_path_for("luxuride", Some("nodus.luxuride.eu")),
-            "/accounts/nodus.luxuride.eu/luxuride"
-        );
-        // A remote account names its own, whichever instance paints the link.
-        assert_eq!(
-            profile_path_for("gargron@mastodon.social", Some("nodus.luxuride.eu")),
-            "/accounts/mastodon.social/gargron"
-        );
-        // A name is portable; an id is not, which is why links never carry one.
-        assert_eq!(profile_path_for("luxuride", None), "/accounts/luxuride");
+        assert_eq!(status_path(None, "01M7GK5K"), "/status/01M7GK5K");
     }
 }

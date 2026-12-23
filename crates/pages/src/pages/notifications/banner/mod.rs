@@ -29,7 +29,7 @@ pub fn RequestBanner(
     /// Sends `(account id, accepted)`. Absent on the server.
     #[prop(optional)]
     on_answer: Option<Callback<(String, bool)>>,
-    /// Follows an account link inside the app.
+    /// Opens the profile address inside the app; receives the handle path, not an id.
     #[prop(optional)]
     on_open: Option<Callback<String>>,
 ) -> impl IntoView {
@@ -46,12 +46,10 @@ pub fn RequestBanner(
                         >
                             {
                                 let name = display_name(&account.display_name, &account.acct);
-                                // The account names its instance when it is remote; a local
-                                // one is named by this instance's own address, which the
-                                // island's links inherit.
-                                let href =
-                                    nodus_web::shared::handles::profile_path_for(&account.acct, None);
-                                let open_id = account.id.clone();
+                                // The handle path keeps the reader on this origin: `/@name`
+                                // for a local account and `/@name@server` for a remote one.
+                                let href = nodus_ui::links::account_path(&account.acct);
+                                let open_path = href.clone();
                                 // The account payload carries no pixel size; the 32px box
                                 // below is the layout's own dimension.
                                 let still = nodus_ui::picture::avatar_still(&account.avatar);
@@ -72,7 +70,7 @@ pub fn RequestBanner(
                                             class="min-w-0 flex-1 truncate text-sm hover:underline"
                                             href=href
                                             on:click=move |event| {
-                                                open_account(&event, open_id.clone(), on_open);
+                                                open_account(&event, open_path.clone(), on_open);
                                             }
                                         >
                                             {name}
@@ -99,12 +97,12 @@ pub fn RequestBanner(
 /// server's paint relies on (it emits no listener at all). The non-wasm build keeps a use of
 /// `event` so the listener argument is not reported as unused on the target that has no
 /// `prevent_default`.
-fn open_account(event: &leptos::ev::MouseEvent, id: String, on_open: Option<Callback<String>>) {
+fn open_account(event: &leptos::ev::MouseEvent, path: String, on_open: Option<Callback<String>>) {
     #[cfg(not(target_arch = "wasm32"))]
     let _ = event;
     if let Some(on_open) = on_open {
         #[cfg(target_arch = "wasm32")]
         event.prevent_default();
-        on_open.run(id);
+        on_open.run(path);
     }
 }

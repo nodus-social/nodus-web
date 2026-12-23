@@ -141,12 +141,8 @@ fn status_item(status: Status) -> SidebarItem {
     } else {
         preview
     };
-    let href = match status.url.as_deref().filter(|url| !url.is_empty()) {
-        Some(url) => url.to_owned(),
-        // A post with no permalink of its own (remote, or not yet resolved) still has a
-        // route of ours; the handle plus the id is what a local link is made of.
-        None => format!("/@{}/{}", status.account.acct, status.id),
-    };
+    // A post is read on this origin's thread route, not on whatever instance minted it.
+    let href = format!("/status/{}", status.id);
     let mut item = SidebarItem::new(label, format!("@{}", status.account.acct), href);
     if !status.account.avatar.is_empty() {
         item = item.with_picture(status.account.avatar.clone());
@@ -172,11 +168,10 @@ fn notification_item(notification: Notification) -> SidebarItem {
         .map(|status| preview_text(&status.content))
         .filter(|text| !text.is_empty())
         .unwrap_or_else(|| verb.to_owned());
-    let href = notification
-        .status
-        .as_ref()
-        .and_then(|status| status.url.as_deref().filter(|url| !url.is_empty()))
-        .map_or_else(|| "/notifications".to_owned(), ToOwned::to_owned);
+    let href = notification.status.as_ref().map_or_else(
+        || "/notifications".to_owned(),
+        |status| format!("/status/{}", status.id),
+    );
     let mut item = SidebarItem::new(label, format!("{who} {verb}"), href);
     if !notification.account.avatar.is_empty() {
         item = item.with_picture(notification.account.avatar.clone());
@@ -194,10 +189,7 @@ fn account_item(account: Account) -> SidebarItem {
     let mut item = SidebarItem::new(
         label,
         format!("@{}", account.acct),
-        nodus_web::shared::handles::profile_path_for(
-            &account.acct,
-            crate::state::bridge::session_host().as_deref(),
-        ),
+        nodus_ui::links::account_path(&account.acct),
     );
     if !account.avatar.is_empty() {
         item = item.with_picture(account.avatar.clone());

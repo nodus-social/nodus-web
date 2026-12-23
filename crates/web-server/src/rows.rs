@@ -39,15 +39,15 @@ pub fn status_card_view(status: &Status, viewer: Option<&str>) -> AnyView {
 /// Where a card's author and thread live, for the instance this post was read from.
 fn paths(status: &Status) -> (String, String) {
     let inner = status.reblog.as_deref().unwrap_or(status);
-    // The account names its instance for a remote author; a local one is named by the
-    // post's own url, which is on this instance.
+    // The account names its instance for a remote author; a local one resolves through
+    // the reader's instance as a bare `@name` path.
     let host = handles::host_of_acct(&inner.account.acct)
         .or_else(|| inner.url.as_deref().and_then(handles::host_of_url))
         .or_else(|| instance_host())
         .unwrap_or_default()
         .to_owned();
     (
-        handles::profile_path_for(&inner.account.acct, Some(&host)),
+        nodus_ui::links::account_path(&inner.account.acct),
         handles::status_path(Some(&host), &inner.id),
     )
 }
@@ -57,7 +57,7 @@ pub fn status_card_public(status: &Status, host: &str) -> String {
     let inner = status.reblog.as_deref().unwrap_or(status);
     painted(
         status,
-        &handles::profile_path_for(&inner.account.acct, Some(host)),
+        &nodus_ui::links::account_path_for(&inner.account.acct, Some(host)),
         &format!("/status/{host}/{}", inner.id),
     )
 }

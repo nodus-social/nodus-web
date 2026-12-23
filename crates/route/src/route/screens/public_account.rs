@@ -199,16 +199,23 @@ pub fn PublicAccountScreen(
                         Tab::Followers => followers.get().unwrap_or_default(),
                         _ => following.get().unwrap_or_default(),
                     };
+                    // A row's account from this instance's own API carries a bare local
+                    // `acct`; qualify it with the host the page was read from, so the
+                    // handle link names that account and not one with the same name here.
+                    let row_host = host.clone();
                     view! {
                         <ul class="flex flex-col gap-2">
-                            {shown.into_iter().map(|found| {
-                                let target = format!("/accounts/{}/{}", host, found.id);
+                            {shown.into_iter().map(move |mut found| {
+                                let acct = found.acct.trim_start_matches('@').to_owned();
+                                if !acct.contains('@') && !row_host.is_empty() {
+                                    found.acct = format!("{acct}@{row_host}");
+                                }
                                 view! {
                                     <AccountRow
                                         note=found.note.clone()
                                         account=found
-                                        on_open=Callback::new(move |_id: String| {
-                                            runtime.get_value().navigate(target.clone());
+                                        on_open=Callback::new(move |path: String| {
+                                            runtime.get_value().navigate(path);
                                         })
                                     />
                                 }

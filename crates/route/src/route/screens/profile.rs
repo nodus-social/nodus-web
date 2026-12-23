@@ -1,4 +1,5 @@
-//! A profile addressed by its permanent address: `/accounts/{host}/{name}`.
+//! A profile addressed by its handle: the router turns `/@name` and `/@name@server` into the
+//! canonical `/accounts/{host}/{name}` route segment.
 //!
 //! The address names the instance that holds the account and the name that instance knows
 //! it by, which is what makes it portable: an id is private numbering, a name is a handle.

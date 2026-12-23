@@ -80,26 +80,20 @@ pub fn StatusCard(status: Status) -> impl IntoView {
     let signed_in = crate::state::bridge::with_sdk(|sdk| sdk.state().session.get()).is_some();
     let age = super::format::relative_time(&header.created_at);
     let (author_path, thread_path) = if signed_in {
-        // The post may have been read from another instance, but the author link has to
-        // name the instance that minted that id, or it points at a different account here.
+        // A profile link stays on this origin as a handle path; a remote account carries
+        // its own server, and a local one resolves through the session's instance.
         (
-            nodus_web::shared::handles::profile_path_for(
-                &header.account.acct,
-                crate::state::bridge::session_host().as_deref(),
-            ),
+            nodus_ui::links::account_path(&header.account.acct),
             thread_route(&header.id).path(),
         )
     } else if let Some(host) = public_host(&header) {
         (
-            format!("/accounts/{host}/{}", header.account.id),
+            nodus_ui::links::account_path_for(&header.account.acct, Some(&host)),
             format!("/status/{host}/{}", header.id),
         )
     } else {
         (
-            // An id belongs to the instance that minted it: a post read from another
-            // instance must link to that instance's profile, or the session's own
-            // instance is asked for an account it has never heard of.
-            nodus_web::shared::handles::profile_path_for(&header.account.acct, None),
+            nodus_ui::links::account_path(&header.account.acct),
             thread_route(&header.id).path(),
         )
     };

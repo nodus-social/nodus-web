@@ -73,8 +73,8 @@ pub fn PeopleList(
     });
 
     let on_more = Callback::new(move |after: String| load.run(Some(after)));
-    let on_open = Callback::new(move |who: String| {
-        runtime.get_value().navigate(format!("/accounts/{who}"));
+    let on_open = Callback::new(move |path: String| {
+        runtime.get_value().navigate(path);
     });
     let on_undo = Callback::new(move |account: String| {
         let action = match kind.get_value() {

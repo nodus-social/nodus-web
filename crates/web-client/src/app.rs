@@ -424,8 +424,8 @@ fn profile_card(
         handle: format!("@{}@{}", account.acct, host),
         avatar_url: account.avatar.clone(),
         avatar_shape: account.avatar_shape(),
-        // The rail outlives a session switch, so it must name the account the way another
-        // instance understands it, not by the numbering of whichever instance is open now.
-        href: nodus_web::shared::handles::profile_path_for(&account.acct, Some(host)),
+        // The rail outlives a session switch, so it names the account by handle instead
+        // of by whichever instance happens to be open now.
+        href: nodus_ui::links::account_path(&account.acct),
     }
 }

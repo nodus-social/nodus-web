@@ -1,7 +1,8 @@
 //! What an account address in a route names, and how a cached account answers it.
 //!
-//! A profile link is written by the site as `/accounts/{host}/{name}`
-//! (`handles::profile_path_for`), while the instance's API addresses an account by the id it
+//! A profile link is written by the site as a handle path (`/@name` or `/@name@server`),
+//! which the router rewrites to the canonical `/accounts/{host}/{name}` route segment the
+//! profile screen resolves, while the instance's API addresses an account by the id it
 //! minted. Passing the address's `{host}/{name}` segment through to
 //! `/api/v1/accounts/{id}/style_public` percent-encodes the slash and asks for an account
 //! called `host/name`, which no instance answers. The address is therefore read here first:

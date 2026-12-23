@@ -48,7 +48,7 @@ fn painted_row(
     // A path is a string on both paints, so the addresses are built here rather than read
     // from a router: the server's anchors are already working links.
     let inner = status.reblog.as_deref().unwrap_or(&status);
-    let author_path = format!("/accounts/{}", inner.account.id);
+    let author_path = nodus_ui::links::account_path(&inner.account.acct);
     let thread_path = format!("/status/{}", inner.id);
     view! {
         <StatusCard

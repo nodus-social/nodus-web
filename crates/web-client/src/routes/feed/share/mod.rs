@@ -61,7 +61,8 @@ async fn write_clipboard(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// `https://{host}/@{acct}`, or `None` when neither argument names a host.
+/// `https://{host}{path}` with the Mastodon handle path, or `None` when neither argument
+/// names a host.
 ///
 /// `Session::host` is whatever the user typed at sign-in, so it may carry a scheme
 /// or a trailing slash; both are stripped so the result is one well-formed URL. An
@@ -76,5 +77,6 @@ fn profile_url(host: &str, acct: &str) -> Option<String> {
     } else {
         host
     };
-    Some(format!("https://{host}/@{acct}"))
+    let path = nodus_ui::links::account_path(acct);
+    Some(format!("https://{host}{path}"))
 }

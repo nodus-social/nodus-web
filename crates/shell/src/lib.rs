@@ -429,7 +429,7 @@ mod tests {
                 handle: "@ada@example.org".to_owned(),
                 avatar_url: String::new(),
                 avatar_shape: None,
-                href: "/accounts/ada".to_owned(),
+                href: "/@ada@example.org".to_owned(),
             }),
             sidebar: SidebarData::default(),
             notices: Some(NoticeDoor::Unknown),
@@ -547,7 +547,7 @@ mod tests {
             handle: "@live@example.org".to_owned(),
             avatar_url: String::new(),
             avatar_shape: None,
-            href: "/accounts/live".to_owned(),
+            href: "/@live@example.org".to_owned(),
         };
         let mut sidebar = SidebarData::default();
         sidebar

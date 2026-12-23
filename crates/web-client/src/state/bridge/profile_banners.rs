@@ -72,11 +72,11 @@ pub(crate) fn reader() -> nodus_pages::profile::ProfileBanners {
 /// that may not serve `style_public`: the static bundle has no island carrying the answer,
 /// so its first frame does not know it yet, and "not asked" must not read as "serves it".
 ///
-/// A canonical profile link names `{host}/{name}` rather than an id, so the route's segment
-/// is resolved to the active instance's id from the SDK's accounts before the read. The
-/// profile screen resolves the same address by searching it; the account that search lands
-/// in the SDK store is the signal this effect waits for, and the style read then joins the
-/// page's own read of the resolved id.
+/// A handle profile link names `{host}/{name}` after the router rewrites `/@name@server`, so
+/// the route's segment is resolved to the active instance's id from the SDK's accounts
+/// before the read. The profile screen resolves the same address by searching it; the
+/// account that search lands in the SDK store is the signal this effect waits for, and the
+/// style read then joins the page's own read of the resolved id.
 ///
 /// The callback is owned by the root, not by an effect run: the capability answer re-runs
 /// the effect, and one minted inside it would be disposed before the read answers.

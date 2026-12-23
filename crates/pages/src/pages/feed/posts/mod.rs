@@ -41,11 +41,11 @@ pub fn PostCard(
     }
 
     let status = status_of(&item, body);
-    let author_path = if item.account_url.trim().is_empty() {
-        format!("https://{}/@{}", item.instance_host, item.account_acct)
-    } else {
-        item.account_url.clone()
-    };
+    // A profile link stays on this origin: the handle path is read by both the server and the
+    // client router. A bare `acct` belongs to the instance the post came from, so qualify it
+    // there rather than using the remote profile URL.
+    let author_path =
+        nodus_ui::links::account_path_for(&item.account_acct, Some(item.instance_host.as_str()));
     let thread_path = format!("/status/{}/{}", item.instance_host, item.status_remote_id);
     let open_media = on_open_media.unwrap_or_else(|| Callback::new(|_| ()));
 
@@ -284,5 +284,76 @@ fn EmptyPosts() -> impl IntoView {
                 </p>
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use leptos::prelude::{Owner, RenderHtml as _};
+    use nodus_shared::{PostItem, Reason};
+
+    use super::{PostCard, PostCardProps};
+
+    fn post_item(acct: &str, instance_host: &str) -> PostItem {
+        PostItem {
+            item_id: 1,
+            status_id: "10".to_owned(),
+            status_remote_id: "10".to_owned(),
+            account_acct: acct.to_owned(),
+            account_remote_id: "9".to_owned(),
+            account_display_name: "Ada".to_owned(),
+            account_avatar_url: String::new(),
+            text: "<p>hello</p>".to_owned(),
+            published_at: "2026-01-01T00:00:00Z".to_owned(),
+            favourites_count: 0,
+            reblogs_count: 0,
+            replies_count: 0,
+            instance_host: instance_host.to_owned(),
+            url: String::new(),
+            account_url: format!("https://{instance_host}/@{acct}"),
+            media: Vec::new(),
+            sensitive: false,
+            spoiler_text: String::new(),
+            emojis: Vec::new(),
+            reason: Reason {
+                code: "popular".to_owned(),
+                support: 0,
+                sample_followers: Vec::new(),
+                via: None,
+            },
+        }
+    }
+
+    fn render(item: PostItem) -> String {
+        Owner::new().with(|| {
+            PostCard(PostCardProps {
+                item,
+                body: "<p>hello</p>".to_owned(),
+                age: "1h".to_owned(),
+                on_seen: None,
+                on_left: None,
+                on_open_media: None,
+            })
+            .to_html()
+        })
+    }
+
+    #[test]
+    fn a_post_card_links_the_author_by_handle_and_never_to_the_remote_profile() {
+        let html = render(post_item("alice@remote.example", "remote.example"));
+        assert!(html.contains("href=\"/@alice@remote.example\""), "{html}");
+        assert!(!html.contains("https://remote.example"), "{html}");
+        assert!(!html.contains("/accounts/"), "{html}");
+        assert!(
+            html.contains("href=\"/status/remote.example/10\""),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn a_bare_author_handle_is_qualified_with_the_posts_instance() {
+        let html = render(post_item("ada", "local.example"));
+        assert!(html.contains("href=\"/@ada@local.example\""), "{html}");
+        assert!(!html.contains("/accounts/"), "{html}");
     }
 }

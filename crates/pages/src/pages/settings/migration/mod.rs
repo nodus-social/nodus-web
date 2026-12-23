@@ -62,7 +62,7 @@ impl MovedTarget {
         let href = if acct.is_empty() {
             nodus_ui::html::safe_url(&moved.url).then(|| moved.url.clone())
         } else {
-            Some(nodus_web::shared::handles::profile_path_for(&acct, None))
+            Some(nodus_ui::links::account_path(&acct))
         };
         Self { label, href }
     }

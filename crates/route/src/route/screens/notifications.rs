@@ -139,7 +139,7 @@ pub fn NotificationsScreen(runtime: Arc<dyn Runtime>, card: CardRenderer) -> imp
                     on_answer=answer
                     on_open=Callback::new({
                         let runtime = Arc::clone(&runtime);
-                        move |id: String| runtime.navigate(format!("/accounts/{id}"))
+                        move |path: String| runtime.navigate(path)
                     })
                 />
             }

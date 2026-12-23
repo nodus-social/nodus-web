@@ -66,7 +66,7 @@ pub fn DirectoryScreen(runtime: Arc<dyn Runtime>) -> impl IntoView {
     let on_scope = Callback::new(move |here: bool| local_only.set(here));
     let on_open = Callback::new({
         let runtime = Arc::clone(&runtime);
-        move |id: String| runtime.navigate(format!("/accounts/{id}"))
+        move |path: String| runtime.navigate(path)
     });
     let on_more = Callback::new(move |after: String| load.run(Some(after)));
 

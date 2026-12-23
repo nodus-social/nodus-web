@@ -196,7 +196,7 @@ Removed by the SDK split, and staying removed: `api/`, `masto/`, `cache/` and
 | `/tags/:tag` | hashtag timeline | instance |
 | `/lists/:id` | list timeline | instance |
 | `/status/:id` | thread | instance |
-| `/@acct` → `/accounts/:id` | profile | instance |
+| `/@name`, `/@name@server` → `/accounts/{host}/{name}` | profile | instance |
 | `/notifications` | notifications | instance |
 | `/search` | search | instance |
 | `/bookmarks`, `/favourites` | saved | instance |

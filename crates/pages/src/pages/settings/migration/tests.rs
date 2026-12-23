@@ -94,16 +94,14 @@ fn migration_card_marks_an_unresolved_alias_and_hides_the_move_form_once_moved()
         }],
         Some(MovedTarget {
             label: "@heir@example.social".to_owned(),
-            href: Some("/accounts/example.social/heir".to_owned()),
+            href: Some("/@heir@example.social".to_owned()),
         }),
         None,
     );
     assert!(html.contains("has no profile for this alias yet"), "{html}");
     assert!(html.contains("This account has moved to"), "{html}");
-    assert!(
-        html.contains("href=\"/accounts/example.social/heir\""),
-        "{html}"
-    );
+    assert!(html.contains("href=\"/@heir@example.social\""), "{html}");
+    assert!(!html.contains("href=\"/accounts/"), "{html}");
     assert!(!html.contains("Move account"), "{html}");
 }
 
@@ -146,10 +144,7 @@ fn moved_target_prefers_the_profile_path_and_falls_back_to_the_url() {
         domain: "example.social".to_owned(),
     });
     assert_eq!(target.label, "@heir@example.social");
-    assert_eq!(
-        target.href.as_deref(),
-        Some("/accounts/example.social/heir")
-    );
+    assert_eq!(target.href.as_deref(), Some("/@heir@example.social"));
 
     let unresolved = MovedTarget::of(&nodus_client_core::model::MovedAccount {
         id: String::new(),
