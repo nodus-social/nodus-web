@@ -81,11 +81,15 @@ pub fn editor() -> StyleEditor {
     EDITOR.with_borrow_mut(|slot| *slot.get_or_insert_with(|| StyleEditor::new(draft(), editing())))
 }
 
-/// Ask the editor to open on `kind`, for a profile's "Add a left side banner" button.
+/// Ask the editor to open on `kind`.
 ///
 /// The region travels in memory rather than in the editor's address: the route stays the
-/// one the editor already parses, and a visit from Settings is simply a visit that asked
-/// for nothing, so that visit keeps opening on the ordinary page.
+/// one the editor already parses. Settings no longer draws per-banner edit buttons, so
+/// nothing in the app calls this today.
+#[expect(
+    dead_code,
+    reason = "kept with the editor's target-region hand-off; settings no longer draws per-banner edit buttons"
+)]
 pub fn focus_region(kind: BannerRegionKind) {
     editor().focus_region(kind);
 }
@@ -111,8 +115,8 @@ pub fn begin_edit() {
     PICK_EPOCH.set(PICK_EPOCH.get() + 1);
     draft().set(active_style_signal().get_untracked());
     notice().set(None);
-    // A profile's "Add a left side banner" asked for that region. Taking the request here
-    // is what makes it last exactly one visit: the next way into the editor has none.
+    // A region asked for is a request about this visit only. Taking the request here is
+    // what makes it last exactly one visit: the next way into the editor has none.
     editor().set_target_region(editor().take_focus_region());
     editing().set(true);
     reload_library();
@@ -646,6 +650,13 @@ fn cache_put(key: &AccountKey, style: &SessionStyle) {
 }
 
 /// Thumbnail image URL for an account in the switcher, if customized.
+///
+/// Account settings no longer draw custom banner thumbnails, so nothing in the app calls
+/// this today; the shared `AccountsCard` still accepts a `thumbnail_url`.
+#[expect(
+    dead_code,
+    reason = "account settings no longer draws custom banner thumbnails"
+)]
 pub fn cached_thumbnail(host: &str, account_id: &str) -> Option<String> {
     let key = (host.to_owned(), account_id.to_owned());
     cache_get(&key).and_then(|style| style.thumbnail_url().map(str::to_owned))
@@ -690,6 +701,13 @@ pub async fn refresh_active() -> Result<SessionStyle, String> {
 }
 
 /// Background-fetch thumbnails/styles for remembered accounts in the account switcher.
+///
+/// Account settings no longer draw custom banner thumbnails, so nothing in the app calls
+/// this today.
+#[expect(
+    dead_code,
+    reason = "account settings no longer draws custom banner thumbnails"
+)]
 pub async fn prefetch_account_thumbnails() -> bool {
     if !keeps_styling_async().await {
         return false;

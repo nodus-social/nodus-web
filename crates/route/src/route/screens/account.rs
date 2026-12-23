@@ -201,8 +201,8 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
     view! {
         {move || account.get().map(|profile| {
             let id = profile.id.clone();
-            // The owner gets a door into Settings, where the pictures and the published
-            // banners are edited; nobody edits on the page itself.
+            // The owner gets a door into Settings, where the account pictures are edited;
+            // nobody edits on the page itself.
             let owner = own_profile.get();
             view! {
                 <crate::profile::ProfilePage
@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(
             html.matches(r#"href="/settings/profile""#).count(),
             1,
-            "one link, to the settings section that owns both cards: {html}"
+            "one link, to the settings section that owns the account pictures: {html}"
         );
         assert!(
             !html.contains(r#"href="/settings/styling/editor""#),

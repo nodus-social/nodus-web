@@ -164,8 +164,8 @@ test('settings keep the cards a Mastodon instance can fill', async ({ page }) =>
 
   await expect(page.getByRole('heading', { name: 'Session', exact: true })).toBeVisible()
 
-  // The styling summary is the style editor's front door, and the editor is ours alone. It
-  // lives on the appearance section, so that is where its absence is worth asserting.
+  // Account settings draw no session-style summary on any server; the editor keeps its own
+  // route.
   await page.goto('/settings/appearance')
   await hydrated(page)
   await expect(page.getByRole('heading', { name: 'Session style', exact: true })).toHaveCount(0)
@@ -194,7 +194,14 @@ test('a Nodus account keeps the recommendation and styling surfaces', async ({ p
   await signedIn(page)
   await open(page, '/settings/appearance')
 
-  await expect(page.getByRole('heading', { name: 'Session style', exact: true })).toBeVisible()
+  // Account settings no longer draw the session-style summary; the styling editor keeps
+  // its own route.
+  await expect(page.getByRole('heading', { name: 'Session style', exact: true })).toHaveCount(0)
+  await expect(page.locator('[data-edit-session-style]')).toHaveCount(0)
+
+  await page.goto('/settings/styling')
+  await hydrated(page)
+  await expect(page.locator('[data-style-editor]')).toBeVisible()
 
   await page.goto('/settings/instance')
   await hydrated(page)

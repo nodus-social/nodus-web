@@ -7,16 +7,12 @@
 
 use leptos::prelude::*;
 use nodus_pages::Note;
-use nodus_pages::pages::settings::account::SessionStyleCard;
 use nodus_pages::pages::settings::nav::SettingsSection;
-use nodus_pages::pages::settings::profile::ProfileBannersCard;
 use nodus_pages::pages::settings::two_factor::TwoFactorCard;
-use nodus_ui::session_style::BannerRegionKind;
 
-use crate::router::{self, Route};
 use crate::routes::settings::notifications::NotificationsCard;
 use crate::routes::settings::sync::SyncCard;
-use crate::state::bridge::{revision, style as bridge_style, with_sdk};
+use crate::state::bridge::{revision, with_sdk};
 
 mod accounts;
 mod export;
@@ -68,9 +64,6 @@ pub fn SettingsBody(section: SettingsSection) -> impl IntoView {
     // The sync card is one Nodus capability: an instance that does not keep the token does
     // not answer for it, and the card is not drawn.
     let sync_token = crate::state::bridge::feature("sync_token");
-    // Session styling is ours alone — the editor writes a document this instance stores —
-    // so an account on a Mastodon server is not offered the card that opens it.
-    let extensions = crate::state::bridge::supports_extensions();
 
     let host = move || {
         revision.get();
@@ -101,33 +94,14 @@ pub fn SettingsBody(section: SettingsSection) -> impl IntoView {
 
             <Show when=move || section == SettingsSection::Profile>
                 <ProfileCard/>
-                <Show when=move || extensions.get()>
-                    <ProfileBannersCard
-                        style=bridge_style::active_style_signal()
-                        on_edit=Some(Callback::new(move |kind: BannerRegionKind| {
-                            bridge_style::focus_region(kind);
-                            router::navigate(Route::StyleEditor);
-                        }))
-                    />
-                </Show>
                 <ClockCard/>
                 <SensitiveCard/>
             </Show>
 
             <Show when=move || section == SettingsSection::Appearance>
-                <Show when=move || extensions.get()>
-                    <SessionStyleCard
-                        style=bridge_style::active_style_signal()
-                        on_edit=Some(Callback::new(move |()| {
-                            router::navigate(Route::StyleEditor);
-                        }))
-                    />
-                </Show>
-                <Show when=move || !extensions.get()>
-                    <Note class="text-sm opacity-70">
-                        "This instance does not store a per-account appearance; this app keeps its own style in this browser."
-                    </Note>
-                </Show>
+                <Note class="text-sm opacity-70">
+                    "No per-account appearance settings are available here."
+                </Note>
             </Show>
 
             <Show when=move || section == SettingsSection::Notifications>

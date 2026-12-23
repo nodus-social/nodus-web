@@ -1,11 +1,10 @@
-//! The account's own pictures, as Settings edits them, and the line to the profile's banners.
+//! The account's own pictures, as Settings edits them.
 //!
 //! A profile picture and the account banner are account media: an upload to the media
-//! endpoint, then a credentials patch naming the attachment. A published profile banner is
-//! session artwork, edited in the style editor. The profile itself now offers one door into
-//! Settings and no controls, so this spec drives the Settings card and checks that the
-//! profile stays free of the pictures it used to carry. The stubs below count the two
-//! writes separately so a control that reaches for the wrong one fails.
+//! endpoint, then a credentials patch naming the attachment. The profile itself now offers
+//! one door into Settings and no controls, so this spec drives the Settings card and checks
+//! that the profile stays free of the pictures it used to carry. The stubs below count the
+//! two writes separately so a control that reaches for the wrong one fails.
 
 import { expect, test } from '@playwright/test'
 
@@ -59,7 +58,7 @@ async function ownProfile(page) {
   await hydrated(page)
 }
 
-/** The settings section that owns both pictures, after the shell has hydrated. */
+/** The settings section that owns the account pictures, after the shell has hydrated. */
 async function settingsProfile(page) {
   await signedIn(page)
   await page.goto('/settings/profile')
@@ -79,9 +78,9 @@ test("the profile offers one door and the pictures live in Settings", async ({ p
   ]) {
     await expect(page.getByRole('button', { name: label })).toHaveCount(0)
   }
-  // The door names both surfaces in one link: Settings → Profile owns the account pictures
-  // card and the Profile banners card. A second anchor into the style editor would skip the
-  // settings section, which is the contract's "at most one link".
+  // The door is one link into Settings → Profile, which owns the account pictures card.
+  // A second anchor into the style editor would skip the settings section, which is the
+  // contract's "at most one link".
   const door = page.locator('[data-profile-owner-door]')
   await expect(door).toBeVisible()
   await expect(door.locator('a')).toHaveCount(1)
@@ -93,14 +92,15 @@ test("the profile offers one door and the pictures live in Settings", async ({ p
   await expect(page.locator('[data-profile-owner-door]')).toHaveCount(0)
 })
 
-test('Settings offers both pictures and names the account banner as one', async ({ page }) => {
+test('Settings offers both pictures and no profile banner editor', async ({ page }) => {
   await stubApi(page, { notifications: [] })
   await mediaStub(page)
   await settingsProfile(page)
 
   await expect(page.getByText('Change profile picture', { exact: true })).toBeVisible()
   await expect(page.getByText('Change account banner', { exact: true })).toBeVisible()
-  await expect(page.getByText('Profile banners', { exact: true })).toBeVisible()
+  await expect(page.getByText('Profile banners', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Edit top banner' })).toHaveCount(0)
 })
 
 test('a profile picture uploads once and patches the credentials once', async ({ page }) => {

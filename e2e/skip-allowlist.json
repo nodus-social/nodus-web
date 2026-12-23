@@ -179,30 +179,6 @@
       "reason": "the side banners only exist at xl and up",
       "issue": "nodus-social/nodus-web#10",
       "documented": "2026-11-24"
-    },
-    {
-      "file": "web/e2e/tests/side-banner-target.spec.mjs",
-      "title": "a left side banner button opens the editor on the left banner",
-      "kind": "skip",
-      "projects": [
-        "tablet",
-        "phone"
-      ],
-      "reason": "the editor draws the side banners only from the xl breakpoint",
-      "issue": "nodus-social/nodus-web#10",
-      "documented": "2026-12-23"
-    },
-    {
-      "file": "web/e2e/tests/side-banner-target.spec.mjs",
-      "title": "the target lasts one visit, so a later editor opens the ordinary way",
-      "kind": "skip",
-      "projects": [
-        "tablet",
-        "phone"
-      ],
-      "reason": "the editor draws the side banners only from the xl breakpoint",
-      "issue": "nodus-social/nodus-web#10",
-      "documented": "2026-12-23"
     }
   ]
 }

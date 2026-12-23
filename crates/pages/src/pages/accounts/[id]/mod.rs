@@ -93,7 +93,7 @@ pub fn ProfilePage(
     #[prop(optional)]
     fields: Option<Signal<Vec<ProfileField>>>,
     /// Whether the reader owns this profile. The owner gets one door into Settings, where
-    /// the account pictures and the published banners are edited; nobody edits on the page.
+    /// the account pictures are edited; nobody edits on the page.
     #[prop(default = false)]
     owner: bool,
     /// How this paint reads the banners the account published for readers. Absent on the
@@ -283,20 +283,20 @@ pub fn ProfilePage(
     }
 }
 
-/// The owner's one door out of the page: Settings, where pictures and banners are edited.
+/// The owner's one door out of the page: Settings, where the account pictures are edited.
 ///
 /// The controls used to live here, in one row that mixed the account's own pictures with
 /// the artwork published for readers. Editing a profile on the profile is how those two
 /// configurations came to look like one; this link is what is left of it on the page.
 ///
-/// One link, to the settings section that owns both cards — the account pictures and the
-/// published banners. A second link straight into the style editor would be a second route
-/// into half of the same surface, and `docs/04-ui.md` allows the profile at most one.
+/// One link, to the settings section that owns the account pictures. A second link straight
+/// into the style editor would be a second route into customization, and `docs/04-ui.md`
+/// allows the profile at most one.
 fn owner_door() -> AnyView {
     view! {
         <p class="text-xs opacity-70" data-profile-owner-door="">
             "Your "
-            <a class="link" href="/settings/profile">"profile pictures and banners"</a>
+            <a class="link" href="/settings/profile">"profile pictures"</a>
             " are edited in Settings."
         </p>
     }
@@ -647,20 +647,19 @@ mod tests {
         assert_eq!(
             html.matches(r#"href="/settings/profile""#).count(),
             1,
-            "the door is one link, to the settings section that owns both cards: {html}"
+            "the door is one link, to the settings section that owns the account pictures: {html}"
         );
         assert!(
             !html.contains(r#"href="/settings/styling/editor""#),
             "the profile links to Settings, not over it into the editor: {html}"
         );
         // The four controls are gone; only the door into Settings is left, so a reader who
-        // wants to change a picture or a banner has exactly one place to go.
+        // wants to change a picture has exactly one place to go.
         for control in [
             "Change profile picture",
             "Change header image",
             "Add a left side banner",
             "Add a right side banner",
-            "aria-label=\"Profile pictures and banners\"",
         ] {
             assert!(
                 !html.contains(control),

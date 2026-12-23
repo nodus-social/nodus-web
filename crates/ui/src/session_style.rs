@@ -1596,8 +1596,8 @@ impl StyleEditor {
 
     /// Ask the editor to land on `kind` the next time it opens.
     ///
-    /// One shot on purpose: a click on "Add a left side banner" is a request about the
-    /// visit it starts, not a preference that would redirect every later visit.
+    /// One shot on purpose: a region asked for is a request about the visit it starts,
+    /// not a preference that would redirect every later visit.
     pub fn focus_region(self, kind: BannerRegionKind) {
         self.focus.set(Some(kind));
     }
@@ -1905,9 +1905,8 @@ impl StyleEditor {
     /// Put a collection picture in the tray's target region, the same place a click in the
     /// tray promises. The keyboard door onto the same edit a drag makes.
     ///
-    /// The target is the region a profile's "Add a ... banner" button named, so a click
-    /// fills the banner the reader asked about; the top banner is only the fallback for a
-    /// session that entered the editor another way.
+    /// The target is the region asked for, so a click fills that banner; the top banner is
+    /// only the fallback for a session that entered the editor without one.
     pub fn place_library(self, picture: LibraryPicture) -> bool {
         match self.library_placer.get_untracked() {
             Some(place) => {

@@ -7,7 +7,6 @@
 use leptos::prelude::*;
 
 use nodus_ui::html::safe_url;
-use nodus_ui::session_style::{NavPlacement, SessionStyle};
 
 use crate::components::panel::Panel;
 
@@ -246,81 +245,6 @@ fn AddAccountForm(
     }
 }
 
-/// Active account session styling summary with an Edit shortcut to `/settings/styling`.
-#[component]
-pub fn SessionStyleCard(
-    #[prop(into)] style: Signal<SessionStyle>,
-    #[prop(optional_no_strip)] on_edit: Option<Callback<()>>,
-) -> impl IntoView {
-    view! {
-        <Panel title="Session style">
-            <p class="text-sm opacity-70">
-                "Custom top, left, and right session images and navigation arrangement for this account."
-            </p>
-            {move || {
-                let current = style.get();
-                let thumb = current.thumbnail_url().map(str::to_owned);
-                let top_count = current.top.slots.len();
-                let left_count = current.left.slots.len();
-                let right_count = current.right.slots.len();
-                let right_nav_count = current.nav.items_in(NavPlacement::Right).len();
-                let submenu_count = current.nav.items_in(NavPlacement::Submenu).len();
-                view! {
-                    <div class="flex flex-wrap items-center gap-3 rounded-box bg-base-200 p-3">
-                        {if let Some(url) = thumb {
-                            view! {
-                                <img
-                                    src=url
-                                    alt="Active session style thumbnail"
-                                    class="h-12 w-20 rounded-box object-cover"
-                                />
-                            }
-                                .into_any()
-                        } else {
-                            view! {
-                                <div class="flex h-12 w-20 items-center justify-center rounded-box bg-base-300 text-xs opacity-60">
-                                    "Default"
-                                </div>
-                            }
-                                .into_any()
-                        }}
-                        <div class="flex min-w-0 flex-1 flex-wrap gap-2 text-xs">
-                            <span class="badge badge-ghost badge-sm">
-                                {format!("Top: {top_count}")}
-                            </span>
-                            <span class="badge badge-ghost badge-sm">
-                                {format!("Left: {left_count}")}
-                            </span>
-                            <span class="badge badge-ghost badge-sm">
-                                {format!("Right: {right_count}")}
-                            </span>
-                            <span class="badge badge-ghost badge-sm">
-                                {format!("Right nav: {right_nav_count}")}
-                            </span>
-                            <span class="badge badge-ghost badge-sm">
-                                {format!("Submenu: {submenu_count}")}
-                            </span>
-                        </div>
-                        <a
-                            class="btn btn-ghost btn-sm"
-                            href="/settings/styling"
-                            data-edit-session-style=""
-                            on:click=move |event| {
-                                if let Some(on_edit) = on_edit {
-                                    event.prevent_default();
-                                    on_edit.run(());
-                                }
-                            }
-                        >
-                            "Edit"
-                        </a>
-                    </div>
-                }
-            }}
-        </Panel>
-    }
-}
-
 /// The shortcuts to the mute and block lists.
 #[component]
 pub fn ModerationLinks(
@@ -365,7 +289,6 @@ pub fn ModerationLinks(
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use nodus_ui::session_style::ImageSlot;
 
     #[test]
     fn accounts_card_displays_safe_session_thumbnails_and_drops_unsafe_ones() {
@@ -433,22 +356,5 @@ mod tests {
         .to_html();
         assert!(live.contains("Add another account"));
         assert!(live.contains("Sign out of this account"));
-    }
-
-    #[test]
-    fn session_style_card_renders_edit_link_to_styling_page() {
-        let mut style = SessionStyle::default();
-        style
-            .top
-            .slots
-            .push(ImageSlot::new("https://cdn.example/top-thumb.png", None, None).unwrap());
-        let html = view! {
-            <SessionStyleCard style=style/>
-        }
-        .to_html();
-
-        assert!(html.contains(r#"href="/settings/styling""#));
-        assert!(html.contains("Edit"));
-        assert!(html.contains("https://cdn.example/top-thumb.png"));
     }
 }

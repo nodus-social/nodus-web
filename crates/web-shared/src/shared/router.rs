@@ -330,7 +330,10 @@ impl Route {
 /// cannot point outside the mount by accident.
 /// The section `/settings` means when no section is named.
 pub const SECTION_DEFAULT: &str = "account";
-/// Where the fullscreen styling editor lives, below the screen that launches it.
+/// Where the fullscreen styling editor lives.
+///
+/// Nothing in Settings launches it any more; the address survives so a direct visit or an
+/// old bookmark still opens the editor.
 pub const STYLE_EDITOR_PATH: &str = "/settings/styling/editor";
 /// The shelf `/saved` means when no shelf is named.
 pub const SHELF_DEFAULT: &str = "favourites";

@@ -104,7 +104,7 @@ impl SettingsSection {
         match self {
             Self::Account => "Who you are signed in as, and the other accounts this browser holds.",
             Self::Profile => "Your display name, bio, clock and media choices.",
-            Self::Appearance => "How this app looks on this browser.",
+            Self::Appearance => "Browser-local appearance preferences.",
             Self::Notifications => "Which events this instance should tell you about.",
             Self::Preferences => "Defaults for what you post and what you read.",
             Self::Filters => "Phrases that hide a post or put it behind a warning.",
@@ -124,10 +124,10 @@ impl SettingsSection {
     /// The capability this section needs, or `None` for a form the shell itself provides.
     ///
     /// A `None` section claims no server surface at all: Account and Profile are the shell's
-    /// own forms, Appearance is this browser's style, and Instance is the public instance
-    /// document every protocol serves. Those tabs are drawn on every server because hiding
-    /// them would remove working forms. A `Some` gate is the name the server must publish;
-    /// see [`Self::drawn`] for what a missing name means.
+    /// own forms, Appearance holds browser-local preferences rather than per-account ones,
+    /// and Instance is the public instance document every protocol serves. Those tabs are
+    /// drawn on every server because hiding them would remove working forms. A `Some` gate
+    /// is the name the server must publish; see [`Self::drawn`] for what a missing name means.
     #[must_use]
     pub const fn gate(self) -> Option<Feature> {
         match self {

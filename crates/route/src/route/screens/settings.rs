@@ -12,9 +12,7 @@ use nodus_web::shared::router::Route;
 
 use crate::Note;
 use crate::pages::people::Kind;
-use crate::pages::settings::account::{
-    AccountItem, AccountsCard, ModerationLinks, SessionCard, SessionStyleCard,
-};
+use crate::pages::settings::account::{AccountItem, AccountsCard, ModerationLinks, SessionCard};
 use crate::pages::settings::feeds::{FeedItem, FeedsCard};
 use crate::pages::settings::form::{ProfileFields, ProfileImages};
 use crate::pages::settings::instance_card::InstanceCard;
@@ -23,7 +21,7 @@ use crate::pages::settings::lists::{
 };
 use crate::pages::settings::nav::SettingsSection;
 use crate::pages::settings::page::SettingsPage;
-use crate::pages::settings::profile::{ClockCard, ClockStyle, ProfileBannersCard, SensitiveCard};
+use crate::pages::settings::profile::{ClockCard, ClockStyle, SensitiveCard};
 use crate::pages::settings::sync::SyncRows;
 use crate::pages::settings::two_factor::TwoFactorCard;
 
@@ -63,19 +61,15 @@ pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> im
     let acct = Signal::derive(move || {
         current.with_value(|current| current.as_ref().map(|s| s.acct.clone()).unwrap_or_default())
     });
-    let current_style = StoredValue::new(runtime.session_style());
-    let active_thumbnail =
-        current_style.with_value(|style| style.thumbnail_url().map(str::to_owned));
     let accounts = Signal::derive(move || {
         current
             .with_value(|current| {
-                let thumb = active_thumbnail.clone();
                 current.as_ref().map(|session| AccountItem {
                     key: session.account_id.clone(),
                     label: session.acct.clone(),
                     host: session.host.clone(),
                     current: true,
-                    thumbnail_url: thumb,
+                    thumbnail_url: None,
                 })
             })
             .into_iter()
@@ -95,11 +89,6 @@ pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> im
         navigator.navigate(Route::Settings(next.slug().to_owned()).path());
     }));
 
-    let navigator_edit = Arc::clone(&runtime);
-    let on_edit_style = Some(Callback::new(move |()| {
-        navigator_edit.navigate(Route::StyleEditor.path());
-    }));
-
     if let Some(body) = runtime.settings_body(section) {
         return view! {
             <SettingsPage section=Signal::derive(move || section) on_navigate=on_navigate>
@@ -109,7 +98,6 @@ pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> im
         .into_any();
     }
 
-    let style_signal = Signal::derive(move || current_style.get_value());
     let people_runtime = StoredValue::new(Arc::clone(&runtime));
 
     view! {
@@ -144,7 +132,6 @@ pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> im
                             progress=Signal::derive(|| None::<u8>)
                             message=no_error
                         />
-                        <ProfileBannersCard style=style_signal on_edit=None/>
                         <ClockCard
                             selected=Signal::derive(|| ClockStyle::TwentyFour)
                             sample=Signal::derive(String::new)
@@ -154,7 +141,9 @@ pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> im
                     </div>
                 }.into_any(),
                 SettingsSection::Appearance => view! {
-                    <SessionStyleCard style=style_signal on_edit=on_edit_style/>
+                    <Note class="text-sm opacity-70">
+                        "No per-account appearance settings are available here."
+                    </Note>
                 }.into_any(),
                 SettingsSection::Notifications => view! {
                     <Note class="text-sm opacity-70">
@@ -239,3 +228,6 @@ pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> im
     }
     .into_any()
 }
+
+#[cfg(test)]
+mod tests;
