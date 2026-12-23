@@ -26,10 +26,11 @@ pub use nodus_pages::pages::compose::inline::emoji::{complete, pending};
 /// A signal rather than a local variable because the picker and the suggestion list read
 /// the same list, and a second fetch would double the instance's largest metadata request.
 pub fn catalogue() -> ReadSignal<Vec<CustomEmoji>> {
+    let alive = crate::state::alive::Alive::new();
     let (emojis, set_emojis) = signal(Vec::<CustomEmoji>::new());
     leptos::task::spawn_local(async move {
         let all = actions::custom_emojis().await;
-        set_emojis.set(all);
+        alive.if_alive(|| set_emojis.set(all));
     });
     emojis
 }

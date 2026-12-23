@@ -859,8 +859,8 @@ pub(crate) fn TimelineScreen(
             error.set(None);
             loading.set(true);
             let done = Callback::new(move |result: Result<(), String>| {
-                in_flight.set(false);
                 alive.if_alive(|| {
+                    in_flight.set(false);
                     loading.set(false);
                     if let Err(message) = result {
                         error.set(Some(message));

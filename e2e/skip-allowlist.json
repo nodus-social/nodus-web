@@ -109,6 +109,42 @@
       "documented": "2026-11-21"
     },
     {
+      "file": "web/e2e/tests/reactive-disposal.spec.mjs",
+      "title": "leaving lists while they load does not dispose their answer",
+      "kind": "skip",
+      "projects": [
+        "tablet",
+        "phone"
+      ],
+      "reason": "the rail is the desktop navigation",
+      "issue": "nodus-social/nodus-web#10",
+      "documented": "2026-12-23"
+    },
+    {
+      "file": "web/e2e/tests/reactive-disposal.spec.mjs",
+      "title": "leaving the directory while it loads does not dispose its answer",
+      "kind": "skip",
+      "projects": [
+        "tablet",
+        "phone"
+      ],
+      "reason": "the rail is the desktop navigation",
+      "issue": "nodus-social/nodus-web#10",
+      "documented": "2026-12-23"
+    },
+    {
+      "file": "web/e2e/tests/reactive-disposal.spec.mjs",
+      "title": "leaving the home timeline while it loads does not dispose its answer",
+      "kind": "skip",
+      "projects": [
+        "tablet",
+        "phone"
+      ],
+      "reason": "the tab strip is the desktop home header",
+      "issue": "nodus-social/nodus-web#10",
+      "documented": "2026-12-23"
+    },
+    {
       "file": "web/e2e/tests/session-banner.spec.mjs",
       "title": "a banner column does not swallow a click meant for the page",
       "kind": "skip",

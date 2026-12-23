@@ -73,19 +73,19 @@ impl Runtime for ClientRuntime {
     ) {
         let (which, tag) = which(&kind);
         spawn_local(async move {
-            done.run(timeline::ensure(which, tag, cursor).await.map(|_| ()));
+            done.try_run(timeline::ensure(which, tag, cursor).await.map(|_| ()));
         });
     }
 
     fn load_tag(&self, name: String, done: Callback<Result<Option<Tag>, String>>) {
         spawn_local(async move {
-            done.run(actions::tag(&name).await);
+            done.try_run(actions::tag(&name).await);
         });
     }
 
     fn follow_tag(&self, name: String, on: bool, done: Callback<Result<Option<Tag>, String>>) {
         spawn_local(async move {
-            done.run(actions::follow_tag(&name, on).await);
+            done.try_run(actions::follow_tag(&name, on).await);
         });
     }
 
@@ -104,7 +104,7 @@ impl Runtime for ClientRuntime {
         done: Callback<Result<(), String>>,
     ) {
         spawn_local(async move {
-            done.run(pages::ensure_after(kind, cursor).await.map(|_| ()));
+            done.try_run(pages::ensure_after(kind, cursor).await.map(|_| ()));
         });
     }
 
@@ -120,7 +120,7 @@ impl Runtime for ClientRuntime {
             if let Ok(found) = &result {
                 timeline::upsert(vec![found.clone()]);
             }
-            status.run(result);
+            status.try_run(result);
         });
         spawn_local(async move {
             let result = actions::thread(&id).await;
@@ -129,7 +129,7 @@ impl Runtime for ClientRuntime {
                 all.extend(found.descendants.clone());
                 timeline::upsert(all);
             }
-            context.run(result);
+            context.try_run(result);
         });
     }
 
@@ -176,7 +176,7 @@ impl Runtime for ClientRuntime {
         match kind {
             FeedKind::People => {
                 reload_feed(cursor);
-                done.run(Ok(()));
+                done.try_run(Ok(()));
             }
             FeedKind::Posts => {
                 if cursor.is_none() {
@@ -184,7 +184,7 @@ impl Runtime for ClientRuntime {
                 } else {
                     reload_posts(cursor);
                 }
-                done.run(Ok(()));
+                done.try_run(Ok(()));
             }
         }
     }
@@ -229,13 +229,13 @@ impl Runtime for ClientRuntime {
             let result = crate::public::status(&for_status.0, &for_status.1)
                 .await
                 .map_err(|failure| failure.message());
-            status.run(result);
+            status.try_run(result);
         });
         spawn_local(async move {
             let result = crate::public::context(&host, &id)
                 .await
                 .map_err(|failure| failure.message());
-            context.run(result);
+            context.try_run(result);
         });
     }
 
@@ -265,7 +265,9 @@ impl Runtime for ClientRuntime {
                 });
                 revision().update(|n| *n += 1);
             }
-            done.run(result);
+            // The screen may be left while the read is in flight; its callback and
+            // signals are disposed with it, and `run` panics on a disposed value.
+            done.try_run(result);
         });
     }
 
@@ -299,7 +301,7 @@ impl Runtime for ClientRuntime {
                 });
                 revision().update(|n| *n += 1);
             }
-            done.run(result);
+            done.try_run(result);
         });
     }
 
@@ -323,7 +325,7 @@ impl Runtime for ClientRuntime {
                 });
                 revision().update(|n| *n += 1);
             }
-            done.run(result);
+            done.try_run(result);
         });
     }
 
@@ -407,10 +409,10 @@ impl Runtime for ClientRuntime {
                 Some(painted) => Ok(painted),
                 None => actions::account(&for_account).await,
             };
-            account.run(found);
+            account.try_run(found);
         });
         spawn_local(async move {
-            relationship.run(actions::relationship(&id).await);
+            relationship.try_run(actions::relationship(&id).await);
         });
     }
 
@@ -469,7 +471,7 @@ impl Runtime for ClientRuntime {
 
     fn load_follow_requests(&self, done: Callback<Result<Vec<Account>, String>>) {
         spawn_local(async move {
-            done.run(actions::follow_requests().await);
+            done.try_run(actions::follow_requests().await);
         });
     }
 
@@ -479,7 +481,7 @@ impl Runtime for ClientRuntime {
 
     fn load_lists(&self, done: Callback<Result<Vec<nodus_client_core::model::List>, String>>) {
         spawn_local(async move {
-            done.run(actions::lists().await);
+            done.try_run(actions::lists().await);
         });
     }
 
@@ -503,13 +505,13 @@ impl Runtime for ClientRuntime {
                     });
                 }
             }
-            done.run(result);
+            done.try_run(result);
         });
     }
 
     fn load_list_accounts(&self, id: String, done: Callback<Result<Vec<Account>, String>>) {
         spawn_local(async move {
-            done.run(actions::list_accounts(&id).await);
+            done.try_run(actions::list_accounts(&id).await);
         });
     }
 
@@ -607,7 +609,7 @@ impl Runtime for ClientRuntime {
                     statuses: vec![status.clone()],
                 });
             }
-            done.run(result);
+            done.try_run(result);
         });
     }
 

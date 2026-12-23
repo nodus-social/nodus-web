@@ -79,9 +79,15 @@ pub fn save(kind: PolicyKind, value: PolicyValue, done: Callback<Result<(), Stri
     };
     spawn_local(async move {
         match request.send().await {
-            Ok(response) if response.ok() => done.run(Ok(())),
-            Ok(response) => done.run(Err(refusal(response).await)),
-            Err(error) => done.run(Err(error.to_string())),
+            Ok(response) if response.ok() => {
+                done.try_run(Ok(()));
+            }
+            Ok(response) => {
+                done.try_run(Err(refusal(response).await));
+            }
+            Err(error) => {
+                done.try_run(Err(error.to_string()));
+            }
         }
     });
 }

@@ -427,7 +427,7 @@ pub fn clear_all(done: Callback<Result<(), String>>) {
             loaded_signal().set(true);
         }
         loading_signal().set(false);
-        done.run(answer);
+        done.try_run(answer);
     });
 }
 
@@ -490,15 +490,17 @@ pub fn submit_appeal(notice_id: String, reason: String, done: Callback<Result<()
                     }
                 });
                 revision_signal().update(|revision| *revision += 1);
-                done.run(Ok(()));
+                done.try_run(Ok(()));
             }
             Ok(response) => {
-                done.run(Err(format!(
+                done.try_run(Err(format!(
                     "The instance refused the appeal ({}).",
                     response.status()
                 )));
             }
-            Err(error) => done.run(Err(format!("The appeal could not be sent: {error}"))),
+            Err(error) => {
+                done.try_run(Err(format!("The appeal could not be sent: {error}")));
+            }
         }
     });
 }
