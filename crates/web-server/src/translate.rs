@@ -16,6 +16,11 @@ use nodus_ui::html;
 
 use crate::App;
 
+/// The longest post body this host hands to the translation provider.
+const MAX_TEXT_CHARS: usize = 10_000;
+/// The longest content warning this host hands to the translation provider.
+const MAX_SPOILER_CHARS: usize = 500;
+
 #[derive(Debug, Deserialize)]
 pub struct TranslateRequest {
     /// The post body, already HTML for a Mastodon status and plain text for MFM.
@@ -61,10 +66,23 @@ pub async fn translate(
     if text.is_empty() {
         return error(StatusCode::BAD_REQUEST, "There is nothing to translate.");
     }
-    if text.chars().count() > 10_000 {
+    if text.chars().count() > MAX_TEXT_CHARS {
         return error(
             StatusCode::PAYLOAD_TOO_LARGE,
             "That post is too long to translate.",
+        );
+    }
+    let spoiler = request
+        .spoiler
+        .as_deref()
+        .map(str::trim)
+        .filter(|spoiler| !spoiler.is_empty());
+    if let Some(spoiler) = spoiler
+        && spoiler.chars().count() > MAX_SPOILER_CHARS
+    {
+        return error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "That content warning is too long to translate.",
         );
     }
     let target = request
@@ -118,14 +136,12 @@ pub async fn translate(
             }
             Err(message) => return error(StatusCode::BAD_GATEWAY, &message),
         };
-    let spoiler = match request.spoiler.as_deref().map(str::trim) {
-        Some(spoiler) if !spoiler.is_empty() => {
-            match call(&client, endpoint, spoiler, source, target, "text").await {
-                Ok((translated, _)) => Some(translated),
-                Err(_) => Some(spoiler.to_owned()),
-            }
-        }
-        _ => None,
+    let spoiler = match spoiler {
+        Some(spoiler) => match call(&client, endpoint, spoiler, source, target, "text").await {
+            Ok((translated, _)) => Some(translated),
+            Err(_) => Some(spoiler.to_owned()),
+        },
+        None => None,
     };
 
     Json(TranslateResponse {
@@ -214,28 +230,5 @@ fn error(status: StatusCode, message: &str) -> Response {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{language_code, plain_html};
-
-    #[test]
-    fn language_codes_are_narrow() {
-        assert!(language_code("en"));
-        assert!(language_code("pt-BR"));
-        assert!(!language_code("en; DROP TABLE"));
-        assert!(!language_code(""));
-    }
-
-    #[test]
-    fn plain_text_becomes_paragraphs_without_markup() {
-        assert_eq!(plain_html("one\ntwo < 3"), "<p>one<br>two &lt; 3</p>");
-    }
-
-    #[test]
-    fn translated_html_is_sanitized_with_shared_allowlist() {
-        let translated = "<p>bonjour</p><img src=x onerror=\"alert(1)\"><script>steal()</script>";
-        let sanitized = super::html::body(translated);
-        assert!(sanitized.contains("<p>bonjour</p>"), "{sanitized}");
-        assert!(!sanitized.contains("onerror"), "{sanitized}");
-        assert!(!sanitized.contains("<script"), "{sanitized}");
-    }
-}
+#[path = "translate_tests.rs"]
+mod tests;

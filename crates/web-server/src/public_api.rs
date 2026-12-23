@@ -111,6 +111,30 @@ fn answers_for(row: &Value, host: &str) -> bool {
     }
 }
 
+/// Whether every status in a stored status list names `host`.
+fn statuses_answer_for(statuses: &Value, host: &str) -> bool {
+    statuses
+        .as_array()
+        .is_some_and(|statuses| statuses.iter().all(|status| answers_for(status, host)))
+}
+
+/// Whether every status in a stored context object names `host`.
+///
+/// The context endpoint answers an object of `ancestors` and `descendants`, so the rows
+/// inside it are what prove the thread came from the host the address named.
+fn context_answers_for(context: &Value, host: &str) -> bool {
+    let Some(ancestors) = context.get("ancestors").and_then(Value::as_array) else {
+        return false;
+    };
+    let Some(descendants) = context.get("descendants").and_then(Value::as_array) else {
+        return false;
+    };
+    ancestors
+        .iter()
+        .chain(descendants)
+        .all(|status| answers_for(status, host))
+}
+
 /// The kind of read a stored row may answer, which decides who it answers for.
 ///
 /// The two differ because their addresses mean different things. A post permalink carries
@@ -325,6 +349,40 @@ async fn json(url: &str, token: Option<&str>) -> Option<Value> {
     response.json().await.ok()
 }
 
+/// The largest upstream answer this host will relay.
+///
+/// A public read is a JSON document holding at most one page of statuses or accounts;
+/// 2 MiB is far above what one costs, and the cap stops a hostile peer from making this
+/// process allocate until it dies.
+const MAX_RELAY_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Debug)]
+enum BodyReadError {
+    TooLarge,
+    Upstream(reqwest::Error),
+}
+
+async fn read_bounded(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, BodyReadError> {
+    let length_cap = u64::try_from(max_bytes).unwrap_or(u64::MAX);
+    if response
+        .content_length()
+        .is_some_and(|length| length > length_cap)
+    {
+        return Err(BodyReadError::TooLarge);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(BodyReadError::Upstream)? {
+        if chunk.len() > max_bytes.saturating_sub(body.len()) {
+            return Err(BodyReadError::TooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 async fn relay(url: String, token: Option<&str>) -> Response {
     let client = match external_client() {
         Ok(client) => client,
@@ -343,9 +401,12 @@ async fn relay(url: String, token: Option<&str>) -> Response {
         }
     };
     let status = response.status();
-    let body = match response.text().await {
-        Ok(body) => body,
-        Err(error) => {
+    let body = match read_bounded(response, MAX_RELAY_BYTES).await {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(BodyReadError::TooLarge) => {
+            return (StatusCode::BAD_GATEWAY, "upstream response too large").into_response();
+        }
+        Err(BodyReadError::Upstream(error)) => {
             return (StatusCode::BAD_GATEWAY, error_detail(&error)).into_response();
         }
     };
@@ -505,13 +566,12 @@ pub async fn context(
     if !valid_target(&host, &id) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let (target, id, token) = status_target(&app, &headers, &host, &id).await;
-    if token.is_none()
-        && let Some(body) =
-            local_json(&headers, &format!("/api/v1/statuses/{id}/context"), &host).await
+    if let Some(body) = local_json(&headers, &format!("/api/v1/statuses/{id}/context"), &host).await
+        && context_answers_for(&body, &host)
     {
         return Json(body).into_response();
     }
+    let (target, id, token) = status_target(&app, &headers, &host, &id).await;
     relay(
         format!("https://{target}/api/v1/statuses/{id}/context"),
         token.as_deref(),
@@ -576,6 +636,7 @@ pub async fn account_statuses(
             &host,
         )
         .await
+        && statuses_answer_for(&body, &host)
     {
         return Json(body).into_response();
     }
@@ -642,172 +703,5 @@ pub async fn following(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Read, answers_for, from_origin, host_of, host_valid};
-    use axum::body::to_bytes;
-    use axum::http::StatusCode;
-    use serde_json::json;
-
-    /// A post this origin copied from `host`: its own links name the instance that holds it.
-    fn copied_post(host: &str) -> serde_json::Value {
-        json!({
-            "id": "01m7yzm11115gn85zsr68vhcx4",
-            "uri": format!("https://{host}/@ada/01m7yzm11115gn85zsr68vhcx4"),
-            "url": format!("https://{host}/@ada/01m7yzm11115gn85zsr68vhcx4"),
-            "content": "<p>hello</p>"
-        })
-    }
-
-    #[tokio::test]
-    async fn a_matching_host_row_is_answered_from_this_origin() {
-        let response = from_origin(
-            Read::Post,
-            None,
-            Some(copied_post("mastodon.test")),
-            "mastodon.test",
-        )
-        .expect("a row that names the requested host answers from here");
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = to_bytes(response.into_body(), 64 * 1024)
-            .await
-            .unwrap_or_default();
-        assert!(
-            String::from_utf8_lossy(&body).contains("mastodon.test"),
-            "the row itself is handed back"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_signed_in_reader_is_answered_a_stored_peer_post_from_this_origin() {
-        let response = from_origin(
-            Read::Post,
-            Some("token"),
-            Some(copied_post("mastodon.test")),
-            "mastodon.test",
-        )
-        .expect("the session must not send the reader to a peer that never had the id");
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = to_bytes(response.into_body(), 64 * 1024)
-            .await
-            .unwrap_or_default();
-        assert!(String::from_utf8_lossy(&body).contains("hello"));
-    }
-
-    #[test]
-    fn a_signed_in_read_of_an_id_this_origin_does_not_hold_still_relays() {
-        // The peer's own numbering: nothing here answers, so the handler must fall
-        // through to the relay and its honest 502/404.
-        assert!(from_origin(Read::Post, Some("token"), None, "mastodon.test").is_none());
-    }
-
-    #[test]
-    fn a_stored_row_that_names_another_instance_is_refused_for_a_signed_in_reader() {
-        assert!(
-            from_origin(
-                Read::Post,
-                Some("token"),
-                Some(copied_post("nodus.test")),
-                "mastodon.test"
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn a_row_that_lives_here_is_refused_under_another_instance() {
-        // The live case: ada's local post read through a permalink naming the peer.
-        assert!(!answers_for(&copied_post("nodus.test"), "mastodon.test"));
-        assert!(
-            from_origin(
-                Read::Post,
-                None,
-                Some(copied_post("nodus.test")),
-                "mastodon.test"
-            )
-            .is_none()
-        );
-        // The port a deployment may carry is not part of the name.
-        assert!(answers_for(&copied_post("nodus.test"), "nodus.test"));
-        assert!(answers_for(
-            &copied_post("mastodon.test:18443"),
-            "mastodon.test"
-        ));
-        // A row that names no host proves nothing, so it is refused too.
-        assert!(!answers_for(
-            &json!({"id": "1", "content": "<p>hello</p>"}),
-            "mastodon.test"
-        ));
-    }
-
-    #[tokio::test]
-    async fn an_anonymous_profile_read_prefers_this_origin() {
-        let profile = json!({
-            "id": "01m7yznagw96czhm7tzaqyk8w6",
-            "acct": "ada@mastodon.test",
-            "url": "https://mastodon.test/@ada",
-            "display_name": "Ada"
-        });
-        let response = from_origin(Read::Profile, None, Some(profile.clone()), "mastodon.test")
-            .expect("an anonymous reader is served the stored profile");
-        assert_eq!(response.status(), StatusCode::OK);
-        // A signed-in reader keeps the relay to their home instance.
-        assert!(
-            from_origin(Read::Profile, Some("token"), Some(profile), "mastodon.test").is_none()
-        );
-        assert!(from_origin(Read::Profile, None, None, "mastodon.test").is_none());
-    }
-
-    #[test]
-    fn host_of_reads_a_name_through_a_scheme_path_or_port() {
-        assert_eq!(host_of("https://nodus.test"), "nodus.test");
-        assert_eq!(host_of("nodus.test:18443"), "nodus.test");
-        assert_eq!(host_of("https://nodus.test/status/1"), "nodus.test");
-        assert_eq!(host_of("nodus.test"), "nodus.test");
-        // A colon that is not a port (an IPv6 literal) is left alone.
-        assert_eq!(host_of("[::1]"), "[::1]");
-    }
-
-    #[test]
-    fn host_valid_accepts_public_domains_and_ports() {
-        assert!(host_valid("mastodon.social"));
-        assert!(host_valid("fosstodon.org:8443"));
-        assert!(host_valid("sub.domain.example"));
-    }
-
-    #[test]
-    fn host_valid_rejects_ssrf_and_malformed_hosts() {
-        for bad in [
-            "",
-            "..",
-            "...",
-            ".example.com",
-            "example.com.",
-            "a..b",
-            "localhost",
-            "foo.localhost",
-            "metadata.google.internal",
-            "printer.local",
-            "127.0.0.1",
-            "127.0.0.1:8080",
-            "127.1",
-            "0x7f.0.0.1",
-            "0177.0.0.1",
-            "0.0.0.0",
-            "10.0.0.1",
-            "172.16.0.1",
-            "192.168.1.1",
-            "169.254.169.254",
-            "100.64.0.1",
-            "224.0.0.1",
-            "::1",
-            "[::1]",
-            "::ffff:127.0.0.1",
-            "example.com:0",
-            "example.com:99999",
-            "example.com:80:80",
-            "https://mastodon.social",
-        ] {
-            assert!(!host_valid(bad), "expected host_valid({bad:?}) to be false");
-        }
-    }
-}
+#[path = "public_api_tests.rs"]
+mod tests;

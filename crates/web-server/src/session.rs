@@ -94,6 +94,7 @@ pub struct Sessions {
     path: Option<PathBuf>,
     inner: Mutex<HashMap<String, Session>>,
     styles: Mutex<AccountCache<SessionStyle>>,
+    persist_lock: Mutex<()>,
 }
 
 impl Sessions {
@@ -128,6 +129,7 @@ impl Sessions {
             path,
             inner: Mutex::new(inner),
             styles: Mutex::new(styles),
+            persist_lock: Mutex::new(()),
         }
     }
 
@@ -141,8 +143,22 @@ impl Sessions {
         self.styles.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Stores a proven token and answers the id to put in the cookie.
-    pub fn insert(&self, mut session: Session) -> String {
+    fn persist_guard(&self) -> MutexGuard<'_, ()> {
+        self.persist_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Stores a token directly for tests; sign-in uses [`Self::replace`].
+    #[cfg(test)]
+    pub fn insert(&self, session: Session) -> String {
+        self.replace(None, session)
+    }
+
+    /// Stores a proven token after dropping the sessions it replaces: the presented cookie's
+    /// row and any other row for the same account, so a re-login without a cookie (or a
+    /// rotated token) leaves one live entry per account instead of leaking per announcement.
+    pub fn replace(&self, previous: Option<&str>, mut session: Session) -> String {
         let id = uuid::Uuid::new_v4().to_string();
         let key = cache_key(&session.host, &session.account_id);
         if let Some(style) = session.style.as_ref() {
@@ -152,7 +168,16 @@ impl Sessions {
         } else if let Some(cached) = self.style_guard().get(&key).cloned() {
             session.style = Some(cached);
         }
-        self.guard().insert(id.clone(), session);
+        {
+            let mut sessions = self.guard();
+            if let Some(previous) = previous {
+                sessions.remove(previous);
+            }
+            sessions.retain(|_, existing| {
+                existing.host != session.host || existing.account_id != session.account_id
+            });
+            sessions.insert(id.clone(), session);
+        }
         self.persist();
         id
     }
@@ -207,10 +232,11 @@ impl Sessions {
         let Some(path) = self.path.as_ref() else {
             return;
         };
+        let _writing = self.persist_guard();
         let snapshot = serde_json::to_vec_pretty(&*self.guard());
         match snapshot {
             Ok(bytes) => {
-                if let Err(error) = std::fs::write(path, bytes) {
+                if let Err(error) = crate::session_file::write_atomically(path, &bytes) {
                     tracing::error!(%error, path = %path.display(), "could not write sessions");
                 }
             }
@@ -218,3 +244,7 @@ impl Sessions {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "session_tests.rs"]
+mod tests;

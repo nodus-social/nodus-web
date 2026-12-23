@@ -23,6 +23,7 @@ mod public_api;
 mod rows;
 mod runtime;
 mod session;
+mod session_file;
 mod translate;
 mod validate;
 
@@ -403,7 +404,12 @@ struct Credentials {
 /// The token is proven before it is stored: a session that cannot read `verify_credentials`
 /// would render an error page for every later request, and accepting it would make the
 /// cookie a claim rather than a fact.
-async fn sign_in(State(app): State<Arc<App>>, Json(body): Json<Credentials>) -> Response {
+async fn sign_in(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(body): Json<Credentials>,
+) -> Response {
+    let previous = cookie_of(&headers);
     let client = match Client::new(&body.host, &body.token) {
         Ok(client) => client,
         Err(message) => {
@@ -432,17 +438,20 @@ async fn sign_in(State(app): State<Arc<App>>, Json(body): Json<Credentials>) -> 
             // `admin:read`, so it would answer `403` for staff and plain accounts alike.
             let admin = client.is_staff().await;
             let style = client.client_metadata_style().await.ok();
-            let id = app.sessions.insert(Session {
-                host: client.host().to_owned(),
-                token: body.token,
-                account_id: verified.account_id.clone(),
-                acct: verified.acct.clone(),
-                protocol: verified.protocol,
-                display_name: verified.display_name,
-                avatar: verified.avatar,
-                admin: Some(admin),
-                style,
-            });
+            let id = app.sessions.replace(
+                previous.as_deref(),
+                Session {
+                    host: client.host().to_owned(),
+                    token: body.token,
+                    account_id: verified.account_id.clone(),
+                    acct: verified.acct.clone(),
+                    protocol: verified.protocol,
+                    display_name: verified.display_name,
+                    avatar: verified.avatar,
+                    admin: Some(admin),
+                    style,
+                },
+            );
             let mut response = Json(json!({
                 "acct": verified.acct,
                 "account_id": verified.account_id,
