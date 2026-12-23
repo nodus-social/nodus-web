@@ -160,8 +160,8 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     {
         use nodus_ui::capabilities::{Surface, staff_door};
 
-        // `Screens::current` already runs the same standing probe `App` asks for, so the
-        // seed's answer is handed to the live role once it settles.
+        // `Screens::current` already asked for the probe, so the seed's answer does not
+        // stand for the life of the page; this block only reads its live answer.
         let extensions = crate::state::bridge::supports_extensions();
         let eligible = crate::state::bridge::admin::may_enter();
         let moderation_served = crate::state::bridge::capabilities::served(Surface::Moderation);

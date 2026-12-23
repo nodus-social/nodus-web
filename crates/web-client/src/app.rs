@@ -47,7 +47,7 @@ pub(crate) fn App() -> impl IntoView {
     // ending the session, so `signed_in` — which only moves when a session begins or ends —
     // cannot tell the per-account reads below that they are describing an account that left.
     let identity = Signal::derive(move || {
-        revision.get();
+        revision().get();
         session_identity()
     });
 

@@ -296,10 +296,32 @@ fn staff_doors(
     )
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the frame is drawn from session facts, route, style and reader"
-)]
+/// Runs a paint inside an owner carrying the capability answer for `reader`.
+///
+/// The hand-painted chrome and every shell paint draw the same `Frame` and `RouteView`,
+/// whose doors read [`nodus_ui::capabilities::serves`]. Providing the answer here, from the
+/// one host lookup, keeps a shell paint from drawing the permissive `None` doors the
+/// browser's first frame will not when the island carries this reader's answer.
+pub(crate) fn with_serves<R>(
+    reader: Option<&Reader>,
+    draw: impl FnOnce(Option<&nodus_ui::capabilities::Capabilities>) -> R,
+) -> R {
+    use leptos::prelude::{Owner, Signal};
+
+    // The capability answer for this reader, looked up from the value `resolve` cached before
+    // the paint. `None` is not "nothing is served": it means this page has no account to ask
+    // about (public chrome) or the one read failed. Both paint permissively, which is the
+    // behaviour the doors had before the server knew any better.
+    let at = reader.and_then(|reader| crate::capabilities::answer_for(&reader.host));
+    Owner::new().with(|| {
+        // The answer in scope for every gate below, including "none": a page with no account
+        // to ask about and the browser's first frame (no answer yet) must paint the same,
+        // because the browser hydrates this tree.
+        nodus_ui::capabilities::provide_serves(Signal::stored(at.clone()));
+        draw(at.as_ref())
+    })
+}
+
 fn chrome_with_style(
     signed_in: bool,
     staff: bool,
@@ -308,7 +330,7 @@ fn chrome_with_style(
     style: Option<&nodus_ui::session_style::SessionStyle>,
     reader: Option<&Reader>,
 ) -> String {
-    use leptos::prelude::{IntoAny, Owner, Signal};
+    use leptos::prelude::{IntoAny, Signal};
     use nodus_ui::capabilities::Surface;
 
     // The frame, the rail and the icons come from `nodus-view`, the same components the
@@ -317,22 +339,13 @@ fn chrome_with_style(
     let door_path = path.clone();
     let inner = inner.to_owned();
     let style_prop = style.cloned().map(Signal::stored);
-    // The capability answer for this reader, looked up from the value `resolve` cached before
-    // the paint. `None` is not "nothing is served": it means this page has no account to ask
-    // about (public chrome) or the one read failed. Both paint permissively, which is the
-    // behaviour the doors had before the server knew any better.
-    let at = reader.and_then(|reader| crate::capabilities::answer_for(&reader.host));
     let staff = signed_in && staff;
-    let moderation_door = staff && staff_door_served(at.as_ref(), Surface::Moderation);
-    let administration_door = staff && staff_door_served(at.as_ref(), Surface::Admin);
-    // A staff card with no doors under it is not a section: it is an empty heading, so the
-    // same two booleans that pick the rows decide whether the card is drawn.
-    let staff_doors_shown = moderation_door || administration_door;
-    Owner::new().with(|| {
-        // The answer in scope for every gate below, including "none": a page with no account
-        // to ask about and the browser's first frame (no answer yet) must paint the same,
-        // because the browser hydrates this tree.
-        nodus_ui::capabilities::provide_serves(Signal::stored(at));
+    with_serves(reader, move |at| {
+        let moderation_door = staff && staff_door_served(at, Surface::Moderation);
+        let administration_door = staff && staff_door_served(at, Surface::Admin);
+        // A staff card with no doors under it is not a section: it is an empty heading, so the
+        // same two booleans that pick the rows decide whether the card is drawn.
+        let staff_doors_shown = moderation_door || administration_door;
         let body = inner.clone();
         nodus_ui::Frame(nodus_ui::FrameProps {
             signed_in: Signal::derive(move || signed_in),
@@ -543,7 +556,7 @@ fn shell_feed_with_style(
     };
     let runtime =
         crate::runtime::StaticRuntime::page_for(reader, statuses, cursor.map(str::to_owned));
-    let body = Owner::new().with(|| {
+    let body = with_serves(Some(reader), |_| {
         use leptos::prelude::*;
 
         let viewer = reader.account_id.clone();
@@ -1650,6 +1663,43 @@ mod tests {
         assert!(both.contains("data-nav-rail-doors"), "{both}");
         assert!(both.contains("href=\"/moderation\""), "{both}");
         assert!(both.contains("href=\"/admin\""), "{both}");
+    }
+
+    #[test]
+    fn the_shell_paint_provides_the_same_capability_context_as_the_chrome() {
+        // A Mastodon baseline serves Lists and keeps no Libraries. The hand-painted chrome
+        // already gated its rail on that answer; the shell paint omitted it from scope and
+        // drew every door, so the browser adopted a rail node the island had refused.
+        let host = "shell-capabilities-mastodon.test";
+        crate::capabilities::remember_for_test(
+            host,
+            nodus_ui::capabilities::Capabilities::mastodon(),
+        );
+        let reader = Reader {
+            host: host.to_owned(),
+            account_id: "9".to_owned(),
+            acct: format!("ada@{host}"),
+            display_name: "Ada".to_owned(),
+            avatar: String::new(),
+        };
+        let chrome = home_with_style(&test_assets(), &reader, false, &[], None, None, false);
+        let shell = home_with_style(&test_assets(), &reader, false, &[], None, None, true);
+        for (name, html) in [("chrome", &chrome), ("shell", &shell)] {
+            assert!(
+                html.contains("href=\"/lists\""),
+                "{name} dropped a served door: {html}"
+            );
+            assert!(
+                !html.contains("href=\"/libraries\""),
+                "{name} drew a refused door: {html}"
+            );
+        }
+
+        // A host with no cached answer still paints permissively, so the assertions above
+        // are the capability gate answering rather than the rail never offering Libraries.
+        let unknown = Reader::of_handle("ada@no-shell-answer.test");
+        let permissive = home_with_style(&test_assets(), &unknown, false, &[], None, None, true);
+        assert!(permissive.contains("href=\"/libraries\""), "{permissive}");
     }
 
     #[test]

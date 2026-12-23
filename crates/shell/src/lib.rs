@@ -314,7 +314,7 @@ pub fn ShellPage(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nodus_ui::capabilities::staff_door;
+    use nodus_ui::capabilities::{Capabilities, provide_serves, staff_door};
 
     #[test]
     fn a_seed_with_no_staff_answer_draws_no_door() {
@@ -434,14 +434,19 @@ mod tests {
         }
     }
 
-    fn host_html(seed: ShellSeed) -> String {
-        Owner::new().with(|| {
+    fn header() -> ChildrenFn {
+        Arc::new(|| view! { <p data-test-header="">"header"</p> }.into_any())
+    }
+
+    fn host_html(seed: ShellSeed, at: Option<Capabilities>) -> String {
+        Owner::new().with(move || {
+            provide_serves(Signal::stored(at));
             ShellPage(ShellPageProps {
                 seed,
                 runtime: Arc::new(EmptyRuntime),
                 route: Signal::stored(Route::Home),
                 card: card(),
-                header: None,
+                header: Some(header()),
                 on_home: None,
                 staff: None,
                 notices: None,
@@ -462,9 +467,10 @@ mod tests {
         })
     }
 
-    fn browser_first_frame(seed: ShellSeed) -> String {
+    fn browser_first_frame(seed: ShellSeed, at: Option<Capabilities>) -> String {
         let style = seed.style.clone().unwrap_or_default();
-        Owner::new().with(|| {
+        Owner::new().with(move || {
+            provide_serves(Signal::stored(at));
             // The browser handle starts on the empty draft it will fill when the editor opens;
             // its first frame must still be the paint's, whose handle is built from the seed.
             let editor =
@@ -474,11 +480,13 @@ mod tests {
                 runtime: Arc::new(EmptyRuntime),
                 route: Signal::stored(Route::Home),
                 card: card(),
-                header: None,
-                on_home: None,
+                header: Some(header()),
+                on_home: Some(Callback::new(|()| ())),
                 staff: Some(Signal::stored(seed.staff)),
                 notices: Some(Signal::stored(seed.notices)),
-                screen: None,
+                // The browser's dispatcher declines the route the document painted, so the
+                // first frame is the host's own screen; it changes no nodes either way.
+                screen: Some(Arc::new(|_: Route| -> Option<AnyView> { None })),
                 published: Some(Signal::stored(None)),
                 signed_in: Some(Signal::stored(seed.signed_in)),
                 path: Some(Signal::stored(seed.path.clone())),
@@ -497,13 +505,19 @@ mod tests {
 
     #[test]
     fn the_browser_first_frame_matches_the_host_paint() {
+        // The capability answer is in scope for both paints, as the host paint provides it
+        // and the browser reads it back from the island. Mastodon serves Lists and keeps no
+        // Libraries, so the rail must omit the refused door on both sides.
+        let at = Some(Capabilities::mastodon());
         let mut without_style = seed();
         without_style.style = None;
         for seed in [seed(), without_style] {
             let has_banner = seed.style.is_some();
-            let host = host_html(seed.clone());
-            let browser = browser_first_frame(seed);
+            let host = host_html(seed.clone(), at.clone());
+            let browser = browser_first_frame(seed, at.clone());
             assert_eq!(host, browser);
+            assert!(host.contains("href=\"/lists\""), "{host}");
+            assert!(!host.contains("href=\"/libraries\""), "{host}");
             assert!(
                 host.contains("data-style-editor"),
                 "the editor toolbar is painted"

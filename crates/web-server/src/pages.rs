@@ -41,6 +41,19 @@ fn painted<V: leptos::IntoView>(view: impl FnOnce() -> V) -> String {
     Owner::new().with(|| view().to_html())
 }
 
+/// Renders a shell paint with `reader`'s capability answer in scope.
+///
+/// The same answer [`document::with_serves`] gives the hand-painted chrome: the shell's
+/// frame and route gates read it, so a paint that omitted the context would draw permissive
+/// doors the browser's first frame will not when the island carries this reader's answer.
+fn painted_shell<V: leptos::IntoView>(
+    reader: &document::Reader,
+    view: impl FnOnce() -> V,
+) -> String {
+    crate::prepare_render();
+    document::with_serves(Some(reader), |_| view().to_html())
+}
+
 /// A read-only screen painted by the shared shell tree.
 ///
 /// The seed carries the fetched page and the reader, the route is the one the client
@@ -77,7 +90,7 @@ fn render_shell_pages_with_style(
     };
     let runtime = StaticRuntime::pages([(kind, entry)]);
     let viewer = reader.account_id.clone();
-    let body = painted(|| {
+    let body = painted_shell(&reader, || {
         let card: nodus_ui::components::card_renderer::CardRenderer =
             Arc::new(move |status| crate::rows::status_card_view(&status, Some(&viewer)));
         nodus_shell::ShellPage(nodus_shell::ShellPageProps {
@@ -208,7 +221,7 @@ pub fn render_lists_with_style(
         ..nodus_shell::ShellSeed::default()
     };
     let runtime = StaticRuntime::lists(items.clone());
-    let body = painted(|| {
+    let body = painted_shell(&reader, || {
         nodus_shell::ShellPage(nodus_shell::ShellPageProps {
             seed: seed.clone(),
             runtime,
@@ -514,7 +527,7 @@ fn render_notifications_with_style(
         },
     )]);
     let viewer = reader.account_id.clone();
-    let body = painted(|| {
+    let body = painted_shell(&reader, || {
         let card: nodus_ui::components::card_renderer::CardRenderer =
             Arc::new(move |status| crate::rows::status_card_view(&status, Some(&viewer)));
         nodus_shell::ShellPage(nodus_shell::ShellPageProps {
@@ -1241,6 +1254,92 @@ mod painting {
         );
         assert!(!html.contains(">Settings</h1>"), "{html}");
         assert!(html.contains("aria-label=\"Settings\""), "{html}");
+    }
+
+    /// Every shell route paints its rail from the reader's capability answer, not the
+    /// permissive default: a Mastodon baseline serves Lists but keeps no Libraries, so the
+    /// adopted tree must not carry a Libraries door the browser's first frame drops.
+    #[test]
+    fn the_shell_routes_gate_the_rail_on_the_readers_capability_answer() {
+        let host = "pages-shell-capabilities.test";
+        crate::capabilities::remember_for_test(
+            host,
+            nodus_ui::capabilities::Capabilities::mastodon(),
+        );
+        let acct = format!("ada@{host}");
+        let assets = crate::document::Assets {
+            script: "/nodus-web.js".to_owned(),
+            wasm: "/nodus-web_bg.wasm".to_owned(),
+            stylesheet: None,
+            stylesheet_css: None,
+        };
+        let rendered = [
+            (
+                "lists",
+                super::render_lists_with_style(
+                    &assets,
+                    &acct,
+                    false,
+                    "/lists",
+                    "Lists",
+                    Vec::new(),
+                    None,
+                    true,
+                ),
+            ),
+            (
+                "notifications",
+                super::render_notifications_with_style(
+                    &assets,
+                    &acct,
+                    false,
+                    "/notifications",
+                    "Notifications",
+                    Vec::new(),
+                    None,
+                    None,
+                    true,
+                ),
+            ),
+            (
+                "conversations",
+                super::render_conversations_with_style(
+                    &assets,
+                    &acct,
+                    false,
+                    "/messages",
+                    "Messages",
+                    Vec::new(),
+                    None,
+                    None,
+                    true,
+                ),
+            ),
+            (
+                "saved",
+                super::render_saved_with_style(
+                    &assets,
+                    &acct,
+                    false,
+                    "/saved/favourites",
+                    false,
+                    Vec::new(),
+                    None,
+                    None,
+                    true,
+                ),
+            ),
+        ];
+        for (name, html) in rendered {
+            assert!(
+                html.contains("href=\"/lists\""),
+                "{name} dropped a served door: {html}"
+            );
+            assert!(
+                !html.contains("href=\"/libraries\""),
+                "{name} drew a refused door: {html}"
+            );
+        }
     }
 
     /// `/lists` is painted by `nodus-shell` on both sides, so under the switch the
