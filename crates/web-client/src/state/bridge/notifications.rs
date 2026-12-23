@@ -9,23 +9,31 @@
 //! Availability is part of the state, not an error: an instance with no notifications API
 //! answers 404, and the rail is supposed to disappear rather than show a door that opens
 //! onto nothing.
+//!
+//! Every request here goes to the account's own instance, addressed absolutely rather than
+//! relative to this page: see `account_instance`.
 
 use leptos::prelude::*;
-use nodus_client_core::model::{Account, Status};
+use nodus_client_core::model::{Account, PageParams, Status};
+use nodus_mastodon::BrowserInstance;
 use serde::Deserialize;
 use std::cell::Cell;
 use std::collections::HashSet;
+use url::Url;
 use wasm_bindgen_futures::spawn_local;
 
-use super::session_token;
+use super::{instance_transport, session_token};
 use crate::platform::storage;
+
+#[cfg(test)]
+mod tests;
 
 /// Where the ids already read are remembered, per browser rather than per account: a
 /// notification id names one row on one instance, so two accounts cannot collide on one.
 const SEEN_KEY: &str = "nodus.notifications/seen/1";
 
 /// Page size. Enough to fill a phone screen twice, few enough to stay one request.
-const LIMIT: usize = 40;
+const LIMIT: u16 = 40;
 
 /// One row as `/api/v1/notifications` sends it.
 #[derive(Debug, Clone, Deserialize)]
@@ -387,20 +395,27 @@ pub fn mark_all_read() {
 /// one thing they asked for did not happen. A refused clear therefore leaves every row
 /// where it was and answers with the reason.
 pub fn clear_all(done: Callback<Result<(), String>>) {
-    let Some(token) = session_token() else {
+    let Some((transport, token)) = account_instance() else {
         done.run(Err("Sign in again to clear notifications.".to_owned()));
         return;
     };
     if loading_signal().get_untracked() {
         return;
     }
+    let url = match route_url(&transport, &["api", "v1", "notifications", "clear"]) {
+        Ok(url) => url,
+        Err(error) => {
+            done.run(Err(format!("The list could not be cleared: {error}")));
+            return;
+        }
+    };
     let started = generation();
     loading_signal().set(true);
     spawn_local(async move {
         if generation() != started {
             return;
         }
-        let answer = match gloo_net::http::Request::post("/api/v1/notifications/clear")
+        let answer = match gloo_net::http::Request::post(url.as_str())
             .header("authorization", &format!("Bearer {token}"))
             .build()
         {
@@ -437,12 +452,14 @@ pub fn mark_seen(id: &str) {
         seen.insert(id.to_owned());
     });
     save_seen();
-    let Some(token) = session_token() else {
+    let Some((transport, token)) = account_instance() else {
         return;
     };
-    let path = format!("/api/v1/notifications/{id}");
+    let Ok(url) = route_url(&transport, &["api", "v1", "notifications", id]) else {
+        return;
+    };
     spawn_local(async move {
-        let Ok(request) = gloo_net::http::Request::post(&path)
+        let Ok(request) = gloo_net::http::Request::post(url.as_str())
             .header("authorization", &format!("Bearer {token}"))
             .build()
         else {
@@ -454,13 +471,17 @@ pub fn mark_seen(id: &str) {
 
 /// Posts an appeal against the restriction this notice announced.
 pub fn submit_appeal(notice_id: String, reason: String, done: Callback<Result<(), String>>) {
-    let Some(token) = session_token() else {
+    let Some((transport, token)) = account_instance() else {
         done.run(Err("Sign in again to appeal.".to_owned()));
         return;
     };
     let body = serde_json::json!({ "reason": reason });
     let started = generation();
-    let Ok(request) = gloo_net::http::Request::post("/api/v1/appeals")
+    let Ok(url) = route_url(&transport, &["api", "v1", "appeals"]) else {
+        done.run(Err("The appeal could not be sent.".to_owned()));
+        return;
+    };
+    let Ok(request) = gloo_net::http::Request::post(url.as_str())
         .header("authorization", &format!("Bearer {token}"))
         .header("content-type", "application/json")
         .body(body.to_string())
@@ -510,17 +531,46 @@ struct Page {
     cursor: Option<String>,
 }
 
+/// The instance the requests here belong to, plus the bearer they are made with.
+///
+/// The list, its clear and read marks, and appeals are routes of the account's own server.
+/// A reader who signed in on a Mastodon host reached that server over OAuth, and a reader
+/// signed in on another Nodus instance keeps their rows there too: a path relative to this
+/// page would resolve against whichever host serves Nodus, which does not know that token
+/// and answers 401.
+fn account_instance() -> Option<(BrowserInstance, String)> {
+    Some((instance_transport()?, session_token()?))
+}
+
+/// An absolute URL for one route on the account's own instance.
+///
+/// Every segment is pushed with percent-encoding, so a notification id from the wire cannot
+/// add a path or a query of its own.
+fn route_url(transport: &BrowserInstance, segments: &[&str]) -> Result<Url, String> {
+    transport
+        .url_segments(segments)
+        .map_err(|error| error.to_string())
+}
+
+/// The notification list on the account's own instance, with its page size and, when the
+/// instance offered a `Link`, the cursor to continue from.
+fn list_url(transport: &BrowserInstance, cursor: Option<&str>) -> Result<Url, String> {
+    let mut params = PageParams::first(LIMIT);
+    if let Some(max_id) = cursor {
+        params.max_id = Some(max_id.to_owned());
+    }
+    transport
+        .page_url_segments(&["api", "v1", "notifications"], &params)
+        .map_err(|error| error.to_string())
+}
+
 /// One request; `None` means the instance has no notifications API (404).
 async fn fetch(cursor: Option<String>) -> Result<Option<Page>, String> {
-    let Some(token) = session_token() else {
+    let Some((transport, token)) = account_instance() else {
         return Err("Sign in to read notifications.".to_owned());
     };
-    let mut path = format!("/api/v1/notifications?limit={LIMIT}");
-    if let Some(cursor) = cursor {
-        path.push_str("&max_id=");
-        path.push_str(&cursor);
-    }
-    let request = gloo_net::http::Request::get(&path)
+    let url = list_url(&transport, cursor.as_deref())?;
+    let request = gloo_net::http::Request::get(url.as_str())
         .header("authorization", &format!("Bearer {token}"))
         .build()
         .map_err(|error| error.to_string())?;

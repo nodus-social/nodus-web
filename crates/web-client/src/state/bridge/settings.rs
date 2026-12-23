@@ -14,8 +14,9 @@ use wasm_bindgen_futures::spawn_local;
 
 use nodus_pages::pages::settings::notifications::{PolicyKind, PolicyRow, PolicyValue};
 
-use super::session_token;
+use super::{instance_transport, session_token};
 
+/// The policy route, on the instance the signed-in account belongs to.
 const PATH: &str = "/api/v2/notifications/policy";
 
 /// Reads all eight kinds, in the order the page draws them.
@@ -27,7 +28,14 @@ pub async fn load() -> Result<Option<Vec<PolicyRow>>, String> {
     let Some(token) = session_token() else {
         return Err("Sign in to read notification settings.".to_owned());
     };
-    let request = gloo_net::http::Request::get(PATH)
+    // The capability that draws this editor is read from the account's own instance, and
+    // that instance is the one that serves the policy: a path relative to this page would
+    // resolve against whichever host serves Nodus, which refuses a token from another host
+    // with 401.
+    let transport =
+        instance_transport().ok_or_else(|| "Sign in to read notification settings.".to_owned())?;
+    let url = transport.url(PATH).map_err(|error| error.to_string())?;
+    let request = gloo_net::http::Request::get(url.as_str())
         .header("authorization", &format!("Bearer {token}"))
         .build()
         .map_err(|error| error.to_string())?;
@@ -69,7 +77,15 @@ pub fn save(kind: PolicyKind, value: PolicyValue, done: Callback<Result<(), Stri
         done.run(Err("Sign in to change notification settings.".to_owned()));
         return;
     };
-    let Ok(request) = gloo_net::http::Request::put(PATH)
+    let Some(transport) = instance_transport() else {
+        done.run(Err("Sign in to change notification settings.".to_owned()));
+        return;
+    };
+    let Ok(url) = transport.url(PATH) else {
+        done.run(Err("The change could not be sent.".to_owned()));
+        return;
+    };
+    let Ok(request) = gloo_net::http::Request::put(url.as_str())
         .header("authorization", &format!("Bearer {token}"))
         .header("content-type", "application/json")
         .body(PolicyRow::change_body(kind, value))

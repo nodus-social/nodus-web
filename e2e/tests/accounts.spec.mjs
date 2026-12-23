@@ -101,15 +101,18 @@ test('a switch reads the aliases from the instance now on screen', async ({ page
 
 test('a switch reads the notifications of the account now on screen', async ({ page }) => {
   const bearers = []
+  const hosts = []
   await stubApi(page)
-  // The notifications bridge reads from the app's own origin with the account's bearer, so
-  // the token in the header is what tells the two readers apart.
+  // The notifications bridge reads each account's list from that account's own instance with
+  // its bearer: the host and the token are what tell the two readers apart. A path relative
+  // to the page would send both to the app's host, which holds neither token.
   await page.route('**/api/v1/notifications**', (route) => {
     if (route.request().method() === 'OPTIONS') {
       return route.fulfill({ status: 204, headers: CORS })
     }
     const bearer = route.request().headers()['authorization']
     bearers.push(bearer)
+    hosts.push(new URL(route.request().url()).host)
     return route.fulfill({
       headers: CORS,
       json: [bearer === `Bearer ${OTHER.token}` ? notification({ id: '6001' }) : notification({ id: '5001' })],
@@ -127,4 +130,8 @@ test('a switch reads the notifications of the account now on screen', async ({ p
   await expect(page.locator('[data-notice-id="6001"]')).toBeVisible()
   await expect(page.locator('[data-notice-id="5001"]')).toHaveCount(0)
   expect(bearers).toContain(`Bearer ${OTHER.token}`)
+  // Each list was asked of the account's own instance, never of the host serving the page.
+  expect(hosts).toContain(HOST)
+  expect(hosts).toContain(OTHER.host)
+  expect(hosts).not.toContain(new URL(page.url()).host)
 })
