@@ -259,6 +259,46 @@ fn a_side_banner_fills_its_column_and_offers_its_picture_to_the_editor() {
     assert!(!editing.contains("hidden 2xl:flex"));
 }
 
+/// The picture handle follows the editing switch, so a reader cannot start a drag outside
+/// customization mode.
+#[test]
+fn a_banner_picture_can_only_be_dragged_while_editing() {
+    let mut style = SessionStyle::default();
+    style
+        .top
+        .add_slot(ImageSlot::new("https://cdn.example/top.png", Some("Top"), None).unwrap());
+
+    let reading = Owner::new().with(|| {
+        view! {
+            <super::SessionBanner
+                region=Signal::stored(style.top.clone())
+                kind=BannerRegionKind::Top
+                editor=Some(StyleEditor::new(
+                    RwSignal::new(style.clone()),
+                    RwSignal::new(false),
+                ))
+            />
+        }
+        .to_html()
+    });
+    assert!(!reading.contains("draggable=\"true\""), "{reading}");
+
+    let editing = Owner::new().with(|| {
+        view! {
+            <super::SessionBanner
+                region=Signal::stored(style.top.clone())
+                kind=BannerRegionKind::Top
+                editor=Some(StyleEditor::new(
+                    RwSignal::new(style.clone()),
+                    RwSignal::new(true),
+                ))
+            />
+        }
+        .to_html()
+    });
+    assert!(editing.contains("draggable=\"true\""), "{editing}");
+}
+
 /// A sensitive picture is covered by a reveal the reader has to press.
 ///
 /// The cover is the same node in a reader's paint as in the editor's, and the reveal is a

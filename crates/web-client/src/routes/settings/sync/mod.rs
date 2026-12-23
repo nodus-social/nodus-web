@@ -28,10 +28,12 @@ mod decide;
 ///
 /// [`install`] runs from `main` before the first mount, where no owner exists, so these
 /// signals have no owner and no navigation can dispose them.
+#[derive(Clone, Copy)]
 struct SyncUi {
     confirming: RwSignal<Option<SyncIntent>>,
     busy: RwSignal<bool>,
     result: RwSignal<Option<String>>,
+    load_error: RwSignal<Option<String>>,
 }
 
 thread_local! {
@@ -39,6 +41,7 @@ thread_local! {
         confirming: RwSignal::new(None),
         busy: RwSignal::new(false),
         result: RwSignal::new(None),
+        load_error: RwSignal::new(None),
     };
 }
 
@@ -51,19 +54,20 @@ pub fn install() {
 }
 
 /// The shared handles, cheap to copy.
-fn ui() -> (
-    RwSignal<Option<SyncIntent>>,
-    RwSignal<bool>,
-    RwSignal<Option<String>>,
-) {
-    UI.with(|ui| (ui.confirming, ui.busy, ui.result))
+fn ui() -> SyncUi {
+    UI.with(|ui| *ui)
 }
 
 /// The sync consent, with the button that turns it on or off.
 #[component]
 pub fn SyncCard() -> impl IntoView {
     let revision = revision();
-    let (confirming, busy, result) = ui();
+    let SyncUi {
+        confirming,
+        busy,
+        result,
+        load_error,
+    } = ui();
     let alive = Alive::new();
 
     // What the server holds, not what this tab remembers. `None` means it has not
@@ -76,8 +80,15 @@ pub fn SyncCard() -> impl IntoView {
     // Asked once per visit. Reading no signal keeps this from re-firing on every
     // state change, which would turn each answer into the next request.
     Effect::new(move |_| {
-        wasm_bindgen_futures::spawn_local(async {
-            let _ = load_sync_consent().await;
+        load_error.set(None);
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(error) = load_sync_consent().await {
+                alive.if_alive(|| {
+                    load_error.set(Some(format!(
+                        "Could not read your background sync setting: {error}"
+                    )));
+                });
+            }
         });
     });
 
@@ -100,6 +111,7 @@ pub fn SyncCard() -> impl IntoView {
                 state=state
                 busy=Signal::derive(move || busy.get())
                 result=Signal::derive(move || result.get())
+                load_error=Some(Signal::derive(move || load_error.get()))
                 on_ask=Some(Callback::new(move |()| confirming.set(Some(asked()))))
             />
         </nodus_ui::components::panel::Panel>

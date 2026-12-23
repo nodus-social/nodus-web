@@ -6,6 +6,7 @@
 
 use leptos::prelude::*;
 
+use crate::drag::start_drag;
 use crate::session_style::{
     BannerRegion, BannerRegionKind, ImageSlot, MAX_ALT_LEN, PictureTarget, StyleEditor,
 };
@@ -81,10 +82,16 @@ pub(super) fn banner_slot(
         <div
             class="relative min-w-0 flex-1"
             data-style-module="banner-slot"
-            on:dragover=move |event| event.prevent_default()
+            on:dragover=move |event| {
+                if edit.is_active() {
+                    event.prevent_default();
+                }
+            }
             on:drop=move |event| {
-                event.prevent_default();
-                edit.drop_picture(kind, index);
+                if edit.is_active() {
+                    event.prevent_default();
+                    edit.drop_picture(kind, index);
+                }
             }
         >
             {image}
@@ -92,10 +99,19 @@ pub(super) fn banner_slot(
                 <span
                     class="cursor-grab select-none rounded bg-base-100/90 px-1 text-xs opacity-70"
                     title="Drag to reorder, or to another banner"
-                    draggable="true"
+                    draggable=move || edit.is_active().to_string()
                     data-style-picture-drag=""
-                    on:dragstart=move |_| edit.drag_picture(kind, index)
-                    on:dragend=move |_| edit.drag_end()
+                    on:dragstart=move |event| {
+                        if edit.is_active() {
+                            start_drag(&event, kind.target_label());
+                            edit.drag_picture(kind, index);
+                        }
+                    }
+                    on:dragend=move |_| {
+                        if edit.is_active() {
+                            edit.drag_end();
+                        }
+                    }
                 >
                     "\u{28ff}"
                 </span>
@@ -105,6 +121,9 @@ pub(super) fn banner_slot(
                     title="Edit this picture: replace it or describe it"
                     data-style-slot-edit=""
                     on:click=move |_| {
+                        if !edit.is_active() {
+                            return;
+                        }
                         text.try_set(None);
                         problem.try_set(None);
                         open.update(|open| {
@@ -119,6 +138,9 @@ pub(super) fn banner_slot(
                     class="btn btn-sm btn-circle"
                     title="Remove this picture"
                     on:click=move |_| {
+                        if !edit.is_active() {
+                            return;
+                        }
                         open.set(None);
                         edit.remove_slot(kind, index);
                     }
@@ -191,9 +213,11 @@ fn slot_editor(
                 class="btn btn-sm w-full"
                 title="Pick a different picture for this place"
                 data-style-slot-replace=""
-                disabled=move || on_pick.is_none()
+                disabled=move || on_pick.is_none() || !edit.is_active()
                 on:click=move |_| {
-                    if let Some(pick) = on_pick {
+                    if edit.is_active()
+                        && let Some(pick) = on_pick
+                    {
                         pick.run(PictureTarget::Slot(kind, index));
                     }
                 }

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use super::icons::Icon;
 use crate::components::sidebar::{SidebarData, SidebarModule};
+use crate::drag::start_drag;
 use crate::html::safe_url;
 use crate::session_style::{
     BannerRegion, BannerRegionKind, ImageSlot, ModuleKind, ModuleRail, NavItemConfig, NavPlacement,
@@ -471,10 +472,14 @@ pub fn SessionBanner(
                         "hidden"
                     }
                 }
-                on:dragover=move |event| event.prevent_default()
+                on:dragover=move |event| {
+                    if let Some(edit) = editor && edit.is_active() {
+                        event.prevent_default();
+                    }
+                }
                 on:drop=move |event| {
-                    event.prevent_default();
-                    if let Some(edit) = editor {
+                    if let Some(edit) = editor && edit.is_active() {
+                        event.prevent_default();
                         edit.drop_picture(kind, 0);
                     }
                 }
@@ -484,9 +489,11 @@ pub fn SessionBanner(
                     class="pointer-events-auto flex h-full min-h-40 w-full flex-1 flex-col items-center justify-center gap-2 rounded-box border-2 border-dashed border-base-content/40 bg-base-100/70 px-0 py-4 text-center text-base-content hover:border-primary hover:bg-primary/10 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
                     data-style-add-picture=kind.metadata_key()
                     title="Upload a picture for this banner"
-                    disabled=move || on_pick.is_none()
+                    disabled=move || on_pick.is_none() || !editing.get()
                     on:click=move |_| {
-                        if let Some(pick) = on_pick {
+                        if editing.get_untracked()
+                            && let Some(pick) = on_pick
+                        {
                             pick.run(PictureTarget::Region(kind));
                         }
                     }
@@ -600,21 +607,25 @@ fn nav_item_row(
         <li
             class="group relative"
             on:dragover=move |event| {
-                if editor.is_some() {
+                if editor.is_some_and(StyleEditor::is_active) {
                     event.prevent_default();
                     set_over.set(true);
                 }
             }
-            on:dragleave=move |_| set_over.set(false)
+            on:dragleave=move |_| {
+                if editor.is_some_and(StyleEditor::is_active) {
+                    set_over.set(false);
+                }
+            }
             on:drop=move |event| {
-                if let Some(edit) = editor {
+                if let Some(edit) = editor && edit.is_active() {
                     event.prevent_default();
                     set_over.set(false);
                     edit.drop_on_nav_item(&id.get_untracked());
                 }
             }
         >
-            <Show when=move || over.get()>
+            <Show when=move || over.get() && editing.get()>
                 <span
                     class="pointer-events-none absolute inset-x-0 -top-5 z-10 rounded-box bg-primary px-2 py-0.5 text-center text-xs text-primary-content shadow"
                     data-drop-says=""
@@ -632,11 +643,12 @@ fn nav_item_row(
                     view! {
                         <div
                             class="flex w-full cursor-grab select-none items-center gap-2 font-medium"
-                            draggable="true"
+                            draggable=move || editing.get().to_string()
                             data-nav-drag=""
                             title="Drag to move this entry"
-                            on:dragstart=move |_| {
-                                if let Some(edit) = editor {
+                            on:dragstart=move |event| {
+                                if let Some(edit) = editor && edit.is_active() {
+                                    start_drag(&event, &label.get_untracked());
                                     rail.with_value(|rail| {
                                         edit.drag_nav_item(
                                             &id.get_untracked(),
@@ -646,7 +658,7 @@ fn nav_item_row(
                                 }
                             }
                             on:dragend=move |_| {
-                                if let Some(edit) = editor {
+                                if let Some(edit) = editor && edit.is_active() {
                                     edit.drag_end();
                                 }
                             }
@@ -804,16 +816,17 @@ fn door_card(doors: Option<ExtraDoors>, editor: Option<StyleEditor>) -> AnyView 
                     <Show when=move || editing.get()>
                         <span
                             class="cursor-grab select-none"
-                            draggable="true"
+                            draggable=move || editing.get().to_string()
                             data-staff-drag=""
                             title="Drag the staff doors to the other rail"
-                            on:dragstart=move |_| {
-                                if let Some(edit) = editor {
+                            on:dragstart=move |event| {
+                                if let Some(edit) = editor && edit.is_active() {
+                                    start_drag(&event, "Staff");
                                     edit.drag_staff();
                                 }
                             }
                             on:dragend=move |_| {
-                                if let Some(edit) = editor {
+                                if let Some(edit) = editor && edit.is_active() {
                                     edit.drag_end();
                                 }
                             }
@@ -882,16 +895,17 @@ fn NavRailCard(
                     <div class="flex items-center gap-1 px-1 pt-1" data-nav-rail-header="">
                         <span
                             class="cursor-grab select-none px-1 text-xs opacity-60"
-                            draggable="true"
+                            draggable=move || editing.get().to_string()
                             data-nav-rail-drag=""
                             title="Drag this category to the other rail"
-                            on:dragstart=move |_| {
-                                if let Some(edit) = editor {
+                            on:dragstart=move |event| {
+                                if let Some(edit) = editor && edit.is_active() {
+                                    start_drag(&event, &label.get_untracked());
                                     edit.drag_rail(&id.get_untracked(), side);
                                 }
                             }
                             on:dragend=move |_| {
-                                if let Some(edit) = editor {
+                                if let Some(edit) = editor && edit.is_active() {
                                     edit.drag_end();
                                 }
                             }
@@ -906,7 +920,7 @@ fn NavRailCard(
                             title="Rename this category"
                             value=move || label.get_untracked()
                             on:change=move |event| {
-                                if let Some(edit) = editor {
+                                if let Some(edit) = editor && edit.is_active() {
                                     edit.rename_nav_rail(&id.get_untracked(), &event_target_value(&event));
                                 }
                             }
@@ -915,9 +929,9 @@ fn NavRailCard(
                             type="button"
                             class="btn btn-ghost btn-sm px-1"
                             title="Move this category up"
-                            disabled=move || editor.is_none()
+                            disabled=move || !editing.get()
                             on:click=move |_| {
-                                if let Some(edit) = editor {
+                                if let Some(edit) = editor && edit.is_active() {
                                     edit.move_nav_rail(&id.get_untracked(), false);
                                 }
                             }
@@ -928,9 +942,9 @@ fn NavRailCard(
                             type="button"
                             class="btn btn-ghost btn-sm px-1"
                             title="Move this category down"
-                            disabled=move || editor.is_none()
+                            disabled=move || !editing.get()
                             on:click=move |_| {
-                                if let Some(edit) = editor {
+                                if let Some(edit) = editor && edit.is_active() {
                                     edit.move_nav_rail(&id.get_untracked(), true);
                                 }
                             }
@@ -941,9 +955,9 @@ fn NavRailCard(
                             type="button"
                             class="btn btn-ghost btn-sm px-1"
                             title="Delete this category; its links stay in the rail"
-                            disabled=move || editor.is_none()
+                            disabled=move || !editing.get()
                             on:click=move |_| {
-                                if let Some(edit) = editor {
+                                if let Some(edit) = editor && edit.is_active() {
                                     edit.remove_nav_rail(&id.get_untracked());
                                 }
                             }
@@ -955,21 +969,25 @@ fn NavRailCard(
                 <ul
                     class="menu relative w-full flex-col gap-1 p-0"
                     on:dragover=move |event| {
-                        if editor.is_some() {
+                        if editor.is_some_and(StyleEditor::is_active) {
                             event.prevent_default();
                             set_over.set(true);
                         }
                     }
-                    on:dragleave=move |_| set_over.set(false)
+                    on:dragleave=move |_| {
+                        if editor.is_some_and(StyleEditor::is_active) {
+                            set_over.set(false);
+                        }
+                    }
                     on:drop=move |event| {
-                        if let Some(edit) = editor {
+                        if let Some(edit) = editor && edit.is_active() {
                             event.prevent_default();
                             set_over.set(false);
                             edit.drop_in_category(&id_for_drop.get_untracked());
                         }
                     }
                 >
-                    <Show when=move || over.get()>
+                    <Show when=move || over.get() && editing.get()>
                         <li class="pointer-events-none absolute inset-x-0 -top-1 z-10 rounded-box bg-primary px-2 py-0.5 text-center text-xs text-primary-content shadow" data-drop-says="">
                             "Move to this category"
                         </li>
@@ -1168,7 +1186,7 @@ pub fn Rail(
                 }
             }
             on:drop=move |event| {
-                if let Some(edit) = editor {
+                if let Some(edit) = editor && edit.is_active() {
                     event.prevent_default();
                     edit.drop_on(ModuleRail::Left);
                 }
@@ -1244,19 +1262,20 @@ pub fn Rail(
                                 type="button"
                                 class="w-full rounded-box border border-dashed border-base-content/50 bg-base-100 px-2 py-2 text-xs font-semibold opacity-80 hover:border-primary hover:text-primary"
                                 data-nav-new-rail=""
-                                draggable="true"
-                                on:dragstart=move |_| {
-                                    if let Some(edit) = editor {
+                                draggable=move || editor.is_some_and(StyleEditor::is_active).to_string()
+                                on:dragstart=move |event| {
+                                    if let Some(edit) = editor && edit.is_active() {
+                                        start_drag(&event, "New category");
                                         edit.drag(crate::session_style::Dragged::NewCategory);
                                     }
                                 }
                                 on:dragend=move |_| {
-                                    if let Some(edit) = editor {
+                                    if let Some(edit) = editor && edit.is_active() {
                                         edit.drag_end();
                                     }
                                 }
                                 on:click=move |_| {
-                                    if let Some(edit) = editor {
+                                    if let Some(edit) = editor && edit.is_active() {
                                         edit.add_nav_rail_in("New category", ModuleRail::Left);
                                     }
                                 }
@@ -1346,7 +1365,7 @@ pub fn RightRail(
                     }
                 }
                 on:drop=move |event| {
-                    if let Some(edit) = editor {
+                    if let Some(edit) = editor && edit.is_active() {
                         event.prevent_default();
                         edit.drop_on(ModuleRail::Right);
                     }
@@ -1387,19 +1406,20 @@ pub fn RightRail(
                             type="button"
                             class="w-full rounded-box border border-dashed border-base-content/50 bg-base-100 px-2 py-2 text-xs font-semibold opacity-80 hover:border-primary hover:text-primary"
                             data-nav-new-rail="right"
-                            draggable="true"
-                            on:dragstart=move |_| {
-                                if let Some(edit) = editor {
+                            draggable=move || editor.is_some_and(StyleEditor::is_active).to_string()
+                            on:dragstart=move |event| {
+                                if let Some(edit) = editor && edit.is_active() {
+                                    start_drag(&event, "New category");
                                     edit.drag(crate::session_style::Dragged::NewCategory);
                                 }
                             }
                             on:dragend=move |_| {
-                                if let Some(edit) = editor {
+                                if let Some(edit) = editor && edit.is_active() {
                                     edit.drag_end();
                                 }
                             }
                             on:click=move |_| {
-                                if let Some(edit) = editor {
+                                if let Some(edit) = editor && edit.is_active() {
                                     edit.add_nav_rail_in("New category", ModuleRail::Right);
                                 }
                             }

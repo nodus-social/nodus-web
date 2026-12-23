@@ -11,6 +11,7 @@
 
 use leptos::prelude::*;
 
+use crate::drag::start_drag;
 use crate::session_style::{
     BannerRegionKind, LibraryPicture, ModuleKind, ModuleRail, NavLayout, NavPlacement,
     PlacedModule, StyleEditor, UploadRequest,
@@ -121,6 +122,10 @@ pub fn empty_caption(kind: ModuleKind) -> &'static str {
 
 /// One card in the rail.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one rail card: header, rows and empty caption are one component"
+)]
 pub fn SidebarModule(
     kind: ModuleKind,
     #[prop(into)] items: Signal<Vec<SidebarItem>>,
@@ -134,13 +139,14 @@ pub fn SidebarModule(
             class="rounded-box border border-base-300 bg-base-100 p-2 shadow-sm"
             data-rail-module=id
             draggable=move || editing.get().to_string()
-            on:dragstart=move |_| {
-                if let Some(edit) = editor {
+            on:dragstart=move |event| {
+                if let Some(edit) = editor && edit.is_active() {
+                    start_drag(&event, kind.label());
                     edit.drag_module(kind);
                 }
             }
             on:dragend=move |_| {
-                if let Some(edit) = editor {
+                if let Some(edit) = editor && edit.is_active() {
                     edit.drag_end();
                 }
             }
@@ -150,8 +156,8 @@ pub fn SidebarModule(
                 }
             }
             on:drop=move |event| {
-                event.prevent_default();
-                if let Some(edit) = editor {
+                if let Some(edit) = editor && edit.is_active() {
+                    event.prevent_default();
                     edit.drop_on_module(kind);
                 }
             }
@@ -169,8 +175,8 @@ pub fn SidebarModule(
                         class="btn btn-ghost btn-sm"
                         title="Take this card off the rail"
                         on:click=move |_| {
-                            if let Some(editor) = editor {
-                                editor.remove_module(kind);
+                            if let Some(edit) = editor && edit.is_active() {
+                                edit.remove_module(kind);
                             }
                         }
                     >
@@ -267,7 +273,7 @@ pub fn ModuleTray(
             .find(|held| held.kind == kind)
             .map(|held| held.rail)
     };
-    let editable = Signal::derive(move || editor.is_some());
+    let editable = Signal::derive(move || editor.is_some_and(StyleEditor::is_active));
     view! {
         <section class="flex flex-col gap-4" data-module-tray="">
             <header class="flex flex-col gap-1">
@@ -291,13 +297,14 @@ pub fn ModuleTray(
                                 class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-100 p-3 shadow-sm"
                                 data-module-option=kind.id()
                                 draggable=move || editable_card.get().to_string()
-                                on:dragstart=move |_| {
-                                    if let Some(edit) = editor {
+                                on:dragstart=move |event| {
+                                    if let Some(edit) = editor && edit.is_active() {
+                                        start_drag(&event, kind.label());
                                         edit.drag_module(kind);
                                     }
                                 }
                                 on:dragend=move |_| {
-                                    if let Some(edit) = editor {
+                                    if let Some(edit) = editor && edit.is_active() {
                                         edit.drag_end();
                                     }
                                 }
@@ -307,11 +314,15 @@ pub fn ModuleTray(
                                         set_over.set(true);
                                     }
                                 }
-                                on:dragleave=move |_| set_over.set(false)
+                                on:dragleave=move |_| {
+                                    if editable_card.get_untracked() {
+                                        set_over.set(false);
+                                    }
+                                }
                                 on:drop=move |event| {
-                                    event.prevent_default();
-                                    set_over.set(false);
-                                    if let Some(edit) = editor {
+                                    if let Some(edit) = editor && edit.is_active() {
+                                        event.prevent_default();
+                                        set_over.set(false);
                                         edit.drop_on_module(kind);
                                     }
                                 }
@@ -320,7 +331,7 @@ pub fn ModuleTray(
                                     <h3 class="truncate text-sm font-semibold">{kind.label()}</h3>
                                     <p class="text-xs opacity-70">{kind.hint()}</p>
                                 </div>
-                                <Show when=move || over.get()>
+                                <Show when=move || over.get() && editable_card.get()>
                                     <p class="rounded-box bg-primary/15 px-2 py-1 text-xs" data-drop-says="">
                                         "Place in this card’s rail"
                                     </p>
@@ -335,9 +346,9 @@ pub fn ModuleTray(
                                                 "btn btn-primary btn-sm"
                                             }
                                         }
-                                        disabled=editor.is_none()
+                                        disabled=move || !editable.get()
                                         on:click=move |_| {
-                                            if let Some(editor) = editor {
+                                            if let Some(editor) = editor && editor.is_active() {
                                                 editor.toggle_module(kind);
                                             }
                                         }
@@ -385,25 +396,32 @@ pub fn ModuleTray(
                                 class="flex flex-wrap items-center gap-2 rounded-box border border-base-300 bg-base-100 p-2 shadow-sm"
                                 data-tray-rail=move || id.get()
                                 draggable=move || editable.get().to_string()
-                                on:dragstart=move |_| {
-                                    if let Some(edit) = editor {
+                                on:dragstart=move |event| {
+                                    if let Some(edit) = editor && edit.is_active() {
+                                        start_drag(&event, &label.get_untracked());
                                         edit.drag_rail(&id.get_untracked(), side.get_untracked());
                                     }
                                 }
                                 on:dragend=move |_| {
-                                    if let Some(edit) = editor {
+                                    if let Some(edit) = editor && edit.is_active() {
                                         edit.drag_end();
                                     }
                                 }
                                 on:dragover=move |event| {
-                                    event.prevent_default();
-                                    set_over.set(true);
+                                    if editable.get_untracked() {
+                                        event.prevent_default();
+                                        set_over.set(true);
+                                    }
                                 }
-                                on:dragleave=move |_| set_over.set(false)
+                                on:dragleave=move |_| {
+                                    if editable.get_untracked() {
+                                        set_over.set(false);
+                                    }
+                                }
                                 on:drop=move |event| {
-                                    event.prevent_default();
-                                    set_over.set(false);
-                                    if let Some(edit) = editor {
+                                    if let Some(edit) = editor && edit.is_active() {
+                                        event.prevent_default();
+                                        set_over.set(false);
                                         edit.drop_in_category(&id.get_untracked());
                                     }
                                 }
@@ -413,7 +431,7 @@ pub fn ModuleTray(
                                 </span>
                                 <span class="min-w-0 flex-1 truncate text-sm font-semibold">{move || label.get()}</span>
                                 <span class="text-xs opacity-60">{move || format!("{} links", entries.get())}</span>
-                                <Show when=move || over.get()>
+                                <Show when=move || over.get() && editable.get()>
                                     <span class="rounded-box bg-primary/15 px-2 py-1 text-xs" data-drop-says="">
                                         "Move to this category"
                                     </span>
@@ -446,13 +464,14 @@ pub fn ModuleTray(
                     class="flex flex-wrap items-center gap-2 rounded-box border border-base-300 bg-base-100 p-2 shadow-sm"
                     data-tray-staff=""
                     draggable=move || editable.get().to_string()
-                    on:dragstart=move |_| {
-                        if let Some(edit) = editor {
+                    on:dragstart=move |event| {
+                        if let Some(edit) = editor && edit.is_active() {
+                            start_drag(&event, "Staff");
                             edit.drag_staff();
                         }
                     }
                     on:dragend=move |_| {
-                        if let Some(edit) = editor {
+                        if let Some(edit) = editor && edit.is_active() {
                             edit.drag_end();
                         }
                     }
@@ -470,10 +489,14 @@ pub fn ModuleTray(
             <ul
                 class="flex flex-col gap-1 rounded-box border border-dashed border-base-300 p-2"
                 data-tray-hidden=""
-                on:dragover=move |event| event.prevent_default()
+                on:dragover=move |event| {
+                    if editable.get_untracked() {
+                        event.prevent_default();
+                    }
+                }
                 on:drop=move |event| {
-                    event.prevent_default();
-                    if let Some(edit) = editor {
+                    if let Some(edit) = editor && edit.is_active() {
+                        event.prevent_default();
                         edit.drop_to_hidden();
                     }
                 }
@@ -489,18 +512,20 @@ pub fn ModuleTray(
                     key=|item| item.id.clone()
                     children=move |item| {
                         let id = item.id.clone();
+                        let name = item.label.clone();
                         view! {
                             <li
                                 class="flex items-center gap-2 text-sm"
                                 data-tray-hidden-item=id.clone()
                                 draggable=move || editable.get().to_string()
-                                on:dragstart=move |_| {
-                                    if let Some(edit) = editor {
+                                on:dragstart=move |event| {
+                                    if let Some(edit) = editor && edit.is_active() {
+                                        start_drag(&event, &name);
                                         edit.drag_nav_item(&id, None);
                                     }
                                 }
                                 on:dragend=move |_| {
-                                    if let Some(edit) = editor {
+                                    if let Some(edit) = editor && edit.is_active() {
                                         edit.drag_end();
                                     }
                                 }
@@ -532,6 +557,7 @@ fn RailSideButton(
     #[prop(optional_no_strip)] editor: Option<StyleEditor>,
     #[prop(into)] rail_id: Signal<String>,
 ) -> impl IntoView {
+    let editing = Signal::derive(move || editor.is_some_and(StyleEditor::is_active));
     view! {
         <button
             type="button"
@@ -543,10 +569,10 @@ fn RailSideButton(
                 }
             }
             data-tray-rail-picker=side.id()
-            disabled=editor.is_none()
+            disabled=move || !editing.get()
             title=format!("Put this category on the {label}")
             on:click=move |_| {
-                if let Some(edit) = editor {
+                if let Some(edit) = editor && edit.is_active() {
                     edit.set_nav_rail_side(&rail_id.get_untracked(), side);
                 }
             }
@@ -563,6 +589,7 @@ fn StaffSideButton(
     #[prop(into)] chosen: Signal<ModuleRail>,
     #[prop(optional_no_strip)] editor: Option<StyleEditor>,
 ) -> impl IntoView {
+    let editing = Signal::derive(move || editor.is_some_and(StyleEditor::is_active));
     view! {
         <button
             type="button"
@@ -574,10 +601,10 @@ fn StaffSideButton(
                 }
             }
             data-tray-staff-picker=side.id()
-            disabled=editor.is_none()
+            disabled=move || !editing.get()
             title=format!("Put the staff doors on the {}", side.label())
             on:click=move |_| {
-                if let Some(edit) = editor {
+                if let Some(edit) = editor && edit.is_active() {
                     edit.set_staff_rail(side);
                 }
             }
@@ -595,6 +622,7 @@ fn RailButton(
     #[prop(into)] chosen: Signal<Option<ModuleRail>>,
     #[prop(optional_no_strip)] editor: Option<StyleEditor>,
 ) -> impl IntoView {
+    let editing = Signal::derive(move || editor.is_some_and(StyleEditor::is_active));
     view! {
         <button
             type="button"
@@ -606,9 +634,9 @@ fn RailButton(
                 }
             }
             title=format!("Put this card in the {}", rail.label())
-            disabled=editor.is_none()
+            disabled=move || !editing.get()
             on:click=move |_| {
-                if let Some(editor) = editor {
+                if let Some(editor) = editor && editor.is_active() {
                     editor.set_module_rail(kind, rail);
                 }
             }
@@ -665,7 +693,7 @@ pub fn MediaTray(
                 }
             }
             on:drop=move |event| {
-                if let Some(edit) = editor {
+                if let Some(edit) = editor && edit.is_active() {
                     event.prevent_default();
                     // A picture dragged off the page lands back on the shelf it came from.
                     edit.drop_on_collection();
@@ -693,18 +721,15 @@ pub fn MediaTray(
                             <li
                                 class="size-24 overflow-hidden rounded-box border border-base-300 bg-base-200"
                                 data-library-picture=picture.id.clone()
-                                draggable="true"
+                                draggable=move || editing.get().to_string()
                                 on:dragstart=move |event| {
-                                    #[cfg(target_arch = "wasm32")]
-                                    start_picture_drag(&event, &name);
-                                    #[cfg(not(target_arch = "wasm32"))]
-                                    let _ = (&event, &name);
-                                    if let Some(edit) = editor {
+                                    if let Some(edit) = editor && edit.is_active() {
+                                        start_drag(&event, &name);
                                         edit.drag_library(dragged.clone());
                                     }
                                 }
                                 on:dragend=move |_| {
-                                    if let Some(edit) = editor {
+                                    if let Some(edit) = editor && edit.is_active() {
                                         edit.drag_end();
                                     }
                                 }
@@ -715,7 +740,7 @@ pub fn MediaTray(
                                     title=move || format!("Place {title_name} in {}", click_region())
                                     disabled=move || !editing.get()
                                     on:click=move |_| {
-                                        if let Some(edit) = editor {
+                                        if let Some(edit) = editor && edit.is_active() {
                                             edit.place_library(clicked.clone());
                                         }
                                     }
@@ -734,8 +759,15 @@ pub fn MediaTray(
                 <li
                     class="flex size-24 flex-col items-center justify-center gap-1 rounded-box border border-dashed border-base-300 p-1 text-center"
                     data-media-upload=""
-                    on:dragover=move |event| event.prevent_default()
+                    on:dragover=move |event| {
+                        if editing.get_untracked() {
+                            event.prevent_default();
+                        }
+                    }
                     on:drop=move |event| {
+                        if !editing.get_untracked() {
+                            return;
+                        }
                         event.prevent_default();
                         event.stop_propagation();
                         #[cfg(target_arch = "wasm32")]
@@ -745,7 +777,7 @@ pub fn MediaTray(
                             read_dropped_file(file, on_upload);
                         }
                         #[cfg(not(target_arch = "wasm32"))]
-                        let _ = (&event, on_upload);
+                        let _ = on_upload;
                     }
                 >
                     <button
@@ -753,7 +785,9 @@ pub fn MediaTray(
                         class="flex size-full flex-col items-center justify-center gap-1 text-xs"
                         disabled=move || !editing.get() || on_upload_click.is_none()
                         on:click=move |_| {
-                            if let Some(open) = on_upload_click {
+                            if editing.get_untracked()
+                                && let Some(open) = on_upload_click
+                            {
                                 open.run(());
                             }
                         }
@@ -768,14 +802,6 @@ pub fn MediaTray(
                 </p>
             </Show>
         </section>
-    }
-}
-
-/// Firefox only starts a drag when the payload is set, even for a value nothing reads.
-#[cfg(target_arch = "wasm32")]
-fn start_picture_drag(event: &web_sys::DragEvent, name: &str) {
-    if let Some(transfer) = event.data_transfer() {
-        let _ = transfer.set_data("text/plain", name);
     }
 }
 
@@ -803,3 +829,6 @@ fn read_dropped_file(file: web_sys::File, on_upload: Callback<UploadRequest>) {
         });
     });
 }
+
+#[cfg(test)]
+mod tests;

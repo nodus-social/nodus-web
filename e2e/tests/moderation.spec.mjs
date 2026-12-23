@@ -25,16 +25,31 @@ import {
   stubApi,
 } from '../fixtures.mjs'
 
-/** The sections the moderation screen offers, in reading order. */
+/** The sections the moderation sidebar offers, in the order its groups draw them. */
 const MODERATION = [
   'Reports',
   'Appeals',
   'Scans',
   'Media',
+  'Rules',
   'Accounts',
   'Registrations',
   'Federation',
-  'Rules',
+]
+
+/** The moderation sidebar's group headings, in order. */
+const MODERATION_GROUPS = ['Queues', 'Content', 'People', 'Federation']
+
+/** Every moderation section's address, in the same order as {@link MODERATION}. */
+const MODERATION_SLUGS = [
+  'reports',
+  'appeals',
+  'scans',
+  'media',
+  'rules',
+  'accounts',
+  'registrations',
+  'federation',
 ]
 
 /** The sections the administration sidebar offers, in the order its groups draw them. */
@@ -201,12 +216,17 @@ test('a grant without admin:write reads the appeal queue but cannot decide', asy
   await expect(waiting.getByRole('button', { name: 'Decide', exact: true })).toBeDisabled()
 })
 
-/** The strip's labels, without the icons beside them. */
+/** The moderation sidebar's labels, in grouped order. */
 async function sections(page) {
   return page
-    .locator('[role="tablist"] [role="tab"] span')
+    .locator('nav[aria-label="Moderation"] a')
     .allInnerTexts()
     .then((labels) => labels.map((label) => label.trim()).filter(Boolean))
+}
+
+/** The moderation sidebar's current link. */
+function current(page) {
+  return page.locator('nav[aria-label="Moderation"] a[aria-current="page"]')
 }
 
 /** The administration sidebar's labels, in grouped order. */
@@ -227,7 +247,7 @@ test('a moderator without a grant is asked for one', async ({ page }) => {
   await expect(page.getByText('This needs a moderation token')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Grant admin access' })).toBeVisible()
   // Nothing behind the gate is painted until the probe can answer.
-  await expect(page.getByRole('tab', { name: 'Federation' })).toHaveCount(0)
+  await expect(page.locator('nav[aria-label="Moderation"] a')).toHaveCount(0)
 })
 
 test('a grant made by another account is not reused', async ({ page }) => {
@@ -265,10 +285,61 @@ test('a grant opens every moderation section', async ({ page }) => {
   await page.goto('/moderation')
   await hydrated(page)
 
-  await expect(page.locator('[role="tablist"] [role="tab"]').first()).toBeVisible()
+  await expect(page.locator('nav[aria-label="Moderation"] a').first()).toBeVisible()
   expect(await sections(page)).toEqual(MODERATION)
+  await expect(page.locator('nav[aria-label="Moderation"] h2')).toHaveText(MODERATION_GROUPS)
+  await expect(page.locator('nav[aria-label="Moderation"] ul[role="list"]')).toHaveCount(
+    MODERATION_GROUPS.length,
+  )
+  await expect(page.getByRole('tablist')).toHaveCount(0)
+  await expect(page.getByRole('tab')).toHaveCount(0)
+  // One claim, in the wide list; the collapsed copy names the section in its summary.
+  await expect(current(page)).toHaveCount(1)
+  await expect(current(page)).toHaveAttribute('href', '/moderation/reports')
   // The queue is what the screen opens on, so the grant is proven by its contents.
   await expect(page.getByText('Sells something.')).toBeVisible()
+})
+
+test('every moderation page marks exactly one current link', async ({ page }) => {
+  await stubApi(page)
+  await adminApi(page)
+  await signedIn(page)
+  await granted(page)
+  await page.goto('/moderation/reports')
+  await hydrated(page)
+
+  for (const [index, slug] of MODERATION_SLUGS.entries()) {
+    if (index > 0) {
+      await page.locator(`nav[aria-label="Moderation"] a[href="/moderation/${slug}"]`).click()
+      await expect(page).toHaveURL(new RegExp(`/moderation/${slug}$`))
+    }
+    await expect(current(page)).toHaveCount(1)
+    await expect(current(page)).toHaveAttribute('href', `/moderation/${slug}`)
+    await expect(page.locator('[aria-current="page"]')).toHaveCount(1)
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Moderation', exact: true }),
+    ).toBeVisible()
+  }
+})
+
+test('below xl the moderation sidebar becomes a disclosure naming the section', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stubApi(page)
+  await adminApi(page)
+  await signedIn(page)
+  await granted(page)
+  await page.goto('/moderation/accounts')
+  await hydrated(page)
+
+  const details = page.locator('details').filter({ hasText: 'Moderation sections' })
+  const summary = details.locator('summary')
+  await expect(page.locator('nav[aria-label="Moderation"]')).toBeHidden()
+  await expect(summary).toBeVisible()
+  await expect(summary).toContainText('Moderation sections')
+  await expect(summary).toContainText('Accounts')
+  await expect(details).toHaveJSProperty('open', false)
 })
 
 test('the administration screen lists the whole console', async ({ page }) => {
@@ -353,8 +424,8 @@ test('a moderator is offered both doors, with the administrator sections gated',
 
   await page.goto('/moderation')
   await hydrated(page)
-  await expect(page.locator('[role="tablist"] [role="tab"]').first()).toBeVisible()
-  // Scans is administrator-only, so a moderator's strip leaves it out.
+  await expect(page.locator('nav[aria-label="Moderation"] a').first()).toBeVisible()
+  // Scans is administrator-only, so a moderator's sidebar leaves it out.
   expect(await sections(page)).toEqual(MODERATION.filter((name) => name !== 'Scans'))
 
   // The administration area opens for staff, and its sidebar keeps only the sections a

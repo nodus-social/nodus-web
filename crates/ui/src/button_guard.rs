@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 /// pair of exclusive paints the HIG allows, not a file that was inconvenient.
 const ALLOWED: &[Allow] = &[
     Allow {
-        file: "crates/pages/src/pages/settings/sync/mod.rs",
+        file: "crates/pages/src/pages/settings/sync/dialog.rs",
         why: "one consent in two intents: the card's action and the dialog that confirms \
               the same action never paint together (Enable is suggested, Disable destructive)",
     },

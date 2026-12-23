@@ -8,6 +8,7 @@
 pub mod blurhash;
 pub mod capabilities;
 pub mod components;
+mod drag;
 mod focus;
 pub mod html;
 pub mod mfm;

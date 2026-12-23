@@ -1,24 +1,25 @@
 //! The moderation area: one section at a time, behind the staff gate.
 //!
 //! The area and its sections were drawn in the client, so the server had nothing to paint
-//! for `/moderation/{section}` beyond the chrome. The heading, the gate and the strip are one
+//! for `/moderation/{section}` beyond the chrome. The heading, the gate and the sidebar are one
 //! tree now; the section's body arrives as `children`, because each body reads its own list
 //! and a page may not fetch. The section enum lives here rather than in the client for the
-//! same reason the strip does: it is the strip's data, and one definition keeps the slug in
-//! the address and the word on the tab from drifting apart.
+//! same reason the sidebar does: it is the sidebar's data, and one definition keeps the slug in
+//! the address and the word on the link from drifting apart.
 
 use leptos::prelude::*;
 
-use crate::chrome::section_strip::SectionTab;
-use crate::chrome::{SectionStrip, StaffGate, StaffStanding};
-use crate::icons::Icon;
-use crate::{PageHeader, Screen};
+use crate::PageHeader;
+use crate::chrome::{StaffGate, StaffStanding};
+
+use self::nav::ModerationNav;
 
 pub mod accounts;
 pub mod appeals;
 pub mod federation;
 pub mod flags;
 pub mod media;
+pub mod nav;
 pub mod registrations;
 pub mod reports;
 pub mod rules;
@@ -51,7 +52,7 @@ pub enum Section {
 }
 
 impl Section {
-    /// Every section, in the order the strip shows them.
+    /// Every section, in the order the sidebar groups list them.
     pub const ALL: [Self; 8] = [
         Self::Reports,
         Self::Appeals,
@@ -63,7 +64,7 @@ impl Section {
         Self::Rules,
     ];
 
-    /// The last path segment, which is also the strip's key.
+    /// The last path segment, which is also the sidebar link's key.
     #[must_use]
     pub const fn slug(self) -> &'static str {
         match self {
@@ -87,7 +88,7 @@ impl Section {
             .unwrap_or(Self::Reports)
     }
 
-    /// The word on the tab.
+    /// The word on the link.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -116,36 +117,12 @@ impl Section {
             Self::Rules => "Patterns the instance applies to posts without a person",
         }
     }
-
-    /// The drawing beside the label.
-    #[must_use]
-    pub const fn icon(self) -> Icon {
-        match self {
-            Self::Reports => Icon::Alert,
-            Self::Appeals => Icon::Mail,
-            Self::Scans | Self::Media => Icon::Image,
-            Self::Accounts => Icon::Users,
-            Self::Registrations => Icon::Check,
-            Self::Federation | Self::Rules => Icon::Shield,
-        }
-    }
-
-    /// The tab the strip draws for this section.
-    #[must_use]
-    pub fn tab(self) -> SectionTab {
-        SectionTab {
-            slug: self.slug().to_owned(),
-            label: self.label().to_owned(),
-            hint: self.hint().to_owned(),
-            icon: self.icon(),
-        }
-    }
 }
 
 /// The moderation area for one section.
 ///
 /// The body is the caller's: each section reads its own list, and the page owns everything
-/// around it — heading, gate, strip — so the order of those three cannot differ between the
+/// around it — heading, gate, sidebar — so the order of those three cannot differ between the
 /// paints.
 #[expect(
     clippy::needless_pass_by_value,
@@ -160,9 +137,9 @@ pub fn ModerationPage(
     standing: Signal<Option<StaffStanding>>,
     /// The section slugs the instance advertises, or `None` for all of them.
     ///
-    /// The `/api/v1/meta` answer arrives after the first paint, so this is a signal: a strip
+    /// The `/api/v1/meta` answer arrives after the first paint, so this is a signal: a sidebar
     /// frozen at the first paint would keep offering a section the instance does not serve.
-    /// The server, which has no probe, passes nothing and draws every tab.
+    /// The server, which has no probe, passes nothing and draws every link.
     #[prop(optional_no_strip)]
     shown: Option<Signal<Vec<String>>>,
     /// Asks for the wider token, then retries the probe. Absent where nobody can ask.
@@ -184,21 +161,15 @@ pub fn ModerationPage(
     children: ChildrenFn,
 ) -> impl IntoView {
     let here = Section::of(&active);
-    // The strip itself is reactive: `children` is a `ChildrenFn` and the filter reads a
-    // signal, so a section the instance advertises later appears without a reload.
-    let tabs = Signal::derive(move || {
-        Section::ALL
-            .iter()
-            .filter(|section| match shown {
-                None => true,
-                Some(shown) => shown.get().iter().any(|slug| slug == section.slug()),
-            })
-            .map(|section| section.tab())
-            .collect::<Vec<SectionTab>>()
+    let here_signal = Signal::derive(move || here);
+    // The sidebar is reactive: `children` is a `ChildrenFn` and the filter reads a signal,
+    // so a section the instance advertises later appears without a reload.
+    let navigate = on_navigate.map(|navigate| {
+        Callback::new(move |section: Section| navigate.run(section.slug().to_owned()))
     });
 
     view! {
-        <Screen>
+        <section class="mx-auto flex w-full max-w-5xl flex-col gap-3 px-2">
             <PageHeader
                 title="Moderation"
                 description="Decisions about people: reports, accounts, registrations and blocked domains"
@@ -211,15 +182,16 @@ pub fn ModerationPage(
                 error=error
                 granting=granting
             >
-                <SectionStrip
-                    base="/moderation"
-                    tabs=tabs
-                    active=here.slug()
-                    on_navigate=on_navigate
-                />
-                {children()}
+                <div class="grid w-full grid-cols-1 gap-4 xl:grid-cols-[12rem_minmax(0,1fr)] xl:gap-6">
+                    <div class="min-w-0 xl:col-start-1 xl:row-span-2">
+                        <ModerationNav section=here_signal shown=shown on_navigate=navigate/>
+                    </div>
+                    <div class="flex min-w-0 max-w-2xl flex-col gap-3 xl:col-start-2">
+                        {children()}
+                    </div>
+                </div>
             </StaffGate>
-        </Screen>
+        </section>
     }
 }
 
