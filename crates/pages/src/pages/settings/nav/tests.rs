@@ -110,21 +110,21 @@ fn a_paint_that_does_not_know_yet_draws_the_gated_tabs() {
 }
 
 /// The Mastodon baseline is not the narrow answer: Mastodon really serves its account
-/// lists, sessions, two-factor and data export, so a session it describes draws all six.
-/// A server that serves none of them publishes none of the names, which is the test above.
+/// lists, two-factor and data export, so a session it describes draws those five.
+/// Sessions has no client API on Mastodon, so the baseline withholds it.
 #[test]
-fn the_mastodon_baseline_draws_the_six_it_really_serves() {
+fn the_mastodon_baseline_draws_the_five_it_really_serves() {
     let at = Capabilities::mastodon();
     for section in [
         SettingsSection::Muted,
         SettingsSection::Blocked,
         SettingsSection::DomainBlocks,
-        SettingsSection::Sessions,
         SettingsSection::TwoFactor,
         SettingsSection::Export,
     ] {
         assert!(section.drawn(Some(&at)), "{section:?}");
     }
+    assert!(!SettingsSection::Sessions.drawn(Some(&at)));
 }
 
 /// The media library is a real gate now that Nodus publishes `media_library`: the tab is

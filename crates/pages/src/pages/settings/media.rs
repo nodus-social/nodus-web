@@ -121,6 +121,10 @@ pub fn admits(filter: Option<MediaUsage>, usage: MediaUsage) -> bool {
 
 /// The media library: the count, the usage filter, and one row per picture.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one media library: the count, the filter, the rows and the empty state are one tree"
+)]
 pub fn MediaLibraryPage(
     #[prop(into)] items: Signal<Vec<MediaItem>>,
     #[prop(into)] filter: Signal<Option<MediaUsage>>,

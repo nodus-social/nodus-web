@@ -739,10 +739,10 @@ pub fn MediaTray(
                         event.prevent_default();
                         event.stop_propagation();
                         #[cfg(target_arch = "wasm32")]
-                        if let Some(on_upload) = on_upload {
-                            if let Some(file) = first_dropped_file(&event) {
-                                read_dropped_file(file, on_upload);
-                            }
+                        if let Some(on_upload) = on_upload
+                            && let Some(file) = first_dropped_file(&event)
+                        {
+                            read_dropped_file(file, on_upload);
                         }
                         #[cfg(not(target_arch = "wasm32"))]
                         let _ = (&event, on_upload);

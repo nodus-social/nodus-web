@@ -22,6 +22,10 @@ pub struct Spread {
 impl Spread {
     /// How many pages this spread shows.
     #[must_use]
+    #[expect(
+        clippy::len_without_is_empty,
+        reason = "a spread always holds at least one page, so is_empty would always be false"
+    )]
     pub fn len(self) -> usize {
         if self.second_page.is_some() { 2 } else { 1 }
     }
@@ -145,7 +149,7 @@ mod tests {
 
     #[test]
     fn no_attachments_are_no_image_spreads() {
-        assert!(pairs(0).is_empty());
+        assert_eq!(pairs(0), Vec::new());
     }
 
     #[test]

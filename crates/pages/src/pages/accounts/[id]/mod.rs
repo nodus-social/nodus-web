@@ -43,6 +43,10 @@ pub struct ProfileBanners {
     clippy::needless_pass_by_value,
     reason = "a Leptos component receives its props by value"
 )]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one profile page: the header, the tabs and the status list are one tree"
+)]
 pub fn ProfilePage(
     /// The account this page is about.
     account: Account,
@@ -456,7 +460,6 @@ fn default_card(status: Status, age_of: Option<Callback<String, String>>) -> Any
 mod tests {
     use leptos::prelude::{Owner, RenderHtml as _, Signal};
     use nodus_client_core::model::{Account, MovedAccount};
-    use std::sync::Arc;
 
     use super::{ProfilePage, ProfilePageProps};
 
@@ -640,7 +643,7 @@ mod tests {
     #[test]
     fn the_owner_gets_one_door_into_settings_and_no_controls_on_the_page() {
         let html = render_owned_profile();
-        assert!(html.contains(r#"data-profile-owner-door"#), "{html}");
+        assert!(html.contains(r"data-profile-owner-door"), "{html}");
         assert_eq!(
             html.matches(r#"href="/settings/profile""#).count(),
             1,

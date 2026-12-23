@@ -10,6 +10,10 @@ use crate::components::panel::Panel;
 
 /// The mail domains this instance refuses.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one mail-domain page: the list, the empty state and the add form are one tree"
+)]
 pub fn EmailDomainsPage(
     /// The blocks this instance holds.
     #[prop(into)]

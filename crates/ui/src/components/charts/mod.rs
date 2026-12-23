@@ -109,14 +109,11 @@ pub fn Chart(
     #[cfg(not(target_arch = "wasm32"))]
     let _ = attempt;
 
-    let empty_text = Signal::derive({
-        let empty = empty.clone();
-        move || {
-            spec.get()
-                .filter(Spec::is_empty)
-                .map(|_| empty.clone())
-                .unwrap_or_default()
-        }
+    let empty_text = Signal::derive(move || {
+        spec.get()
+            .filter(Spec::is_empty)
+            .map(|_| empty.clone())
+            .unwrap_or_default()
     });
 
     view! {
@@ -215,7 +212,9 @@ fn mount(
             return;
         };
         if let Some(mounted) = handle.get_value() {
-            if crate::script::call_method(&mounted, "update", &[object.clone()]).is_some() {
+            if crate::script::call_method(&mounted, "update", std::slice::from_ref(&object))
+                .is_some()
+            {
                 set_failed.set(false);
                 return;
             }

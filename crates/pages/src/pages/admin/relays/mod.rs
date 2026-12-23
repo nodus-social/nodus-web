@@ -61,6 +61,10 @@ impl RelayRow {
 
 /// Relays this instance follows, and the two verbs that change the list.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one relay page: the list, the empty state and the add form are one tree"
+)]
 pub fn RelaysPage(
     /// The relays this instance holds, as the caller last read them.
     #[prop(into)]

@@ -141,6 +141,14 @@ pub struct WarningNotice {
 
 /// Account list, its search row, and the detail of the account a moderator picked.
 #[component]
+#[expect(
+    clippy::implicit_hasher,
+    reason = "the page reads a row map built by the caller with the default hasher"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one account list: the filters, bulk bar, rows, detail panel and warning form are one tree"
+)]
 pub fn AccountsPage(
     /// The accounts, as the caller last read them.
     #[prop(into)]
@@ -396,8 +404,10 @@ pub fn AccountsPage(
                     if let Some(on_query) = on_query {
                         // Every filter cleared, and the page size kept: this is the door
                         // back to the whole directory, not a search with an empty box.
-                        let mut next = AdminAccountQuery::default();
-                        next.limit = query.get_untracked().limit;
+                        let next = AdminAccountQuery {
+                            limit: query.get_untracked().limit,
+                            ..AdminAccountQuery::default()
+                        };
                         on_query.run(next);
                     }
                 }
@@ -480,7 +490,7 @@ pub fn AccountsPage(
         <Show when=move || detail.get().is_some()>
             {move || match detail.get() {
                 Some(open) => detail_panel(
-                    open,
+                    &open,
                     on_close,
                     on_action,
                     on_staff,
@@ -629,7 +639,7 @@ pub fn AccountsPage(
                             }>
                                 {warning_form(
                                     id,
-                                    warn_name.clone(),
+                                    &warn_name,
                                     presets,
                                     warning_text,
                                     warning_preset,
@@ -674,8 +684,13 @@ pub fn AccountsPage(
 }
 
 /// The picked account: its numbers, its notes, and every decision.
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "the panel draws the opened account's facts and decisions in one tree"
+)]
 fn detail_panel(
-    open: AccountDetail,
+    open: &AccountDetail,
     on_close: Option<Callback<()>>,
     on_action: Option<Callback<(String, ModerationAction, String)>>,
     on_staff: Option<Callback<(String, bool)>>,
@@ -976,9 +991,13 @@ fn role_cell(
 /// There is no "send quietly" switch because the instance has none: `warn` writes the
 /// notification and the strike in one call, so the form says that instead of pretending the
 /// two could be separated.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the form takes the row's id, label and signals directly"
+)]
 fn warning_form(
     id: StoredValue<String>,
-    name: String,
+    name: &str,
     presets: Signal<Vec<WarningPreset>>,
     text: RwSignal<String>,
     preset: RwSignal<Option<String>>,

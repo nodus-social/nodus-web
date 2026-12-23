@@ -7,6 +7,10 @@ use crate::components::panel::Panel;
 
 /// Every announcement, with publishing controls.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one announcements page: the list, the composer and the status banner are one tree"
+)]
 pub fn AnnouncementsPage(
     /// The announcements, as the caller last read them.
     #[prop(into)]

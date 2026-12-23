@@ -553,10 +553,10 @@ pub fn RouteView(
     // list) draws the screen as it always did: the answer is missing, not negative.
     let at = nodus_ui::capabilities::serves();
     let answer = at.get_untracked();
-    if let Some(surface) = surface_of(&route) {
-        if !nodus_ui::capabilities::admits(answer.as_ref(), surface) {
-            return view! { <nodus_ui::UnsupportedSurface surface=surface/> }.into_any();
-        }
+    if let Some(surface) = surface_of(&route)
+        && !nodus_ui::capabilities::admits(answer.as_ref(), surface)
+    {
+        return view! { <nodus_ui::UnsupportedSurface surface=surface/> }.into_any();
     }
     if let Some(body) = runtime.body(&route) {
         return body().into_any();
@@ -667,7 +667,7 @@ pub fn RouteView(
                     <crate::route::screens::profile::ProfileScreen
                         runtime
                         host
-                        name=id.to_owned()
+                        name=id.clone()
                         card
                     />
                 }
@@ -811,6 +811,10 @@ fn surface_of(route: &Route) -> Option<nodus_ui::capabilities::Surface> {
 }
 
 #[component]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a Leptos component receives its props by value"
+)]
 pub(crate) fn TimelineScreen(
     runtime: Arc<dyn Runtime>,
     kind: TimelineKind,

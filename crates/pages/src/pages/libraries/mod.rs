@@ -218,6 +218,10 @@ pub fn LibrariesPage(
 
 /// The reader: the cover, or the current spread, or the strip.
 #[component]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a Leptos component receives its props by value"
+)]
 pub fn LibraryReader(
     /// The library being read.
     library: LibraryView,
@@ -280,10 +284,6 @@ fn metadata_screen(library: &LibraryView) -> AnyView {
 }
 
 /// The strip: one scroll container, zero gaps, folders flattened into one run.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the reader passes its handlers through one seam"
-)]
 fn strip_screen(
     library: &LibraryView,
     at: Signal<At>,
@@ -425,7 +425,7 @@ fn pages_screen(
                         let name = name.get_value();
                         chapters.get(spread.chapter).cloned().map_or_else(
                             || ().into_any(),
-                            |chapter| spread_view(&chapter, spread, starts.get_value(), &name),
+                            |chapter| spread_view(&chapter, spread, &starts.get_value(), &name),
                         )
                     }
                 }}
@@ -469,7 +469,7 @@ fn cover_view(cover: Option<PageImage>, on_nav: Option<Callback<Nav>>) -> AnyVie
 }
 
 /// One spread, drawn in reading order: page 0 sits on the right for RTL.
-fn spread_view(chapter: &Chapter, spread: Spread, starts: Vec<usize>, library: &str) -> AnyView {
+fn spread_view(chapter: &Chapter, spread: Spread, starts: &[usize], library: &str) -> AnyView {
     let start = starts.get(spread.chapter).copied().unwrap_or(0);
     let first = chapter.pages.get(spread.first_page);
     let second = spread.second_page.and_then(|page| chapter.pages.get(page));

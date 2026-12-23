@@ -87,7 +87,7 @@ pub fn NotificationsView() -> impl IntoView {
 
             <ul class="flex flex-col gap-3">
                 <For each=move || groups.get() key=|group| group.key.clone() let:group>
-                    <NoticeRow group=group seen=seen.clone() />
+                    <NoticeRow group=group seen=seen />
                 </For>
             </ul>
 
@@ -401,7 +401,6 @@ fn ModerationBox(notice_id: String, moderation: Moderation) -> impl IntoView {
             })}
 
             {move || {
-                let send = send.clone();
                 can_appeal.get().then(|| {
                     view! {
                         <button

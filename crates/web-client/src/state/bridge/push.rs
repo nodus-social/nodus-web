@@ -455,7 +455,7 @@ mod tests {
     #[test]
     fn alerts_round_trip_by_wire_name() {
         let mut alerts = Alerts::default();
-        assert_eq!(alerts.get("reblog"), true);
+        assert!(alerts.get("reblog"));
         alerts.set("reblog", false);
         assert!(!alerts.get("reblog"));
         assert!(alerts.get("mention"));

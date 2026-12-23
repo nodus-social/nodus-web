@@ -29,7 +29,7 @@ struct Allow {
 
 #[test]
 fn no_all_caps_micro_labels() {
-    let violations = scan(|path, line| {
+    let violations = scan(|_, line| {
         if is_comment(line) {
             return None;
         }
@@ -43,7 +43,7 @@ fn no_all_caps_micro_labels() {
 
 #[test]
 fn no_hard_coded_pixel_font_sizes() {
-    let violations = scan(|path, line| {
+    let violations = scan(|_, line| {
         if is_comment(line) {
             return None;
         }
@@ -55,7 +55,7 @@ fn no_hard_coded_pixel_font_sizes() {
 
 #[test]
 fn labels_do_not_end_with_a_period() {
-    let violations = scan(|path, line| {
+    let violations = scan(|_, line| {
         if is_comment(line) || !is_label_line(line) {
             return None;
         }
@@ -201,10 +201,11 @@ fn has_px_font_size(line: &str) -> bool {
             return false;
         };
         let value = &rest[..end];
-        if let Some(number) = value.strip_suffix("px") {
-            if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit() || c == '.') {
-                return true;
-            }
+        if let Some(number) = value.strip_suffix("px")
+            && !number.is_empty()
+            && number.chars().all(|c| c.is_ascii_digit() || c == '.')
+        {
+            return true;
         }
     }
     false

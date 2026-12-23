@@ -272,6 +272,10 @@ pub(crate) async fn read_page(
     read_page_with_style(client, assets, session_host, acct, staff, path, query, None).await
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one route reader threads the request facts and the session style to every screen"
+)]
 pub(crate) async fn read_page_with_style(
     client: &Client,
     assets: &document::Assets,
@@ -414,6 +418,10 @@ pub fn render_account(
 }
 
 #[must_use]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one account renderer needs the request facts, profile data, style, and cursor"
+)]
 pub fn render_account_with_style(
     assets: &document::Assets,
     acct: &str,
@@ -1249,7 +1257,7 @@ mod painting {
             "{html}"
         );
         assert!(
-            html.contains("What this server says about itself, and this app's sync and feeds."),
+            html.contains("What this server says about itself, and this app’s sync and feeds."),
             "{html}"
         );
         assert!(!html.contains(">Settings</h1>"), "{html}");

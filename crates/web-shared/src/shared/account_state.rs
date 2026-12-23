@@ -476,7 +476,7 @@ mod tests {
     fn a_second_401_is_a_failure_and_says_the_site_copy_was_not_saved() {
         assert_eq!(style_sync_step(0, 401), StyleSyncStep::AnnounceAndRetry);
         assert_eq!(style_sync_step(1, 401), StyleSyncStep::Failed);
-        assert!(STYLE_NOT_ON_SITE.contains("the site's copy was not saved"));
+        assert!(STYLE_NOT_ON_SITE.contains("the site’s copy was not saved"));
         assert!(STYLE_NOT_ON_SITE.contains("first paint still show the previous one"));
     }
 
@@ -577,7 +577,7 @@ mod tests {
         assert_eq!(announcements, 1, "the session is announced exactly once");
         let sentence = result.expect_err("both answers refused the style");
         assert!(
-            sentence.contains("the site's copy was not saved")
+            sentence.contains("the site’s copy was not saved")
                 && sentence.contains("first paint still show the previous one"),
             "the sentence names what did not happen: {sentence}"
         );

@@ -314,6 +314,10 @@ pub struct BlockImportReport {
 /// moderator is agreeing to. A list that changed after the check clears the report, so the
 /// numbers on screen always describe the text beside them.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one import screen: the controls, the check report and the apply are one tree"
+)]
 pub fn BlockListPage(
     /// The list as typed or pasted.
     #[prop(into)]
@@ -526,6 +530,10 @@ impl BlockSubscriptionRow {
 /// that the instance still expects the list, and its `last_error` is the only place the
 /// reason survives. Deleting the row is how following stops; a failure alone is not.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one subscription page: the table, the empty state and the add form are one tree"
+)]
 pub fn BlockSubscriptionsPage(
     /// The subscriptions as the caller last read them.
     #[prop(into)]

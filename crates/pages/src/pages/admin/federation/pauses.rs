@@ -104,6 +104,10 @@ pub struct DomainPauseDraft {
 /// One panel rather than a form above a list: the form is above the list it adds to, and
 /// the lift is on the row it lifts, because the domain is already in the row.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pause page: the list, the add form and the lift confirmation are one tree"
+)]
 pub fn DomainPausesPage(
     /// The rows as the caller last read them, expired ones included.
     #[prop(into)]

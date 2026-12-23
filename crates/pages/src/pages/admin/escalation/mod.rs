@@ -115,7 +115,7 @@ fn action_line(action: &str) -> &'static str {
 /// How long one rung lasts, in a sentence.
 fn duration_line(step: &Step) -> String {
     match (is_timed(&step.action), step.duration_days) {
-        (true, Some(days)) if days == 1 => " for 1 day".to_owned(),
+        (true, Some(1)) => " for 1 day".to_owned(),
         (true, Some(days)) => format!(" for {days} days"),
         (true, None) => " with no end date".to_owned(),
         (false, _) => String::new(),
@@ -169,6 +169,10 @@ fn named_step(error: &str) -> Option<usize> {
 
 /// The escalation policy: the switch, the window, and the ladder.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one policy page: the switch, the window and the ladder are one tree"
+)]
 pub fn EscalationPage(
     /// The policy as the instance last answered it.
     #[prop(into)]

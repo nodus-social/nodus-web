@@ -241,7 +241,7 @@ fn preview_text(html: &str) -> String {
                 }
             }
             _ if in_tag => {}
-            '&' => text.push_str("&"),
+            '&' => text.push('&'),
             _ => text.push(character),
         }
     }

@@ -478,7 +478,7 @@ mod tests {
 
         assert!(html.contains(r##"href="#main""##));
         assert!(html.contains("Skip to content"));
-        assert!(html.contains(r##"id="main""##));
+        assert!(html.contains(r#"id="main""#));
         assert!(html.contains(r#"tabindex="-1""#));
         // The bypass has to come before the rail's links, or it is the same tab order.
         let skip = html.find("Skip to content").expect("skip link");

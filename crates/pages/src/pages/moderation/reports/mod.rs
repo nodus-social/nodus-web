@@ -77,6 +77,10 @@ impl ReportQuery {
 
 /// The report queue.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one report queue: the filters, bulk bar, rows and detail panel are one tree"
+)]
 pub fn ReportsPage(
     /// The reports, in the server's order.
     #[prop(into)]
@@ -365,7 +369,7 @@ fn state_button(
             disabled=on_query.is_none()
             on:click=move |_| {
                 let mut next = submit();
-                next.state = value.to_owned();
+                value.clone_into(&mut next.state);
                 applied.set_value(next.clone());
                 if let Some(on_query) = on_query {
                     on_query.run(next);
@@ -378,6 +382,12 @@ fn state_button(
 }
 
 /// One row of the queue.
+#[expect(
+    clippy::needless_pass_by_value,
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "one report row: its tick, summary, forwarding controls and refusal are one tree"
+)]
 fn row(
     report: Report,
     age_of: Option<Callback<String, String>>,
@@ -563,6 +573,11 @@ fn row(
 }
 
 /// The detail of one report, with the decisions the server supports for its state.
+#[expect(
+    clippy::needless_pass_by_value,
+    clippy::too_many_lines,
+    reason = "one report detail: the facts and every state-dependent decision are one tree"
+)]
 fn detail(
     report: Report,
     age_of: Option<Callback<String, String>>,

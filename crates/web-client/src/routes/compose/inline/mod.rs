@@ -126,7 +126,6 @@ pub fn InlineComposer(
     let editor: ChildrenFn = {
         let text = draft.text;
         let query = draft.emoji_query;
-        let submit = submit;
         Arc::new(move || {
             view! {
                 <nodus_ui::Relative>

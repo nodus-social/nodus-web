@@ -136,6 +136,10 @@ fn call_method(
 /// after mounting (it is fetched), the editor is told, because a shortcode typed a moment
 /// ago should become a picture without a reload.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one editor mount: the frame loop, cleanup and the two late-arrival effects are one tree"
+)]
 pub fn RichEditor(
     text: ReadSignal<String>,
     set_text: WriteSignal<String>,

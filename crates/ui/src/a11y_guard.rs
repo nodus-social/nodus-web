@@ -28,13 +28,13 @@ fn every_input_has_an_accessible_name() {
             if has_aria_name(&block) {
                 continue;
             }
-            if let Some(id) = attribute(&block, "id") {
-                if source.lines().any(|other| {
+            if let Some(id) = attribute(&block, "id")
+                && source.lines().any(|other| {
                     other.contains("<label")
                         && attribute(other, "for").is_some_and(|target| target == id)
-                }) {
-                    continue;
-                }
+                })
+            {
+                continue;
             }
             if wrapped_in_label(&lines, index) {
                 continue;

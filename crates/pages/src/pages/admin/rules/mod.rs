@@ -33,6 +33,10 @@ impl RuleRow {
 
 /// The instance's rules, with the one being edited and the one about to be deleted.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one rules page: the list, the editor and the dry-run form are one tree"
+)]
 pub fn RulesPage(
     /// The rules, in the instance's order.
     #[prop(into)]

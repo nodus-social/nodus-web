@@ -91,6 +91,10 @@ pub trait ComposerRuntime: Send + Sync + 'static {
 
 /// The composer both paints share: the browser hydrates the host's nodes into it.
 #[component]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a Leptos component receives its props by value"
+)]
 pub fn LiveComposer(
     runtime: Arc<dyn ComposerRuntime>,
     /// The writing surface. ProseMirror in the browser; the same box, empty, on the host.

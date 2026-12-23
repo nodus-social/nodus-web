@@ -57,6 +57,10 @@ impl Role {
 
 /// What the console may show this account, as the instance last answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "the variants are answers about staff standing; NotStaff is the instance's word for a role refusal"
+)]
 pub enum Staff {
     /// A staff account holding a grant the instance accepted: the panels work.
     ///

@@ -93,6 +93,10 @@ fn type_label(mime: &str) -> String {
 
 /// The drive screen.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one drive screen: the folder list, file table, dialogs and upload are one tree"
+)]
 pub fn DrivePage(
     /// Deduplicated bytes the drive holds.
     #[prop(into)]

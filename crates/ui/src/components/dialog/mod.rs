@@ -117,14 +117,13 @@ mod focus {
     }
 
     fn focus_initial(id: Option<String>, panel: Option<web_sys::HtmlDivElement>) {
-        if let Some(id) = id {
-            if let Some(element) = document()
+        if let Some(id) = id
+            && let Some(element) = document()
                 .and_then(|document| document.get_element_by_id(&id))
                 .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-            {
-                let _ = element.focus();
-                return;
-            }
+        {
+            let _ = element.focus();
+            return;
         }
         if let Some(panel) = panel {
             let _ = panel.focus();
@@ -149,12 +148,12 @@ mod focus {
     }
 
     fn trap(event: &web_sys::KeyboardEvent, panel: &web_sys::HtmlDivElement) {
-        let Ok(list) = panel.query_selector_all(FOCUSABLE) else {
+        let Ok(nodes) = panel.query_selector_all(FOCUSABLE) else {
             return;
         };
         let mut items = Vec::new();
-        for index in 0..list.length() {
-            let Some(element) = list
+        for index in 0..nodes.length() {
+            let Some(element) = nodes
                 .item(index)
                 .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok())
             else {

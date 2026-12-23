@@ -385,10 +385,10 @@ pub fn SessionBanner(
     // the route landing at the top of the document.
     #[cfg(target_arch = "wasm32")]
     Effect::new(move |_| {
-        if target.get() {
-            if let Some(element) = host.get() {
-                element.scroll_into_view();
-            }
+        if target.get()
+            && let Some(element) = host.get()
+        {
+            element.scroll_into_view();
         }
     });
 
@@ -736,7 +736,7 @@ fn NavItems(
     let shown = Signal::derive(move || {
         served_entries(
             items.get(),
-            at.get(),
+            at.get().as_ref(),
             editor.is_some_and(StyleEditor::is_active),
         )
     });
@@ -758,7 +758,7 @@ fn NavItems(
 #[must_use]
 fn served_entries(
     items: Vec<NavItemConfig>,
-    at: Option<crate::capabilities::Capabilities>,
+    at: Option<&crate::capabilities::Capabilities>,
     editing: bool,
 ) -> Vec<NavItemConfig> {
     if editing {
@@ -768,7 +768,7 @@ fn served_entries(
         .into_iter()
         .filter(|item| {
             crate::capabilities::Surface::of_path(&item.path)
-                .is_none_or(|surface| crate::capabilities::admits(at.as_ref(), surface))
+                .is_none_or(|surface| crate::capabilities::admits(at, surface))
         })
         .collect()
 }
@@ -850,7 +850,7 @@ fn NavRailCard(
     let at = crate::capabilities::serves();
     let shown = Signal::derive(move || {
         section_is_drawn(
-            !served_entries(items.get(), at.get(), editing.get()).is_empty(),
+            !served_entries(items.get(), at.get().as_ref(), editing.get()).is_empty(),
             editing.get(),
         )
     });

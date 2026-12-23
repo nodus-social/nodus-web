@@ -163,7 +163,9 @@ mod tests {
         PublishedGutterBanner, PublishedGutterBannerProps, PublishedTopBanner,
         PublishedTopBannerProps,
     };
-    use crate::session_style::{BannerRegion, BannerRegionKind, ImageSlot, PublishedStyle};
+    use crate::session_style::{
+        BannerRegion, BannerRegionKind, ImageSlot, PublishedStyle, SplitDirection,
+    };
 
     fn slot(url: &str, sensitive: bool) -> ImageSlot {
         let mut slot = ImageSlot::new(url, Some("A banner"), None).expect("the test URL is safe");
@@ -237,7 +239,7 @@ mod tests {
         // The page above the card draws the top banner only, never the sides.
         let page = top(PublishedStyle {
             left: BannerRegion {
-                split: Default::default(),
+                split: SplitDirection::default(),
                 hidden: false,
                 slots: vec![slot("https://cdn.example/left.png", false)],
             },

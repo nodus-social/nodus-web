@@ -131,7 +131,15 @@ impl SettingsSection {
     #[must_use]
     pub const fn gate(self) -> Option<Feature> {
         match self {
-            Self::Account | Self::Profile | Self::Appearance | Self::Instance => None,
+            // Account, Profile, Appearance and Instance are the shell's own forms.
+            // TODO(owner: backend): the published `tags` name means follow/unfollow of a
+            // tag, not the featured-tags list; `featured_tags` is not published yet, so
+            // FeaturedTags stays ungated too.
+            Self::Account
+            | Self::Profile
+            | Self::Appearance
+            | Self::Instance
+            | Self::FeaturedTags => None,
             // The policy endpoint is published as `notification_settings`; a server that
             // omits the name gets the page's explanation instead of controls that cannot
             // save.
@@ -142,9 +150,6 @@ impl SettingsSection {
             Self::Blocked => Some(Feature::Blocks),
             Self::DomainBlocks => Some(Feature::DomainBlocks),
             Self::Lists => Some(Feature::Lists),
-            // TODO(owner: backend): the published `tags` name means follow/unfollow of a
-            // tag, not the featured-tags list; `featured_tags` is not published yet.
-            Self::FeaturedTags => None,
             Self::Sessions => Some(Feature::Sessions),
             Self::TwoFactor => Some(Feature::TwoFactor),
             Self::Export => Some(Feature::Exports),

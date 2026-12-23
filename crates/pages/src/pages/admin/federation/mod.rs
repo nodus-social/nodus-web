@@ -157,6 +157,10 @@ pub fn stop_line(row: &Delivery) -> String {
 
 /// The delivery queue, its filters, and the two ways to retry.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one delivery queue: the filters, the table and the retry actions are one tree"
+)]
 pub fn DeliveriesPage(
     /// The rows on the page, newest first.
     #[prop(into)]

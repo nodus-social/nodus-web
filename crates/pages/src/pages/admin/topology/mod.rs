@@ -49,17 +49,21 @@ pub fn bytes(count: u64) -> String {
     const KIB: f64 = 1024.0;
     const MIB: f64 = KIB * 1024.0;
     const GIB: f64 = MIB * 1024.0;
-    let count = count as f64;
-    if count >= GIB {
-        return format!("{:.1} GiB", count / GIB);
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a byte count is displayed in binary units, not compared exactly"
+    )]
+    let size = count as f64;
+    if size >= GIB {
+        return format!("{:.1} GiB", size / GIB);
     }
-    if count >= MIB {
-        return format!("{:.0} MiB", count / MIB);
+    if size >= MIB {
+        return format!("{:.0} MiB", size / MIB);
     }
-    if count >= KIB {
-        return format!("{:.0} KiB", count / KIB);
+    if size >= KIB {
+        return format!("{:.0} KiB", size / KIB);
     }
-    format!("{} B", count as u64)
+    format!("{count} B")
 }
 
 fn fact(label: &str, value: String) -> impl IntoView {
@@ -84,6 +88,10 @@ fn work_of(name: &str) -> Option<&'static str> {
     }
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the card paints owned clones into a view that outlives the loop item"
+)]
 fn node_card(
     node: TopologyNode,
     on_open: Option<Callback<String>>,
@@ -157,6 +165,10 @@ fn node_card(
     }
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the line paints owned clones into a view that outlives the loop item"
+)]
 fn log_line(entry: NodeLog) -> impl IntoView {
     let when = entry
         .timestamp
@@ -180,6 +192,10 @@ fn log_line(entry: NodeLog) -> impl IntoView {
 
 /// Every node the instance knows about, and the log of the one that was opened.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one topology page: the node cards, the log drawer and its filters are one tree"
+)]
 pub fn TopologyPage(
     /// The last answer, if there is one.
     #[prop(into)]

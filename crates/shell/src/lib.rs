@@ -152,6 +152,10 @@ pub struct ShellSeed {
 /// `route` is the screen the address names; `runtime` answers its reads. `on_home` is a
 /// browser action and changes no markup, so the host passes `None`.
 #[component]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a Leptos component receives its props by value"
+)]
 pub fn ShellPage(
     seed: ShellSeed,
     runtime: Arc<dyn Runtime>,

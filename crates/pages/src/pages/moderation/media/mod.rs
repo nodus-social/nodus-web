@@ -96,6 +96,10 @@ fn attachment_line(id: &str, content_type: &str) -> String {
 
 /// The quarantine work list.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one quarantine queue: the rows, the decision form and the confirmations are one tree"
+)]
 pub fn MediaPage(
     /// The attachments the instance says a set caught, in the order it sent them.
     #[prop(into)]

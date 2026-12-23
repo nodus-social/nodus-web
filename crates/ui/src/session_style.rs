@@ -2794,7 +2794,7 @@ mod tests {
         let editor = StyleEditor::new(RwSignal::new(style), RwSignal::new(true));
         editor.drag_picture(BannerRegionKind::Left, 0);
         assert!(editor.drop_on_collection());
-        assert!(editor.draft().get_untracked().left.slots.is_empty());
+        assert_eq!(editor.draft().get_untracked().left.slots, Vec::new());
         assert!(editor.take_drag().is_none());
         // A collection picture dragged onto the shelf is already home: nothing to remove.
         editor.drag_library(LibraryPicture {

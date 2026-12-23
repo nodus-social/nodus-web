@@ -7,6 +7,10 @@ use crate::components::panel::Panel;
 
 /// One page of the log, newest first, with the filter that produced it.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one audit page: the filters, the table and the export share one tree"
+)]
 pub fn AuditPage(
     /// The rows, as the caller last read them.
     #[prop(into)]

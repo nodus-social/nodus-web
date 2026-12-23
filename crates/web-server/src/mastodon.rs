@@ -398,6 +398,34 @@ impl Client {
     }
 }
 
+/// Hosts this process has seen answer the styling endpoint.
+fn keeps_styling(host: &str) -> bool {
+    styling_table()
+        .lock()
+        .map(|known| known.get(host).copied().unwrap_or(true))
+        .unwrap_or(true)
+}
+
+fn remember_styling(host: &str) {
+    if let Ok(mut known) = styling_table().lock() {
+        known.insert(host.to_owned(), true);
+    }
+}
+
+fn forget_styling(host: &str) {
+    if let Ok(mut known) = styling_table().lock() {
+        known.insert(host.to_owned(), false);
+    }
+}
+
+/// Whether each host keeps session styling. `true` until it says otherwise, because the
+/// first page of a new host has to ask to find out.
+fn styling_table() -> &'static std::sync::Mutex<std::collections::HashMap<String, bool>> {
+    static TABLE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, bool>>> =
+        std::sync::OnceLock::new();
+    TABLE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -615,32 +643,4 @@ mod tests {
             "expected root cause to be preserved in transport error, got: {err}"
         );
     }
-}
-
-/// Hosts this process has seen answer the styling endpoint.
-fn keeps_styling(host: &str) -> bool {
-    styling_table()
-        .lock()
-        .map(|known| known.get(host).copied().unwrap_or(true))
-        .unwrap_or(true)
-}
-
-fn remember_styling(host: &str) {
-    if let Ok(mut known) = styling_table().lock() {
-        known.insert(host.to_owned(), true);
-    }
-}
-
-fn forget_styling(host: &str) {
-    if let Ok(mut known) = styling_table().lock() {
-        known.insert(host.to_owned(), false);
-    }
-}
-
-/// Whether each host keeps session styling. `true` until it says otherwise, because the
-/// first page of a new host has to ask to find out.
-fn styling_table() -> &'static std::sync::Mutex<std::collections::HashMap<String, bool>> {
-    static TABLE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, bool>>> =
-        std::sync::OnceLock::new();
-    TABLE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }

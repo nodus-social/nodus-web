@@ -15,6 +15,10 @@ use crate::components::panel::Panel;
 
 /// Blocked domains, with an add form.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one block page: the list, the import form and the severity controls are one tree"
+)]
 pub fn FederationPage(
     /// The blocks this instance holds, as the caller last read them.
     #[prop(into)]
@@ -361,6 +365,10 @@ pub struct RemoteAccountDraft {
 /// the action, the reason and the expiry all belong to the account in that row, and a shared
 /// form would need a selection first and a way to tell which row it applied to after.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one remote account page: the filters, the rows and their controls are one tree"
+)]
 pub fn RemoteAccountsPage(
     /// The rows as the caller last read them.
     #[prop(into)]

@@ -29,6 +29,10 @@ pub fn state_label(state: FlagState) -> &'static str {
 
 /// The scanner review queue.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one flag queue: the filters, the rows and their controls are one tree"
+)]
 pub fn FlagsPage(
     /// The flags the server sent, newest first.
     #[prop(into)]

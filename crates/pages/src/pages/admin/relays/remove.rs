@@ -42,10 +42,10 @@ pub fn RemoveDialog(
         )
     };
     let remove = move |_| {
-        if let Some(on_remove) = on_remove {
-            if let Some(relay) = confirming.get_untracked() {
-                on_remove.run(relay.id);
-            }
+        if let Some(on_remove) = on_remove
+            && let Some(relay) = confirming.get_untracked()
+        {
+            on_remove.run(relay.id);
         }
     };
 

@@ -16,10 +16,6 @@ use nodus_ui::icons::Icon;
 
 /// Application shell: the rail, and the screen the address bar asks for.
 #[component]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one arm per route: the match is the router, and splitting it hides a missing screen"
-)]
 pub(crate) fn App() -> impl IntoView {
     init();
     // Refreshes arrive on the SDK's own schedule; the views only render them.
@@ -147,7 +143,7 @@ pub(crate) fn App() -> impl IntoView {
             profile=profile
             // The rail's cards read the stores the rest of the app already filled; the
             // first visit asks for the two the site itself does not need.
-            sidebar=Signal::derive(move || crate::state::bridge::sidebar::data())
+            sidebar=Signal::derive(crate::state::bridge::sidebar::data)
             editor=Some(crate::state::bridge::style::editor())
             on_save=Some(on_save)
             on_cancel=Some(on_cancel)

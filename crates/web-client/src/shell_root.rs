@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use leptos::prelude::*;
 use nodus_ui::components::CardRenderer;
-use nodus_ui::session_style::SessionStyle;
 use wasm_bindgen::JsCast as _;
 
 use crate::router::{self, Route};
@@ -52,7 +51,7 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     let signed_in = RwSignal::new(seed.signed_in);
     let path = RwSignal::new(seed.path.clone());
     let sidebar = RwSignal::new(seed.sidebar.clone());
-    let style = RwSignal::new(seed.style.clone().unwrap_or_else(SessionStyle::default));
+    let style = RwSignal::new(seed.style.clone().unwrap_or_default());
     let profile = crate::app::rail_profile(seed.profile.clone());
 
     Effect::new(move |_| signed_in.set(live_signed_in.get()));

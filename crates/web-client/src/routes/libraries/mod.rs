@@ -179,7 +179,6 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
     });
 
     let on_zone = {
-        let set_chrome = set_chrome;
         Callback::new(move |zone: Zone| match zone {
             Zone::Next => on_nav.run(Nav::Next),
             Zone::Prev => on_nav.run(Nav::Prev),
@@ -260,7 +259,6 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
         )));
     };
     let on_up = {
-        let on_nav = on_nav;
         move |event: PointerEvent| {
             let Some((x, y, started)) = gesture.get_value() else {
                 return;
@@ -633,7 +631,7 @@ fn preload_next_two(scroll: &NodeRef<leptos::html::Div>) {
         let Ok(image) = node.dyn_into::<Element>() else {
             continue;
         };
-        if f64::from(image.get_bounding_client_rect().top()) >= bottom {
+        if image.get_bounding_client_rect().top() >= bottom {
             next.push(image);
             if next.len() == 2 {
                 break;

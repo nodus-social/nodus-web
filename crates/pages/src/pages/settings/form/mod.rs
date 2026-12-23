@@ -61,6 +61,10 @@ pub type ProfileImagePicker = Arc<dyn Fn(ProfileImage) -> AnyView + Send + Sync>
 
 /// The two pictures a profile carries, the profile picture and the banner.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one profile-images card: both pickers, their progress and the message are one tree"
+)]
 pub fn ProfileImages(
     /// The picture as the instance currently serves it; empty when there is none.
     #[prop(into)]

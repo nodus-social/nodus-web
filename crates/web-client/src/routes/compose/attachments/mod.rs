@@ -37,7 +37,7 @@ pub fn request_drive() {
         .and_then(|window| window.document())
         .and_then(|document| document.get_element_by_id(DRIVE_OPEN))
     {
-        if let Some(button) = element.dyn_into::<web_sys::HtmlElement>().ok() {
+        if let Ok(button) = element.dyn_into::<web_sys::HtmlElement>() {
             button.click();
         }
     }

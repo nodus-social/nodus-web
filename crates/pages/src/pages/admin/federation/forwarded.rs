@@ -150,6 +150,10 @@ pub fn ForwardedPage(
 }
 
 /// One forwarded report, on one line: which peer, which report, and what went wrong.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the row is consumed by the view that paints it"
+)]
 fn sent_row(row: Forward) -> impl IntoView {
     let day = row
         .created_at

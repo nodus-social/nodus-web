@@ -50,6 +50,10 @@ pub const MEASURES: [(&str, &str); 5] = [
 
 /// The dashboard.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one dashboard: the counts, measures, charts, scanners and alerts share one tree"
+)]
 pub fn OverviewPage(
     /// The last read of the instance's counts.
     #[prop(into)]
@@ -348,6 +352,10 @@ fn PerformancePanel(
     /// Asks for another window. `None` where nothing can be sent.
     on_range: Option<Callback<String>>,
 ) -> impl IntoView {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a report count is plotted, not compared exactly"
+    )]
     let reports_chart = Signal::derive(move || {
         stats.get().map(|stats| {
             Spec::new(
@@ -368,6 +376,10 @@ fn PerformancePanel(
             )
         })
     });
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a decision count is plotted, not compared exactly"
+    )]
     let decisions_chart = Signal::derive(move || {
         stats.get().map(|stats| {
             Spec::new(
@@ -562,6 +574,10 @@ fn metric(label: &str, value: i64) -> impl IntoView {
 
 /// A duration in the largest whole unit that keeps it readable.
 fn duration(seconds: f64) -> String {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a duration in whole seconds is displayed, rounded and clamped non-negative first"
+    )]
     let seconds = seconds.round().max(0.0) as i64;
     if seconds < 60 {
         format!("{seconds}s")

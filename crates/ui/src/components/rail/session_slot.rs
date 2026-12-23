@@ -53,10 +53,6 @@ pub(super) fn slot_image(slot: ImageSlot, class: &'static str) -> AnyView {
 /// Everything is built once and toggled with a class. The open panel lives in `open`, which
 /// the banner owns rather than this row, because `For` keys a row on its URL and replacing
 /// the picture therefore rebuilds the row: state kept down here would close itself.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the row is a join of the banner's signals; a struct would only rename them"
-)]
 pub(super) fn banner_slot(
     image: AnyView,
     kind: BannerRegionKind,
@@ -144,6 +140,7 @@ pub(super) fn banner_slot(
 /// worse than a refused one.
 #[expect(
     clippy::too_many_arguments,
+    clippy::too_many_lines,
     reason = "the panel shows the row's own state; bundling it into a struct would rename it"
 )]
 fn slot_editor(

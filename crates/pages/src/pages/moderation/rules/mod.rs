@@ -142,6 +142,10 @@ fn action_line(action: &str) -> &'static str {
 
 /// The rules list, the form that writes one, and the dry run that tests one.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one rules list: the rows, the editor and the dry-run form are one tree"
+)]
 pub fn RulesPage(
     /// Every rule the instance holds.
     #[prop(into)]

@@ -10,7 +10,7 @@ fn every_surface_names_its_own_capability_on_the_wire() {
     for surface in Surface::all() {
         assert_eq!(surface.name(), surface.capability().as_str(), "{surface:?}");
         let sharing = Surface::all()
-            .into_iter()
+            .iter()
             .filter(|other| other.capability() == surface.capability())
             .count();
         assert_eq!(sharing, 1, "{surface:?} shares its row");

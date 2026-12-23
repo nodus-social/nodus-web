@@ -192,7 +192,7 @@ fn key_from_control(event: &leptos::ev::KeyboardEvent) -> bool {
     {
         use wasm_bindgen::JsCast as _;
 
-        return event
+        event
             .target()
             .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
             .and_then(|element| {
@@ -201,7 +201,7 @@ fn key_from_control(event: &leptos::ev::KeyboardEvent) -> bool {
                     .ok()
                     .flatten()
             })
-            .is_some();
+            .is_some()
     }
     #[cfg(not(target_arch = "wasm32"))]
     {

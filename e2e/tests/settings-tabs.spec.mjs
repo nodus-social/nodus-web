@@ -105,7 +105,7 @@ test('the instance page heads itself with its own name, not the generic title', 
     .filter({ has: page.getByRole('heading', { level: 1, name: 'Instance', exact: true }) })
   await expect(banner).toBeVisible()
   await expect(banner).toContainText(
-    "What this server says about itself, and this app's sync and feeds.",
+    "What this server says about itself, and this app’s sync and feeds.",
   )
   // The word still names the area for assistive tech, through the sidebar's label.
   await expect(page.getByRole('heading', { level: 1, name: 'Settings', exact: true })).toHaveCount(

@@ -123,12 +123,10 @@ impl Section {
         match self {
             Self::Reports => Icon::Alert,
             Self::Appeals => Icon::Mail,
-            Self::Scans => Icon::Image,
-            Self::Media => Icon::Image,
+            Self::Scans | Self::Media => Icon::Image,
             Self::Accounts => Icon::Users,
             Self::Registrations => Icon::Check,
-            Self::Federation => Icon::Shield,
-            Self::Rules => Icon::Shield,
+            Self::Federation | Self::Rules => Icon::Shield,
         }
     }
 

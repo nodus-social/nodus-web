@@ -159,6 +159,10 @@ pub struct AppealDecision {
 
 /// The appeal queue.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one appeal queue: the filters, the rows and the decision form are one tree"
+)]
 pub fn AppealsPage(
     /// The appeals the server sent, in the order it sent them.
     #[prop(into)]

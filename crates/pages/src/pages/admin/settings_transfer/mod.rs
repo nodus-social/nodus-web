@@ -123,6 +123,10 @@ impl SettingsImportReport {
 /// deciding. So the dry run always comes first, its counts are what Apply agrees to, and a
 /// document with conflicts holds Apply shut until the box beside them is ticked.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one transfer screen: the export choices, the import document and the apply are one tree"
+)]
 pub fn SettingsTransferPage(
     /// The sections an export can ask for, and which are ticked.
     #[prop(into)]

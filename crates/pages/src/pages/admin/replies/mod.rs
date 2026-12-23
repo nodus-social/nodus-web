@@ -11,6 +11,10 @@ use crate::components::panel::Panel;
 
 /// The presets, and the one being written.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one preset page: the list, the editor and the status banner are one tree"
+)]
 pub fn RepliesPage(
     /// The presets this instance holds.
     #[prop(into)]

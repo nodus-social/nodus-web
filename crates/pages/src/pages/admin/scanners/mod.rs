@@ -81,6 +81,10 @@ pub struct ScannerDraft {
 
 /// The scanners this instance talks to.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one scanner page: the list, the add form and the status banner are one tree"
+)]
 pub fn ScannersPage(
     /// The scanners, as the console last read them.
     #[prop(into)]

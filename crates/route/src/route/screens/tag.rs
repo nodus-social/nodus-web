@@ -21,6 +21,10 @@ pub const NO_SUCH_TAG: &str = "This instance has no such tag.";
 
 /// The tag screen: header, follow toggle, timeline.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one tag screen: its header, follow verb and timeline are one tree"
+)]
 pub fn TagScreen(runtime: Arc<dyn Runtime>, name: String, card: CardRenderer) -> impl IntoView {
     let alive = crate::Alive::new();
     let tag = RwSignal::new(None::<Tag>);

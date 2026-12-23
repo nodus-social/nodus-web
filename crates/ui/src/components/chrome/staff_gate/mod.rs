@@ -37,6 +37,10 @@ pub enum StaffStanding {
 /// button is kept in place and disabled, which is what a paint with no session to ask
 /// against shows — it is never painted as if it would work.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one gate: the four answers and the section share one view tree"
+)]
 pub fn StaffGate(
     /// What the probe answered, or `None` while it is out.
     standing: Signal<Option<StaffStanding>>,
