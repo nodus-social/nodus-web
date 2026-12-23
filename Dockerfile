@@ -163,3 +163,9 @@ WORKDIR /var/lib/nodus
 
 EXPOSE 3000 8080
 ENTRYPOINT ["/usr/bin/tini", "--"]
+# Compose overrides the command for both services (`nodus-web` runs `nodus-web-server`,
+# `caddy` runs `caddy run`), so the default only serves a bare `docker run`: the shell
+# listens on 127.0.0.1:8080 by default, reads its bundle from /srv/nodus and keeps
+# sessions in /var/lib/nodus/sessions.json. A deployment still sets NODUS_LISTEN (the
+# compose service binds 0.0.0.0:3000) and NODUS_INSTANCE_HOST through the environment.
+CMD ["nodus-web-server"]

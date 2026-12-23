@@ -7,8 +7,15 @@
 # side. The Dockerfile lives in this repository as web/Dockerfile, and
 # web/Dockerfile.dockerignore trims the context.
 #
-# Pull requests build the image but do not log in or push. Pushes to main
-# and v* tags publish; `latest` moves only on the default branch.
+# Pull requests build the image but do not log in or push. Only runs on main or
+# v* tags (push or workflow_dispatch) publish; a dispatch on any other ref builds
+# without credentials. `latest` moves only on the default branch.
+#
+# The image is built for linux/amd64 only: the pinned prebuilt tools (trunk,
+# binaryen, @tailwindcss/oxide) are x86_64 releases.
+#
+# The Dockerfile's cache mounts speed up local warm builds, but GitHub-hosted CI
+# runs compile cold — BuildKit's GHA cache exports layers, not cache mounts.
 
 name: docker
 
@@ -25,7 +32,8 @@ permissions:
 
 concurrency:
   group: docker-${{ github.ref }}
-  cancel-in-progress: true
+  # Cancel superseded PR builds, but never a main or tag publish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   image:
@@ -54,7 +62,7 @@ jobs:
         uses: docker/setup-buildx-action@f7ce87c1d6bead3e36075b2ce75da1f6cc28aaca # v3.9.0
 
       - name: log in to GHCR
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
@@ -79,8 +87,9 @@ jobs:
         with:
           context: .
           file: web/Dockerfile
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+          platforms: linux/amd64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
