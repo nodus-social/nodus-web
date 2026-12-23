@@ -179,6 +179,18 @@
       "reason": "the side banners only exist at xl and up",
       "issue": "nodus-social/nodus-web#10",
       "documented": "2026-11-24"
+    },
+    {
+      "file": "web/e2e/tests/style-editor-drag.spec.mjs",
+      "title": "dragging a rail entry onto the next entry moves it after that entry",
+      "kind": "skip",
+      "projects": [
+        "tablet",
+        "phone"
+      ],
+      "reason": "the rail is drawn at xl and up",
+      "issue": "nodus-social/nodus-web#10",
+      "documented": "2026-12-23"
     }
   ]
 }

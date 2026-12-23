@@ -2342,6 +2342,11 @@ mod hidden_tests {
     fn a_card_moves_between_rails_without_leaving_the_list() {
         let mut style = SessionStyle::default();
         style.add_module(ModuleKind::LiveFeed, ModuleRail::Left);
+        style.add_module(ModuleKind::TrendingTags, ModuleRail::Right);
+        assert_eq!(
+            style.module_rail(ModuleKind::TrendingTags),
+            Some(ModuleRail::Right)
+        );
         assert_eq!(
             style.module_rail(ModuleKind::LiveFeed),
             Some(ModuleRail::Left)

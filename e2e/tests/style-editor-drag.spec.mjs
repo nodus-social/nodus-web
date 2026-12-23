@@ -39,7 +39,9 @@ test('dragging a rail entry onto the next entry moves it after that entry', asyn
   await expect(read.locator('[data-drop-says]').first()).toBeVisible()
   await page.mouse.up()
 
+  // Notifications is drawn as the bell above the categories, not as a row inside the
+  // read category, so only Home and Messages are draggable here.
   await expect
     .poll(() => read.locator('[data-nav-drag] span.truncate').allTextContents())
-    .toEqual(['Messages', 'Home', 'Notifications'])
+    .toEqual(['Messages', 'Home'])
 })
