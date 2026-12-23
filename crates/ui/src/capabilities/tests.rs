@@ -38,7 +38,6 @@ const SURFACES: &[(Surface, bool, bool, bool)] = &[
     (Surface::Feed, true, false, false),
     (Surface::Admin, true, true, true),
     (Surface::Moderation, true, true, true),
-    (Surface::Drive, true, false, true),
     (Surface::Lists, true, true, true),
     // Libraries are Nodus's own: neither probed baseline has the route at all.
     (Surface::Libraries, true, false, false),
@@ -80,7 +79,7 @@ const SURFACES: &[(Surface, bool, bool, bool)] = &[
 
 /// The three answers a gate has to hold for: our own list, and the two baselines the SDK
 /// probed. What the surfaces are worth is the point — a door the server serves is drawn, and
-/// nothing else is, on every row — the sixteen areas and the twenty-one pages inside the two
+/// nothing else is, on every row — the fifteen areas and the twenty-one pages inside the two
 /// staff ones.
 #[test]
 fn the_three_answers_gate_every_surface() {
@@ -115,13 +114,12 @@ fn the_three_answers_gate_every_surface() {
     }
 }
 
-/// The regression the completed vocabulary removes. While the enum could not spell these
-/// names, `served` answered `true` for them on both baselines, so a Misskey session drew
-/// bookmarks its server answers with a 404 and a Mastodon session drew a drive it has no
-/// route for. Both doors are gone, and both paths still name the surface, which is what
-/// makes the gate reach them.
+/// The regression the completed vocabulary removes. While the enum could not spell the name,
+/// `served` answered `true` for it on the Misskey baseline, so a Misskey session drew
+/// bookmarks its server answers with a 404. The door is gone, and the path still names the
+/// surface, which is what makes the gate reach it.
 #[test]
-fn a_misskey_session_draws_no_bookmarks_and_a_mastodon_session_no_drive() {
+fn a_misskey_session_draws_no_bookmarks() {
     let misskey = Capabilities::misskey();
     assert_eq!(
         Surface::of_path("/saved/bookmarks"),
@@ -129,11 +127,15 @@ fn a_misskey_session_draws_no_bookmarks_and_a_mastodon_session_no_drive() {
     );
     assert!(!Surface::Bookmarks.served(&misskey));
     assert!(!admits(Some(&misskey), Surface::Bookmarks));
+}
 
-    let mastodon = Capabilities::mastodon();
-    assert_eq!(Surface::of_path("/drive"), Some(Surface::Drive));
-    assert!(!Surface::Drive.served(&mastodon));
-    assert!(!admits(Some(&mastodon), Surface::Drive));
+/// A server that still lists the retired `drive` name is not an error: the name is ignored
+/// and the media library remains the only surface for the account's uploads.
+#[test]
+fn a_legacy_drive_feature_does_not_name_a_surface() {
+    let old = nodus(&["drive", "lists"]);
+    assert!(Surface::Lists.served(&old));
+    assert_eq!(Surface::of_path("/drive"), None);
 }
 
 /// Misskey's chat history serves direct conversations; the gate draws the Messages door
@@ -146,17 +148,17 @@ fn a_misskey_conversations_answer_draws_the_messages_door() {
     assert!(admits(Some(&misskey), Surface::Conversations));
 }
 
-/// A Nodus instance that serves lists but not the drive draws the first and explains the
+/// A Nodus instance that serves lists but not libraries draws the first and explains the
 /// second, and an answer nobody asked for yet hides nothing.
 #[test]
 fn an_absent_name_hides_its_door_and_unknown_hides_nothing() {
     let at = nodus(&["lists", "favourites", "notifications"]);
     assert!(Surface::Lists.served(&at));
-    assert!(!Surface::Drive.served(&at));
+    assert!(!Surface::Libraries.served(&at));
     // Nothing asked yet: the door stays, because a missing answer is not a refusal.
-    assert!(admits(None, Surface::Drive));
+    assert!(admits(None, Surface::Libraries));
     assert!(admits(Some(&at), Surface::Lists));
-    assert!(!admits(Some(&at), Surface::Drive));
+    assert!(!admits(Some(&at), Surface::Libraries));
 }
 
 /// A page inside an area the instance does serve, which it does not serve itself, draws one

@@ -791,6 +791,9 @@ impl NavLayout {
         if !safe_app_path(trimmed_path) {
             return Err("Favorite path must start with `/` and contain no spaces or `//`.");
         }
+        if is_retired_nav_path(trimmed_path) {
+            return Err("That page is no longer part of the app.");
+        }
         if let Some(existing) = self.items.iter_mut().find(|item| item.path == trimmed_path) {
             existing.label = clean_label;
             existing.pinned = true;
@@ -847,7 +850,11 @@ impl NavLayout {
             let id = sanitize_id(&item.id);
             let label = sanitize_text(&item.label, MAX_LABEL_LEN);
             let path = item.path.trim().to_owned();
-            if id.is_empty() || label.is_empty() || !safe_app_path(&path) {
+            if id.is_empty()
+                || label.is_empty()
+                || !safe_app_path(&path)
+                || is_retired_nav_path(&path)
+            {
                 continue;
             }
             if !seen.insert(id.clone()) {
@@ -1426,6 +1433,15 @@ fn parse_modules(value: Option<&Value>) -> Vec<PlacedModule> {
     modules
 }
 
+/// Whether `path` names a destination that has been removed from the app.
+///
+/// Stored navigation layouts can still carry a retired address; dropping it keeps a dead
+/// entry out of the rail instead of sending the reader through an old route.
+fn is_retired_nav_path(path: &str) -> bool {
+    let path = path.trim().trim_end_matches('/');
+    path == "/drive" || path.starts_with("/drive/")
+}
+
 /// Whether `path` is a safe in-app relative route path.
 #[must_use]
 pub fn safe_app_path(path: &str) -> bool {
@@ -1483,9 +1499,8 @@ pub struct StyleEditor {
     draft: RwSignal<SessionStyle>,
     active: RwSignal<bool>,
     dragging: RwSignal<Option<Dragged>>,
-    /// How a collection picture becomes a slot. A drive file has no public address until
-    /// the instance mints one, and only the browser can ask; the shell holds the door open
-    /// rather than the address.
+    /// How a collection picture becomes a slot. The bridge owns that translation; the
+    /// shell holds the door open rather than the address.
     library_placer: RwSignal<Option<Callback<(LibraryPicture, PictureTarget)>>>,
     /// A region a page asked the editor to open on, taken once when it does.
     focus: RwSignal<Option<BannerRegionKind>>,
@@ -1495,13 +1510,16 @@ pub struct StyleEditor {
 
 /// One picture in the account's own collection, ready to be dragged onto the page.
 ///
-/// `thumbnail` is what the tray draws; `id` names the drive file the drop has to resolve
-/// into a permanent address before it can be stored in the style.
+/// `thumbnail` is what the tray draws; `id` names the media attachment the drop resolves
+/// into a slot, and `media_url` is the attachment's permanent address when the server has
+/// already named one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibraryPicture {
-    /// The drive file's id.
+    /// The media attachment's id.
     pub id: String,
-    /// The file's name, used as the picture's description when it lands.
+    /// The attachment's permanent address, when the server already named one.
+    pub media_url: Option<String>,
+    /// The picture's name, used as its description when it lands.
     pub name: String,
     /// An address the browser can draw on this page only.
     pub thumbnail: String,
@@ -1526,7 +1544,7 @@ pub struct UploadRequest {
 /// picture stays where it was instead of landing in the navigation.
 ///
 /// `Library` is the collection's payload, the one thing here that is not already in the
-/// draft: a drive picture that has not been placed yet.
+/// draft: a media-library picture that has not been placed yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Dragged {
     /// A card, by kind.
@@ -1899,7 +1917,7 @@ impl StyleEditor {
         self.drag(Dragged::Library { picture });
     }
 
-    /// Install the browser's answer to "where can this drive picture live?".
+    /// Install the browser's answer to "how does this collection picture become a slot?".
     pub fn set_library_placer(self, place: Callback<(LibraryPicture, PictureTarget)>) {
         self.library_placer.set(Some(place));
     }
@@ -2336,6 +2354,45 @@ mod hidden_tests {
         assert_eq!(layout.rails, vec![NavRail::new("pins", "Pins")]);
         assert_eq!(layout.items[0].rail, "pins");
         assert_eq!(layout.left_rails()[0].1.len(), 1);
+    }
+
+    #[test]
+    fn a_stored_drive_entry_is_dropped_from_the_navigation() {
+        let json = serde_json::json!({
+            "items": [
+                { "id": "drive", "label": "Drive", "path": "/drive" },
+                { "id": "home", "label": "Home", "path": "/home" }
+            ],
+            "rails": [{ "id": "read", "label": "Read" }]
+        });
+        let style = SessionStyle {
+            nav: serde_json::from_value(json).unwrap(),
+            ..SessionStyle::default()
+        }
+        .sanitized();
+        assert!(
+            style.nav.items.iter().all(|item| item.path != "/drive"),
+            "{:?}",
+            style.nav.items
+        );
+        assert_eq!(style.nav.items.len(), 1);
+        assert_eq!(style.nav.items[0].path, "/home");
+
+        // A layout whose only entry was the retired address falls back to the defaults.
+        let only_drive = serde_json::json!({
+            "items": [{ "id": "drive", "label": "Drive", "path": "/drive" }]
+        });
+        let fallback = SessionStyle {
+            nav: serde_json::from_value(only_drive).unwrap(),
+            ..SessionStyle::default()
+        }
+        .sanitized();
+        assert_eq!(fallback.nav.items, default_nav_items());
+        assert!(
+            NavLayout::default()
+                .pin_favorite("Drive", "/drive", NavPlacement::Left)
+                .is_err()
+        );
     }
 
     #[test]
@@ -2865,7 +2922,7 @@ mod tests {
             assert!(style.top.add_slot(ImageSlot::new(url, None, None).unwrap()));
         }
         let editor = StyleEditor::new(RwSignal::new(style), RwSignal::new(true));
-        // The browser normally resolves the drive file asynchronously; the test supplies
+        // The browser normally resolves the media attachment into a slot; the test supplies
         // that answer directly, which is the only part of the drop that is not the shell's.
         editor.set_library_placer(Callback::new(
             move |(_, target): (LibraryPicture, PictureTarget)| {
@@ -2878,6 +2935,7 @@ mod tests {
         ));
         editor.drag_library(LibraryPicture {
             id: String::from("file-1"),
+            media_url: Some(String::from("https://cdn.example/c.png")),
             name: String::from("c.png"),
             thumbnail: String::from("blob:test"),
         });
@@ -2919,6 +2977,7 @@ mod tests {
         let editor = StyleEditor::new(RwSignal::new(SessionStyle::default()), RwSignal::new(true));
         editor.drag_library(LibraryPicture {
             id: String::from("file-1"),
+            media_url: None,
             name: String::from("c.png"),
             thumbnail: String::from("blob:test"),
         });
@@ -2971,6 +3030,7 @@ mod tests {
         // A collection picture dragged onto the shelf is already home: nothing to remove.
         editor.drag_library(LibraryPicture {
             id: String::from("file-1"),
+            media_url: None,
             name: String::from("c.png"),
             thumbnail: String::from("blob:test"),
         });
@@ -3021,6 +3081,7 @@ mod target_region_tests {
         }));
         let picture = || LibraryPicture {
             id: String::from("file-1"),
+            media_url: None,
             name: String::from("a.png"),
             thumbnail: String::from("blob:test"),
         };

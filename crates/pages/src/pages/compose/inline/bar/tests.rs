@@ -18,7 +18,6 @@ fn render(text: &str, poll_ready: bool, media_ready: bool) -> String {
             schedule_open: Signal::derive(|| false),
             on_visibility: None,
             on_add_media: None,
-            on_add_drive: None,
             poll_ready: Signal::derive(move || poll_ready),
             media_ready: Signal::derive(move || media_ready),
             on_add_poll: None,

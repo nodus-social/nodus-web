@@ -136,7 +136,7 @@ fn the_door_is_drawn_only_on_positive_role_evidence() {
 fn refusable_library_style() -> SessionStyle {
     let mut style = SessionStyle::default();
     style.nav.rails = vec![NavRail::new("library", "Library")];
-    style.nav.items = ["/drive", "/lists", "/saved/bookmarks"]
+    style.nav.items = ["/libraries", "/lists", "/saved/bookmarks"]
         .into_iter()
         .enumerate()
         .map(|(index, path)| NavItemConfig {
@@ -157,7 +157,7 @@ fn painted(style: SessionStyle, at: Capabilities) -> String {
         provide_serves(Signal::stored(Some(at)));
         view! {
             <Rail
-                active=Signal::derive(|| "/drive".to_owned())
+                active=Signal::derive(|| "/libraries".to_owned())
                 profile=Signal::derive(|| None)
                 extra=None
                 style=Signal::stored(style)
@@ -204,7 +204,7 @@ fn a_group_whose_only_doors_are_refused_loses_its_heading() {
 
     let served = painted(
         refusable_library_style(),
-        Capabilities::from_parts("0.1.0", &["drive".to_owned()]),
+        Capabilities::from_parts("0.1.0", &["libraries".to_owned()]),
     );
     assert!(served.contains("Library"), "{served}");
     assert!(served.contains("data-nav-rail=\"library\""), "{served}");

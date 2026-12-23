@@ -260,7 +260,6 @@ pub fn InlineComposer(
         actions: Actions {
             visibility: Callback::new(move |chosen: Visibility| draft.visibility.set(chosen)),
             add_media: Callback::new(move |()| attachments::request_pick()),
-            add_drive: Callback::new(move |()| attachments::request_drive()),
             add_poll: Callback::new(move |()| {
                 draft.poll_open.update(|open| *open = !*open);
             }),
@@ -319,7 +318,6 @@ struct LiveRuntime {
 struct Actions {
     visibility: Callback<Visibility>,
     add_media: Callback<()>,
-    add_drive: Callback<()>,
     add_poll: Callback<()>,
     toggle_schedule: Callback<()>,
     thread: Callback<()>,
@@ -373,9 +371,6 @@ impl ComposerRuntime for LiveRuntime {
     }
     fn on_add_media(&self) -> Option<Callback<()>> {
         Some(self.actions.add_media)
-    }
-    fn on_add_drive(&self) -> Option<Callback<()>> {
-        Some(self.actions.add_drive)
     }
     fn on_add_poll(&self) -> Option<Callback<()>> {
         Some(self.actions.add_poll)

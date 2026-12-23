@@ -41,9 +41,6 @@ pub fn ComposerBar(
     /// Opens the media picker.
     #[prop(optional_no_strip)]
     on_add_media: Option<Callback<()>>,
-    /// Opens the drive picker, which attaches a file without uploading it again.
-    #[prop(optional_no_strip)]
-    on_add_drive: Option<Callback<()>>,
     /// Whether the poll the composer is editing is one the server would accept.
     ///
     /// A poll is content: a post may carry only a poll, so the send button has to know
@@ -114,19 +111,6 @@ pub fn ComposerBar(
                 }
             >
                 "Media"
-            </button>
-
-            <button
-                type="button"
-                class="btn btn-outline btn-sm border-dashed"
-                disabled=move || busy.get() || on_add_drive.is_none()
-                on:click=move |_| {
-                    if let Some(on_add_drive) = on_add_drive {
-                        on_add_drive.run(());
-                    }
-                }
-            >
-                "Drive"
             </button>
 
             <button

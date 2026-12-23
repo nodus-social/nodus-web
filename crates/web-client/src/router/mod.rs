@@ -268,11 +268,11 @@ mod tests {
     fn downloads_and_other_browsing_contexts_are_left_to_the_browser() {
         assert!(!should_route("/settings/export", true, None));
         assert!(!should_route("/settings/export", true, Some("_self")));
-        assert!(!should_route("/drive", false, Some("_blank")));
-        assert!(!should_route("/drive", false, Some("named-window")));
-        assert!(should_route("/drive", false, None));
-        assert!(should_route("/drive", false, Some("")));
-        assert!(should_route("/drive", false, Some("_self")));
+        assert!(!should_route("/home", false, Some("_blank")));
+        assert!(!should_route("/home", false, Some("named-window")));
+        assert!(should_route("/home", false, None));
+        assert!(should_route("/home", false, Some("")));
+        assert!(should_route("/home", false, Some("_self")));
     }
 
     #[test]

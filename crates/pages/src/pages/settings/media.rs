@@ -1,7 +1,7 @@
 //! The media library: every picture this account uploaded, and what still holds it.
 //!
-//! `GET /api/v1/media/library` answers each row with a `usage` of `status`, `drive`, `style`
-//! or `none`, and `DELETE /api/v1/media/library/{id}` refuses (422, naming the use) anything
+//! `GET /api/v1/media/library` answers each row with a `usage` of `status`, `style` or
+//! `none`, and `DELETE /api/v1/media/library/{id}` refuses (422, naming the use) anything
 //! that is not `none`. The card draws that decision twice: it offers no Delete where the
 //! answer already says no, and the caller's refusal — the sentence the server sent when a
 //! row went stale between the read and the click — is printed in the row it happened to,
@@ -15,13 +15,11 @@ use leptos::prelude::*;
 
 use crate::components::panel::Panel;
 
-/// What still holds one picture, in the server's four words.
+/// What still holds one picture, in the server's three words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaUsage {
     /// Attached to a post.
     Status,
-    /// A file in the account's own drive.
-    Drive,
     /// A banner on the account's profile.
     Style,
     /// Nothing refers to it, so the server will delete it.
@@ -30,14 +28,13 @@ pub enum MediaUsage {
 
 impl MediaUsage {
     /// Every word, in the order the filter offers them.
-    pub const ALL: [Self; 4] = [Self::Status, Self::Drive, Self::Style, Self::Unused];
+    pub const ALL: [Self; 3] = [Self::Status, Self::Style, Self::Unused];
 
     /// The word the wire used.
     #[must_use]
     pub fn from_wire(name: &str) -> Self {
         match name {
             "status" => Self::Status,
-            "drive" => Self::Drive,
             "style" => Self::Style,
             _ => Self::Unused,
         }
@@ -48,7 +45,6 @@ impl MediaUsage {
     pub const fn sentence(self) -> &'static str {
         match self {
             Self::Status => "posted",
-            Self::Drive => "in your drive",
             Self::Style => "on your profile banners",
             Self::Unused => "not used anywhere",
         }
@@ -69,7 +65,6 @@ impl MediaUsage {
     pub const fn refusal(self) -> Option<&'static str> {
         match self {
             Self::Status => Some("still used by a post"),
-            Self::Drive => Some("still in your drive"),
             Self::Style => Some("still on your profile banners"),
             Self::Unused => None,
         }
@@ -304,7 +299,6 @@ mod tests {
     #[test]
     fn every_use_is_one_human_sentence() {
         assert_eq!(MediaUsage::Status.sentence(), "posted");
-        assert_eq!(MediaUsage::Drive.sentence(), "in your drive");
         assert_eq!(MediaUsage::Style.sentence(), "on your profile banners");
         assert_eq!(MediaUsage::Unused.sentence(), "not used anywhere");
     }
@@ -312,9 +306,10 @@ mod tests {
     #[test]
     fn the_wire_word_is_the_one_the_server_sends() {
         assert_eq!(MediaUsage::from_wire("status"), MediaUsage::Status);
-        assert_eq!(MediaUsage::from_wire("drive"), MediaUsage::Drive);
         assert_eq!(MediaUsage::from_wire("style"), MediaUsage::Style);
         assert_eq!(MediaUsage::from_wire("none"), MediaUsage::Unused);
+        // A value this build does not know still renders as an ordinary row.
+        assert_eq!(MediaUsage::from_wire("other"), MediaUsage::Unused);
     }
 
     /// The button exists exactly when the server would accept the delete; every other use
@@ -323,7 +318,7 @@ mod tests {
     fn only_an_unused_picture_offers_a_delete() {
         assert!(MediaUsage::Unused.removable());
         assert_eq!(MediaUsage::Unused.refusal(), None);
-        for usage in [MediaUsage::Status, MediaUsage::Drive, MediaUsage::Style] {
+        for usage in [MediaUsage::Status, MediaUsage::Style] {
             assert!(!usage.removable(), "{usage:?}");
             assert!(usage.refusal().is_some(), "{usage:?}");
         }
@@ -338,7 +333,7 @@ mod tests {
     fn the_count_names_the_library_and_how_much_is_free() {
         let mut items = vec![
             item("a", MediaUsage::Status),
-            item("b", MediaUsage::Drive),
+            item("b", MediaUsage::Style),
             item("c", MediaUsage::Unused),
         ];
         assert_eq!(summary(&items), "3 pictures, 1 unused");

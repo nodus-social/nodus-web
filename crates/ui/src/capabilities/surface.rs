@@ -33,8 +33,6 @@ pub enum Surface {
     Admin,
     /// The moderation queue.
     Moderation,
-    /// The account's own file storage.
-    Drive,
     /// Lists of accounts, each with a timeline.
     Lists,
     /// The account's own ordered shelves of its posts.
@@ -165,7 +163,6 @@ impl Surface {
             "feed" => Some(Self::Feed),
             "admin" => Some(Self::Admin),
             "moderation" => Some(Self::Moderation),
-            "drive" => Some(Self::Drive),
             "lists" => Some(Self::Lists),
             "libraries" => Some(Self::Libraries),
             "filters" => Some(Self::Filters),
@@ -212,7 +209,6 @@ const ALL: &[Surface] = &[
     Surface::Feed,
     Surface::Admin,
     Surface::Moderation,
-    Surface::Drive,
     Surface::Lists,
     Surface::Libraries,
     Surface::Filters,

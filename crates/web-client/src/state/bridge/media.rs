@@ -20,11 +20,13 @@ pub struct Row {
     pub url: String,
     #[serde(default)]
     pub preview_url: String,
+    #[serde(default, rename = "type")]
+    pub kind: String,
     #[serde(default)]
     pub description: String,
     #[serde(default)]
     pub created_at: Option<String>,
-    /// `status`, `drive`, `style` or `none`.
+    /// `status`, `style` or `none`.
     #[serde(default)]
     pub usage: String,
     #[serde(default)]
@@ -127,6 +129,7 @@ mod tests {
         let payload: LibraryPayload = serde_json::from_str(answer).expect("the envelope parses");
         assert_eq!(payload.media.len(), 1);
         assert_eq!(payload.media[0].id, "7");
+        assert_eq!(payload.media[0].kind, "image");
         assert_eq!(payload.media[0].usage, "none");
         assert_eq!(
             payload.media[0].picture(),
@@ -138,6 +141,7 @@ mod tests {
     fn a_row_missing_its_optional_fields_still_parses() {
         let row: Row = serde_json::from_str(r#"{"id":"8"}"#).expect("a sparse row parses");
         assert_eq!(row.id, "8");
+        assert!(row.kind.is_empty());
         assert!(row.url.is_empty());
         assert_eq!(row.picture(), "");
         assert_eq!(row.usage, "");

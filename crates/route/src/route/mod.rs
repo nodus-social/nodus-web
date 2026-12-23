@@ -747,22 +747,6 @@ pub fn RouteView(
             <ModerationScreen runtime section/>
         }
         .into_any(),
-        // The drive is the account's own storage, read with a token the stateless render
-        // does not have. The address still answers: a link to `/drive` says where it leads
-        // rather than falling back to the feed.
-        Route::Drive => view! {
-            <crate::Screen>
-                <crate::PageHeader
-                    title="Drive"
-                    description="Your own files, in folders only you can see"
-                />
-                <crate::Note>
-                    "The drive is read with your session, which this render does not have. 
-                     Open this address in the app to see your files."
-                </crate::Note>
-            </crate::Screen>
-        }
-        .into_any(),
         // A library is the account's own shelf, read with its session. The address still
         // answers so a shared link says where it leads instead of falling back to the feed.
         Route::Libraries | Route::Library(_) => view! {
@@ -803,7 +787,6 @@ fn surface_of(route: &Route) -> Option<nodus_ui::capabilities::Surface> {
         Route::Feed => Some(Surface::Feed),
         Route::Admin(_) => Some(Surface::Admin),
         Route::Moderation(_) => Some(Surface::Moderation),
-        Route::Drive => Some(Surface::Drive),
         Route::Libraries | Route::Library(_) => Some(Surface::Libraries),
         Route::Lists | Route::List(_) => Some(Surface::Lists),
         Route::Saved(shelf) => match shelf.as_str() {

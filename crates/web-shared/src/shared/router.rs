@@ -80,8 +80,6 @@ pub enum Route {
     ///
     /// The reader is a place, not a modal: a book link can be reloaded and returned to.
     Library(String),
-    /// The cloud drive: this account's own folders and files.
-    Drive,
     Admin(String),
     Moderation(String),
     /// Settings, with the section in the address (`/settings/privacy`). Empty is the
@@ -205,7 +203,6 @@ impl Route {
             Self::ComposeEdit(id) => format!("/compose/{id}"),
             Self::Mutes => "/mutes".to_owned(),
             Self::Blocks => "/blocks".to_owned(),
-            Self::Drive => "/drive".to_owned(),
             Self::Admin(section) => format!("/admin/{section}"),
             Self::Moderation(section) => format!("/moderation/{section}"),
             Self::Settings(section) => format!("/settings/{section}"),
@@ -334,7 +331,8 @@ impl Route {
             "/compose" => Self::Compose,
             "/mutes" => Self::Mutes,
             "/blocks" => Self::Blocks,
-            "/drive" => Self::Drive,
+            // The cloud drive is retired; an old bookmark opens the media library.
+            "/drive" => Self::Settings("media".to_owned()),
             "/admin" => Self::Admin(ADMIN_DEFAULT.to_owned()),
             "/moderation" => Self::Moderation(MODERATION_DEFAULT.to_owned()),
             "/settings" => Self::Settings(SECTION_DEFAULT.to_owned()),
@@ -538,6 +536,21 @@ mod tests {
         let (route, url) = Route::parse_href("/@");
         assert_eq!(route, Route::Home);
         assert_eq!(url, format!("{}/home", super::BASE));
+    }
+
+    #[test]
+    fn the_retired_drive_address_opens_the_media_library() {
+        assert_eq!(
+            Route::from_path("/drive"),
+            Route::Settings("media".to_owned())
+        );
+        assert_eq!(
+            Route::from_path("/drive/"),
+            Route::Settings("media".to_owned())
+        );
+        let (route, url) = Route::parse_href("/drive");
+        assert_eq!(route, Route::Settings("media".to_owned()));
+        assert_eq!(url, format!("{}/settings/media", super::BASE));
     }
 
     #[test]

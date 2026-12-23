@@ -337,7 +337,6 @@ pub fn forget_extensions() {
 pub mod admin;
 mod admin_token;
 pub mod backfill;
-pub mod drive;
 pub mod export;
 mod feed;
 mod impressions;
@@ -1153,7 +1152,7 @@ mod tests {
         let island = paint_island(serde_json::json!({
             "contract": "0.1.0",
             "provider": "nodus",
-            "features": ["admin", "moderation", "drive", "feed_accounts"],
+            "features": ["admin", "moderation", "lists", "feed_accounts"],
             "unknown": []
         }));
         capabilities::reread_island();

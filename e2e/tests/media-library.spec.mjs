@@ -162,6 +162,16 @@ test('a delete the server refuses is shown in that row, not as a toast', async (
   expect(deletes).toEqual(['/api/v1/media/library/9'])
 })
 
+test('the retired drive address opens the media library', async ({ page }) => {
+  await stubApi(page)
+  await stubLibrary(page)
+  await signedIn(page)
+  await page.goto('/drive')
+  await hydrated(page)
+
+  await expect(page.getByText('3 pictures, 2 unused')).toBeVisible()
+})
+
 test('the settings sidebar offers the media link, and it opens the library', async ({ page }) => {
   await stubApi(page)
   await stubLibrary(page)

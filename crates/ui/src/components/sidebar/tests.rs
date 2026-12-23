@@ -47,6 +47,7 @@ fn media_tray(active: bool) -> String {
             <super::MediaTray
                 pictures=Signal::stored(vec![LibraryPicture {
                     id: String::from("1"),
+                    media_url: None,
                     name: String::from("cat.png"),
                     thumbnail: String::from("blob:cat"),
                 }])

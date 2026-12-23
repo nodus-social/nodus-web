@@ -1398,7 +1398,7 @@ mod tests {
                 &[
                     "admin".to_owned(),
                     "moderation".to_owned(),
-                    "drive".to_owned(),
+                    "lists".to_owned(),
                     "feed_accounts".to_owned(),
                 ],
             ),
@@ -1414,7 +1414,7 @@ mod tests {
             .as_array()
             .expect("the island names the capabilities under `capabilities.features`");
         let names: Vec<&str> = carried.iter().filter_map(|name| name.as_str()).collect();
-        for name in ["admin", "moderation", "drive", "feed_accounts"] {
+        for name in ["admin", "moderation", "lists", "feed_accounts"] {
             assert!(
                 names.contains(&name),
                 "island is missing {name}: {island_json}"
@@ -1740,7 +1740,7 @@ mod tests {
         let absent_host = "no-staff-surfaces.test";
         crate::capabilities::remember_for_test(
             absent_host,
-            nodus_ui::capabilities::Capabilities::from_parts("0.1.0", &["drive".to_owned()]),
+            nodus_ui::capabilities::Capabilities::from_parts("0.1.0", &["lists".to_owned()]),
         );
         let absent = home(&assets, &format!("mod@{absent_host}"), true, &[], None);
         assert!(!absent.contains("Staff"), "{absent}");
@@ -1830,7 +1830,7 @@ mod tests {
         let absent_host = "seeded-no-surfaces.test";
         crate::capabilities::remember_for_test(
             absent_host,
-            nodus_ui::capabilities::Capabilities::from_parts("0.1.0", &["drive".to_owned()]),
+            nodus_ui::capabilities::Capabilities::from_parts("0.1.0", &["lists".to_owned()]),
         );
         let (absent, _) = shell_answers(&Reader::of_handle(&format!("mod@{absent_host}")), true);
         assert!(!absent.drawn(), "{absent:?}");

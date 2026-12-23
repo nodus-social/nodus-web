@@ -39,12 +39,6 @@ pub(super) const fn row(surface: Surface) -> Row {
             "Moderation",
             "This instance does not serve a moderation API to this app.",
         ),
-        Surface::Drive => (
-            Feature::Drive,
-            "drive",
-            "Drive",
-            "This instance has no file storage API.",
-        ),
         Surface::Lists => (
             Feature::Lists,
             "lists",

@@ -37,7 +37,6 @@ pub(crate) struct Screens {
     feed_accounts: Signal<bool>,
     admin_on: Signal<bool>,
     moderation_on: Signal<bool>,
-    drive_on: Memo<bool>,
     /// Libraries are Nodus's own shelves; no other protocol has the route, so the door
     /// follows the published capability alone.
     libraries_on: Signal<bool>,
@@ -67,29 +66,18 @@ impl Screens {
         nodus_ui::capabilities::provide_serves(crate::state::bridge::capabilities::serves());
         // Each surface this build draws, answered by the SDK rather than by the raw list: a
         // Mastodon or Misskey server publishes no `features` at all, and its baseline is what
-        // says it serves administration, moderation and the drive.
+        // says it serves administration and moderation.
         use nodus_ui::capabilities::Surface;
         let feed_accounts = crate::state::bridge::capabilities::served(Surface::Feed);
         let admin_on = crate::state::bridge::capabilities::served(Surface::Admin);
         let moderation_on = crate::state::bridge::capabilities::served(Surface::Moderation);
-        // `/api/v1/meta` does publish a `drive` feature (`drive`, and beside it `drive_share`
-        // and `drive_attach`), so the door follows that name and falls back to the grant the
-        // session already carries — an older instance, or one whose answer has not arrived
-        // yet, still has the user's scopes to go on. The stored session is
-        // `read write follow push` (see `session::scopes`), so `read` is the wider grant a
-        // drive-readable token carries; a token without `read:drive` still gets the
-        // server's 403, which the screen shows rather than hides.
         let libraries_on = crate::state::bridge::capabilities::served(Surface::Libraries);
-        let drive_feature = crate::state::bridge::capabilities::served(Surface::Drive);
-        let drive_on =
-            Memo::new(move |_| drive_feature.get() || crate::state::bridge::drive::may_read());
         Self {
             signed_in,
             extensions: crate::state::bridge::supports_extensions(),
             feed_accounts,
             admin_on,
             moderation_on,
-            drive_on,
             libraries_on,
             card,
         }
@@ -106,7 +94,6 @@ impl Screens {
         let feed_accounts = self.feed_accounts;
         let admin_on = self.admin_on;
         let moderation_on = self.moderation_on;
-        let drive_on = self.drive_on;
         let libraries_on = self.libraries_on;
         let card = Arc::clone(&self.card);
         // The callback comes first, before the signed-in gate: the instance redirects here
@@ -199,18 +186,6 @@ impl Screens {
             Route::StyleEditor => {
                 view! { <SignIn note="Sign in to arrange your page."/> }.into_any()
             }
-            // The drive is the account's own storage: it needs a session to name whose drive
-            // it is, and a grant that can read it.
-            Route::Drive if !signed_in_now => {
-                view! { <SignIn note="Sign in to use the drive."/> }.into_any()
-            }
-            Route::Drive if !drive_on.get() => unavailable(
-                "Drive",
-                "The drive is served by Nodus, and this session’s grant does not \
-                 include it. Signing in again asks the instance for the drive \
-                 scopes.",
-            ),
-            Route::Drive => view! { <crate::routes::drive::DriveScreen/> }.into_any(),
             // A library is a list of the account's own posts with ordered pages, so it
             // needs that account's session. Instances that do not serve the capability
             // never draw the rail door; a link typed by hand lands here instead.

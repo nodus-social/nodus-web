@@ -7,8 +7,8 @@
 //!
 //! One correction is made here and only here: `load_capabilities` falls back to the Mastodon
 //! baseline when no meta document answers, which is the compatibility floor, but a Misskey
-//! session is not that floor — reading it as Mastodon would hide the drive, the account
-//! deletion and the reactions that instance really serves.
+//! session is not that floor — reading it as Mastodon would hide what that instance really
+//! serves.
 //!
 //! ## The server already answered
 //!
@@ -256,7 +256,7 @@ mod tests {
             "capabilities": {
                 "contract": "0.1.0",
                 "provider": "nodus",
-                "features": ["admin", "moderation", "drive", "feed_accounts"],
+                "features": ["admin", "moderation", "lists", "feed_accounts"],
                 "unknown": []
             }
         });

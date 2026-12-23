@@ -66,9 +66,6 @@ pub trait ComposerRuntime: Send + Sync + 'static {
     fn on_add_media(&self) -> Option<Callback<()>> {
         None
     }
-    fn on_add_drive(&self) -> Option<Callback<()>> {
-        None
-    }
     fn on_add_poll(&self) -> Option<Callback<()>> {
         None
     }
@@ -180,7 +177,6 @@ pub fn LiveComposer(
                 schedule_open=runtime.schedule_open()
                 on_visibility=runtime.on_visibility()
                 on_add_media=runtime.on_add_media()
-                on_add_drive=runtime.on_add_drive()
                 on_add_poll=runtime.on_add_poll()
                 on_toggle_schedule=runtime.on_toggle_schedule()
                 on_thread=runtime.on_thread()
@@ -333,9 +329,9 @@ pub fn StaticComposer(
     });
 
     // The attachment strip is the one sub-tree no inert runtime can supply: the file input
-    // and the drive picker are the browser's own controls and live in the client crate. The
-    // host draws the same nodes they draw, ids included, so the browser adopts them and the
-    // client hangs the behaviour on them.
+    // is the browser's own control and lives in the client crate. The host draws the same
+    // node it draws, id included, so the browser adopts it and the client hangs the
+    // behaviour on it.
     let attachments: ChildrenFn = Arc::new(move || {
         view! {
             <crate::pages::compose::attachments::Attachments
@@ -352,7 +348,6 @@ pub fn StaticComposer(
                             accept="image/*,video/*,audio/*"
                             multiple
                         />
-                        <button id="nodus-drive-open" class="hidden" type="button"></button>
                     }
                     .into_any()
                 }) as ChildrenFn)

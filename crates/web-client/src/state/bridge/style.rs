@@ -122,12 +122,12 @@ pub fn begin_edit() {
     reload_library();
 }
 
-/// Read the account's media into the tray: one listing, then one drawable thumbnail each.
+/// Read the account's uploaded pictures into the tray from the media library: one listing,
+/// then one drawable thumbnail each.
 ///
-/// The listing is [`super::drive::all_files`] — three requests plus one per folder, however
-/// deep the drive is. A drive file's contents are behind the account's own credential, so
-/// each thumbnail is fetched through the instance transport and handed to the page as an
-/// object URL; that address lives as long as this editing session and is never stored.
+/// A picture's bytes are behind the instance, so each thumbnail is fetched through the
+/// signed-in transport and handed to the page as an object URL; that address lives as long
+/// as this editing session and is never stored.
 pub fn reload_library() {
     let pictures = library();
     let status = library_status();
@@ -137,29 +137,28 @@ pub fn reload_library() {
         let _ = web_sys::Url::revoke_object_url(&url);
     }
     pictures.set(Vec::new());
-    status.set(Some(String::from("Reading your drive…")));
+    status.set(Some(String::from("Reading your pictures…")));
     leptos::task::spawn_local(async move {
-        let listed = match super::drive::all_files().await {
-            Ok(files) => files,
+        let listed = match super::media::load().await {
+            Ok(rows) => rows,
             Err(error) => {
                 if LIBRARY_EPOCH.get() == epoch {
-                    status.set(Some(format!("Could not read your drive: {error}")));
+                    status.set(Some(format!("Could not read your pictures: {error}")));
                 }
                 return;
             }
         };
+        // Only pictures can be placed in a banner; one whose preview is not ready yet is
+        // skipped when its bytes fail to fetch below.
         let images: Vec<_> = listed
             .into_iter()
-            .filter(|file| {
-                file.mime_type.starts_with("image/")
-                    && (file.processing_state.is_empty() || file.processing_state == "ready")
-            })
+            .filter(|row| row.kind == "image")
             .take(60)
             .collect();
         if images.is_empty() {
             if LIBRARY_EPOCH.get() == epoch {
                 status.set(Some(String::from(
-                    "Your drive holds no pictures yet. Upload one below.",
+                    "You have not uploaded a picture yet. Upload one below.",
                 )));
             }
             return;
@@ -167,8 +166,8 @@ pub fn reload_library() {
         if LIBRARY_EPOCH.get() == epoch {
             status.set(None);
         }
-        for file in images {
-            let Some(bytes) = drive_picture_bytes(&file.id).await else {
+        for row in images {
+            let Some(bytes) = media_preview_bytes(&row.id).await else {
                 continue;
             };
             let Some(thumbnail) = object_url(&bytes) else {
@@ -179,10 +178,18 @@ pub fn reload_library() {
                 return;
             }
             LIBRARY_URLS.with_borrow_mut(|urls| urls.push(thumbnail.clone()));
+            let id = row.id;
+            let media_url = (!row.url.trim().is_empty()).then_some(row.url);
+            let name = if row.description.trim().is_empty() {
+                String::from("Picture")
+            } else {
+                row.description
+            };
             pictures.update(|tray| {
                 tray.push(LibraryPicture {
-                    id: file.id.clone(),
-                    name: file.filename.clone(),
+                    id,
+                    media_url,
+                    name,
                     thumbnail,
                 });
             });
@@ -190,12 +197,10 @@ pub fn reload_library() {
     });
 }
 
-/// The bytes of one drive picture, through the signed-in transport.
-async fn drive_picture_bytes(id: &str) -> Option<Vec<u8>> {
+/// The bytes of one uploaded picture's preview, through the signed-in transport.
+async fn media_preview_bytes(id: &str) -> Option<Vec<u8>> {
     let transport = super::instance_transport()?;
-    let url = transport
-        .url_segments(&["api", "v1", "drive", "files", id, "content"])
-        .ok()?;
+    let url = transport.url_segments(&["media", id, "preview"]).ok()?;
     transport.fetch_bytes(transport.get(url)).await.ok()
 }
 
@@ -251,8 +256,8 @@ fn uploaded_picture(
     let (address, processing) = match url {
         Some(url) => (url.to_owned(), false),
         // A deferred upload answers `202` with the attachment's id and no address at all.
-        // The layer's canonical address is the one the attach route mints on this instance,
-        // and the media service renders it on first request, so deriving it now places the
+        // The layer's canonical address is `/media/{id}/compressed` on this instance, and
+        // the media service renders it on first request, so deriving it now places the
         // picture immediately instead of dropping it until the reader uploads it again.
         None if !id.is_empty() => {
             let mut address = base.clone();
@@ -274,95 +279,69 @@ fn uploaded_picture(
     Ok(PlacedUpload { slot, processing })
 }
 
-/// Mint the permanent address a drive picture needs before it can be stored in the style.
-///
-/// The style stores addresses, not files: attaching gives the picture one on this instance
-/// (`/media/{id}/compressed`) without copying its bytes anywhere.
-async fn attach_drive_picture(
-    transport: &BrowserInstance,
-    id: &str,
-) -> Result<(String, String), String> {
-    #[derive(Deserialize)]
-    struct Attached {
-        attachment_id: String,
-        #[serde(default)]
-        url: String,
-    }
-    let url = transport
-        .url_segments(&["api", "v1", "drive", "files", id, "attach"])
-        .map_err(|error| error.to_string())?;
-    let attached: Attached = transport
-        .fetch(transport.post(url))
-        .await
-        .map_err(|error| error.to_string())?;
-    Ok((attached.attachment_id, attached.url))
-}
-
-/// The browser's half of a collection drop: resolve the file, then let the editor file it.
+/// The browser's half of a collection drop: turn the media attachment into a slot and let
+/// the editor file it. The attachment is already stored, so the slot keeps its id and
+/// permanent address without asking for another copy.
 fn place_library_picture(picture: LibraryPicture, target: PictureTarget) {
-    leptos::task::spawn_local(async move {
-        let Some(transport) = super::instance_transport() else {
-            notice().set(Some(String::from("Sign in to place a picture.")));
+    let Some(transport) = super::instance_transport() else {
+        notice().set(Some(String::from("Sign in to place a picture.")));
+        return;
+    };
+    let uploaded = match uploaded_picture(
+        &picture.id,
+        picture.media_url.as_deref(),
+        Some(&picture.name),
+        transport.base(),
+    ) {
+        Ok(uploaded) => uploaded,
+        Err(refusal) => {
+            notice().set(Some(refusal.message().to_owned()));
             return;
-        };
-        let (attachment_id, url) = match attach_drive_picture(&transport, &picture.id).await {
-            Ok(attached) => attached,
-            Err(error) => {
-                notice().set(Some(format!("Could not place that picture: {error}")));
-                return;
-            }
-        };
-        let uploaded = match uploaded_picture(
-            &attachment_id,
-            Some(url.as_str()).filter(|url| !url.trim().is_empty()),
-            None,
-            transport.base(),
-        ) {
-            Ok(uploaded) => uploaded,
-            Err(refusal) => {
-                notice().set(Some(refusal.message().to_owned()));
-                return;
-            }
-        };
-        editor().place_library_slot(target, uploaded.slot);
-        notice().set(uploaded.processing.then(|| {
-            String::from(
-                "That picture is still being processed; it will appear when the instance finishes.",
-            )
-        }));
-    });
+        }
+    };
+    editor().place_library_slot(target, uploaded.slot);
+    notice().set(uploaded.processing.then(|| {
+        String::from(
+            "That picture is still being processed; it will appear when the instance finishes.",
+        )
+    }));
 }
 
 /// Put a dropped file into the collection, so it can be dragged from there like the rest.
+///
+/// The upload goes through the same media endpoint the composer uses; the returned
+/// attachment's id and address are what a later drop places in the draft.
 pub fn upload_to_library(request: UploadRequest) {
     leptos::task::spawn_local(async move {
-        let Some(thumbnail) = object_url(&request.bytes) else {
+        let UploadRequest { name, mime, bytes } = request;
+        let Some(thumbnail) = object_url(&bytes) else {
             notice().set(Some(String::from("Could not read that picture.")));
             return;
         };
-        let parts = js_sys::Array::new();
-        parts.push(&js_sys::Uint8Array::from(request.bytes.as_slice()));
-        let options = web_sys::FilePropertyBag::new();
-        options.set_type(&request.mime);
-        let Ok(file) =
-            web_sys::File::new_with_u8_array_sequence_and_options(&parts, &request.name, &options)
-        else {
-            notice().set(Some(String::from("This browser refused that file.")));
-            return;
+        let mime = if mime.is_empty() {
+            String::from("image/png")
+        } else {
+            mime
         };
-        match super::drive::upload(&file, None, "private", std::rc::Rc::new(|_| {})).await {
-            Ok(stored) => {
+        match super::actions::upload_media_with_progress(bytes, &mime, Some(&name), |_| {}).await {
+            Ok(attachment) => {
+                let id = attachment.id;
+                let media_url = attachment.url.filter(|url| !url.trim().is_empty());
                 LIBRARY_URLS.with_borrow_mut(|urls| urls.push(thumbnail.clone()));
                 library().update(|tray| {
                     tray.push(LibraryPicture {
-                        id: stored.id,
-                        name: request.name,
+                        id,
+                        media_url,
+                        name,
                         thumbnail,
                     });
                 });
                 notice().set(None);
             }
-            Err(error) => notice().set(Some(format!("Could not upload that picture: {error}"))),
+            Err(error) => {
+                let _ = web_sys::Url::revoke_object_url(&thumbnail);
+                notice().set(Some(format!("Could not upload that picture: {error}")));
+            }
         }
     });
 }
@@ -1046,7 +1025,7 @@ mod tests {
         );
         assert_eq!(
             placed.slot.url, "https://stub.instance/media/42/compressed",
-            "the address is the one the attach route mints on this instance"
+            "the address is the media layer's canonical address on this instance"
         );
         assert_eq!(placed.slot.media_id.as_deref(), Some("42"));
     }

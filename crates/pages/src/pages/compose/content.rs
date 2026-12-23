@@ -6,7 +6,7 @@
 /// Whether these draft texts and attachments make a post.
 ///
 /// `texts` are the body and any thread pages as typed; `has_media` says at least one
-/// upload or drive attachment is on the draft; `has_poll` says the poll editor holds
+/// upload attachment is on the draft; `has_poll` says the poll editor holds
 /// choices the instance accepts.
 #[must_use]
 pub fn has_content<S: AsRef<str>>(texts: &[S], has_media: bool, has_poll: bool) -> bool {
