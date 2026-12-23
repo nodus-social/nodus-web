@@ -485,11 +485,19 @@ impl Runtime for ClientRuntime {
 
     fn search_accounts(&self, query: String, done: Callback<Result<Vec<Account>, String>>) {
         spawn_local(async move {
-            done.run(
-                crate::state::bridge::actions::search(&query, true)
-                    .await
-                    .map(|found| found.accounts),
-            );
+            let result = crate::state::bridge::actions::search(&query, true)
+                .await
+                .map(|found| found.accounts);
+            // Remember the accounts the search answered: a canonical profile address
+            // (`/accounts/{host}/{name}`) is resolved from this store by the frame's gutter
+            // banner read, so the account screen's lookup must not be the only place that
+            // knows the id.
+            if let Ok(accounts) = &result {
+                dispatch(Command::AccountsUpserted {
+                    accounts: accounts.clone(),
+                });
+            }
+            done.run(result);
         });
     }
 

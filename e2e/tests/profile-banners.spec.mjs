@@ -10,7 +10,7 @@
 
 import { expect, test } from '@playwright/test'
 
-import { CORS, FEATURES, account, hydrated, otherAccount, signedIn, stubApi } from '../fixtures.mjs'
+import { CORS, FEATURES, HOST, account, hydrated, otherAccount, signedIn, stubApi } from '../fixtures.mjs'
 
 const STYLE_PUBLIC = `**/api/v1/accounts/${account.id}/style_public`
 
@@ -41,8 +41,16 @@ function published(overrides = {}) {
   }
 }
 
-async function profileWithBanners(page, answer) {
+async function profileWithBanners(page, answer, { path = `/accounts/${account.id}`, search = false } = {}) {
   await stubApi(page, { notifications: [] })
+  if (search) {
+    await page.route('**/api/v2/search**', (route) =>
+      route.fulfill({
+        headers: CORS,
+        json: { accounts: [account], statuses: [], hashtags: [] },
+      }),
+    )
+  }
   await page.route(STYLE_PUBLIC, (route) => {
     if (answer.status) {
       return route.fulfill({ status: answer.status, headers: CORS, json: answer.json })
@@ -50,7 +58,7 @@ async function profileWithBanners(page, answer) {
     return route.fulfill({ headers: CORS, json: answer.json })
   })
   await signedIn(page)
-  await page.goto(`/accounts/${account.id}`)
+  await page.goto(path)
   await hydrated(page)
 }
 
@@ -134,6 +142,33 @@ test.describe('where the gutters are', () => {
       'src',
       'https://files.example/grace-right.png',
     )
+  })
+
+  test('a canonical profile address resolves the id before reading the style', async ({ page }) => {
+    // `/accounts/{host}/{name}` is the permanent address the site links; the API addresses
+    // an account by the id its instance minted. Passing the address straight to
+    // `/api/v1/accounts/{host}%2F{name}/style_public` answers 404, so the frame's gutter read
+    // must use the resolved id the profile screen's lookup already put in the store.
+    const reads = []
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.endsWith('/style_public')) {
+        reads.push(new URL(request.url()).pathname)
+      }
+    })
+    await profileWithBanners(page, { json: published() }, {
+      path: `/accounts/${HOST}/${account.acct}`,
+      search: true,
+    })
+
+    await expect(page.locator('[data-profile-banner="left"] img')).toHaveAttribute(
+      'src',
+      'https://files.example/left.png',
+    )
+    await expect(page.locator('[data-profile-banner="right"] img')).toHaveAttribute(
+      'src',
+      'https://files.example/right.png',
+    )
+    expect(reads).toEqual([`/api/v1/accounts/${account.id}/style_public`])
   })
 
   test('a sensitive published banner starts covered and reveals on request', async ({ page }) => {

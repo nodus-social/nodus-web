@@ -14,6 +14,12 @@ use nodus_ui::session_style::{PublishedStyle, SessionStyle};
 
 use crate::router::Route;
 
+use address::{AccountAddress, account_address, matches_address};
+
+mod address;
+#[cfg(test)]
+mod tests;
+
 thread_local! {
     /// The app's one banner reader. Created by [`install`], never inside a render.
     static READER: RefCell<Option<nodus_pages::profile::ProfileBanners>> = const { RefCell::new(None) };
@@ -53,18 +59,6 @@ pub(crate) fn reader() -> nodus_pages::profile::ProfileBanners {
         .expect("profile_banners::install() must run before the first profile")
 }
 
-/// Starts one read of `account_id`'s published style, or joins the read already in flight.
-///
-/// A missing capability, a never-published account (404), a transport failure and a body
-/// this build cannot read all end in `None`: a profile without banners is a normal profile,
-/// so none of them deserves a request of its own or a sentence on screen. The capability
-/// question is the caller's, not this read's: `ProfilePage` gates on the reactive answer and
-/// only calls this when the instance advertises `style_public`.
-///
-/// The app shares one reader now, but a second caller can still ask for the same account
-/// while the first read is out — a remount, or a second surface painting the same profile.
-/// Without this map each of them issued its own identical request; the guard that only holds
-/// while nobody calls twice is not a guard.
 /// The banners the account the address names published, for the frame's gutter tracks.
 ///
 /// The frame, not the profile page, owns those tracks: the page sits inside the centre
@@ -78,6 +72,12 @@ pub(crate) fn reader() -> nodus_pages::profile::ProfileBanners {
 /// that may not serve `style_public`: the static bundle has no island carrying the answer,
 /// so its first frame does not know it yet, and "not asked" must not read as "serves it".
 ///
+/// A canonical profile link names `{host}/{name}` rather than an id, so the route's segment
+/// is resolved to the active instance's id from the SDK's accounts before the read. The
+/// profile screen resolves the same address by searching it; the account that search lands
+/// in the SDK store is the signal this effect waits for, and the style read then joins the
+/// page's own read of the resolved id.
+///
 /// The callback is owned by the root, not by an effect run: the capability answer re-runs
 /// the effect, and one minted inside it would be disposed before the read answers.
 pub(crate) fn published_for_frame(route: Signal<Route>) -> Signal<Option<PublishedStyle>> {
@@ -87,7 +87,11 @@ pub(crate) fn published_for_frame(route: Signal<Route>) -> Signal<Option<Publish
     let asked = StoredValue::new(None::<String>);
     let answered = Callback::new(move |style: Option<PublishedStyle>| published.set(style));
     Effect::new(move |_| {
-        let id = match route.get() {
+        // The profile screen resolves a canonical handle through a search whose answer lands
+        // in the SDK store; subscribing to the repaint signal is what re-runs this effect
+        // once the resolved account is there to name.
+        let _ = super::revision().get();
+        let segment = match route.get() {
             Route::Account(id) if !id.is_empty() => Some(id),
             _ => None,
         };
@@ -96,7 +100,7 @@ pub(crate) fn published_for_frame(route: Signal<Route>) -> Signal<Option<Publish
             published.set(None);
             return;
         };
-        let Some(id) = id else {
+        let Some(segment) = segment else {
             asked.set_value(None);
             published.set(None);
             return;
@@ -106,18 +110,55 @@ pub(crate) fn published_for_frame(route: Signal<Route>) -> Signal<Option<Publish
             published.set(None);
             return;
         }
-        if asked.get_value().as_deref() == Some(id.as_str()) {
+        let Some(account_id) = resolve_route_account(&segment) else {
+            // The route names a handle the store does not hold yet: the profile screen is
+            // looking it up, and the store's answer re-runs this effect.
+            asked.set_value(None);
+            published.set(None);
+            return;
+        };
+        if asked.get_value().as_deref() == Some(account_id.as_str()) {
             return;
         }
-        asked.set_value(Some(id.clone()));
+        asked.set_value(Some(account_id.clone()));
         // The previous account's banners must not stand in for this one's while its read is
         // in flight.
         published.set(None);
-        banners.load.run((id, answered));
+        banners.load.run((account_id, answered));
     });
     Signal::derive(move || published.get())
 }
 
+/// The active instance's id for the account a `Route::Account` segment names, when the SDK
+/// store already holds it as an id or a resolved handle.
+fn resolve_route_account(segment: &str) -> Option<String> {
+    let active_host = super::session_host();
+    match account_address(segment, active_host.as_deref())? {
+        AccountAddress::Id(id) => Some(id),
+        AccountAddress::Handle { host, name } => super::with_sdk(|sdk| {
+            sdk.state().accounts.with(|held| {
+                held.values()
+                    .find(|account| {
+                        matches_address(&account.acct, &host, &name, active_host.as_deref())
+                    })
+                    .map(|account| account.id.clone())
+            })
+        }),
+    }
+}
+
+/// Starts one read of `account_id`'s published style, or joins the read already in flight.
+///
+/// A missing capability, a never-published account (404), a transport failure and a body
+/// this build cannot read all end in `None`: a profile without banners is a normal profile,
+/// so none of them deserves a request of its own or a sentence on screen. The capability
+/// question is the caller's, not this read's: `ProfilePage` gates on the reactive answer and
+/// only calls this when the instance advertises `style_public`.
+///
+/// The app shares one reader now, but a second caller can still ask for the same account
+/// while the first read is out — a remount, or a second surface painting the same profile.
+/// Without this map each of them issued its own identical request; the guard that only holds
+/// while nobody calls twice is not a guard.
 fn load((account_id, done): (String, Callback<Option<PublishedStyle>>)) {
     let Some((transport, url)) = address(&account_id) else {
         // No transport or no address: nothing to read, and nothing to report.

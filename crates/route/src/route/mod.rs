@@ -529,7 +529,8 @@ where
 ///
 /// Mastodon's ids are digit strings and ours are 26-character ULIDs; a handle is neither,
 /// which is what lets a bare name resolve as a name.
-fn looks_like_id(segment: &str) -> bool {
+#[must_use]
+pub fn looks_like_id(segment: &str) -> bool {
     let digits = !segment.is_empty() && segment.chars().all(|c| c.is_ascii_digit());
     let ulid = segment.len() == 26 && segment.chars().all(|c| c.is_ascii_alphanumeric());
     digits || ulid
