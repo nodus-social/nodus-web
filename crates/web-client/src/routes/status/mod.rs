@@ -36,20 +36,39 @@ pub(super) fn thread_route(id: &str) -> Route {
     }
 }
 
+/// The instance a public page's address names, if it names one.
+///
+/// Both the canonical `/status/{host}/{id}` and `/accounts/{host}/{name}` addresses and
+/// the handle forms `/@name@host` and `/@name@host/{id}` parse to a route carrying the
+/// host, so the router decides what this page was read from rather than a second prefix
+/// check here.
+fn host_of_public_path(path: &str) -> Option<String> {
+    match Route::from_path(path) {
+        Route::Thread { host, .. } => {
+            let host = host.trim();
+            (!host.is_empty()).then(|| host.to_owned())
+        }
+        Route::Account(rest) => rest
+            .split_once('/')
+            .map(|(host, _)| host.trim())
+            .filter(|host| !host.is_empty())
+            .map(str::to_owned),
+        _ => None,
+    }
+}
+
 /// The instance this public page was read from: the address bar already names it.
-fn public_host(_status: &Status) -> Option<String> {
+fn public_host() -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     {
-        let path = web_sys::window()?.location().pathname().ok()?;
-        let mut parts = path.trim_matches('/').split('/');
-        if matches!(parts.next()?, "status" | "accounts") {
-            return parts
-                .next()
-                .filter(|host| host.contains('.'))
-                .map(str::to_owned);
-        }
+        web_sys::window()
+            .and_then(|window| window.location().pathname().ok())
+            .and_then(|path| host_of_public_path(&path))
     }
-    None
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        None
+    }
 }
 
 /// A status card: who wrote it, what it says, and what can be done with it.
@@ -86,7 +105,7 @@ pub fn StatusCard(status: Status) -> impl IntoView {
             nodus_ui::links::account_path(&header.account.acct),
             thread_route(&header.id).path(),
         )
-    } else if let Some(host) = public_host(&header) {
+    } else if let Some(host) = public_host() {
         (
             nodus_ui::links::account_path_for(&header.account.acct, Some(&host)),
             format!("/status/{host}/{}", header.id),
@@ -98,7 +117,9 @@ pub fn StatusCard(status: Status) -> impl IntoView {
         )
     };
     let thread_path = StoredValue::new(thread_path);
-    let navigate = Callback::new(move |path: String| router::navigate(Route::from_path(&path)));
+    // `navigate_href` keeps a handle address (`/@name@server`) in the bar instead of
+    // rewriting it to the canonical `/accounts/...` spelling.
+    let navigate = Callback::new(move |path: String| router::navigate_href(&path));
     // Which dialect the session speaks decides which verbs the row may draw: a Misskey
     // server answers neither a boost nor a bookmark, so offering one would be offering a
     // button that cannot work.
@@ -237,4 +258,32 @@ fn inside_control(target: Option<web_sys::EventTarget>) -> bool {
                 .flatten()
         })
         .is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::host_of_public_path;
+
+    #[test]
+    fn a_public_page_names_its_host_in_every_address_form() {
+        for path in [
+            "/@ada@stub.instance",
+            "/@ada@stub.instance/100",
+            "/accounts/stub.instance/ada",
+            "/status/stub.instance/100",
+        ] {
+            assert_eq!(
+                host_of_public_path(path),
+                Some("stub.instance".to_owned()),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bare_or_hostless_public_path_names_no_instance() {
+        for path in ["/@ada", "/accounts/123", "/status/100", "/home"] {
+            assert_eq!(host_of_public_path(path), None, "{path}");
+        }
+    }
 }

@@ -110,15 +110,68 @@ impl Route {
         format!("{BASE}{path}")
     }
 
-    /// Parses an internal link `href` into its [`Route`] and canonical URL with query/fragment
-    /// preserved, so navigating to `/search?q=%23rust` keeps `?q=%23rust` in the address bar.
+    /// Parses an internal link `href` into its [`Route`] and the address the browser should
+    /// show, keeping the query and fragment.
+    ///
+    /// A handle address (`/@name`, `/@name@server`, `/@name@server/{id}`) already names the
+    /// screen it opens, so it stays as written instead of being rewritten to the canonical
+    /// `/accounts/{host}/{name}` or `/status/{host}/{id}` form: the address bar keeps the
+    /// link a reader followed. Every other address is canonicalised through [`Route::path`].
     #[must_use]
     pub fn parse_href(href: &str) -> (Self, String) {
         let split_at = href.find(['?', '#']).unwrap_or(href.len());
         let (path, suffix) = href.split_at(split_at);
         let route = Self::from_path(path);
-        let url = format!("{}{suffix}", route.path());
+        let relative = path.strip_prefix(BASE).unwrap_or(path);
+        let url = if Self::from_handle_path(relative.trim_end_matches('/')).is_some() {
+            format!("{BASE}{relative}{suffix}")
+        } else {
+            format!("{}{suffix}", route.path())
+        };
         (route, url)
+    }
+
+    /// The profile or thread a handle address names, if `path` is one.
+    ///
+    /// `/@name` and `/@name@host` are how a handle is written everywhere else on the
+    /// network, and `/@name@host/{id}` is what a shared remote-status link looks like.
+    /// They name the same screens the canonical `/accounts/{host}/{name}` and
+    /// `/status/{host}/{id}` do, so a pasted link lands instead of falling home.
+    fn from_handle_path(path: &str) -> Option<Self> {
+        let rest = path.strip_prefix("/@")?;
+        let (handle, id) = match rest.split_once('/') {
+            Some((handle, id)) => (handle, Some(id)),
+            None => (rest, None),
+        };
+        let id = id.map(str::trim).filter(|id| !id.is_empty());
+        let handle = handle.trim_start_matches('@');
+        match handle.split_once('@') {
+            Some((name, host)) => {
+                let (name, host) = (name.trim(), host.trim());
+                if !name.is_empty() && !host.is_empty() {
+                    return Some(match id {
+                        Some(id) => Self::Thread {
+                            host: host.to_owned(),
+                            id: id.to_owned(),
+                        },
+                        None => Self::Account(format!("{host}/{name}")),
+                    });
+                }
+            }
+            None => {
+                let name = handle.trim();
+                if !name.is_empty() {
+                    return Some(match id {
+                        Some(id) => Self::Thread {
+                            host: String::new(),
+                            id: id.to_owned(),
+                        },
+                        None => Self::Account(name.to_owned()),
+                    });
+                }
+            }
+        }
+        None
     }
 
     /// The route below the mount point.
@@ -181,43 +234,8 @@ impl Route {
         if trimmed == CALLBACK_PATH {
             return Self::OauthCallback;
         }
-        // `/@name` and `/@name@host` are how a handle is written everywhere else on the
-        // network, and `/@name@host/{id}` is what a shared remote-status link looks like.
-        // They name the same screens the canonical `/accounts/{host}/{name}` and
-        // `/status/{host}/{id}` do, so a pasted link lands instead of falling home.
-        if let Some(rest) = trimmed.strip_prefix("/@") {
-            let (handle, id) = match rest.split_once('/') {
-                Some((handle, id)) => (handle, Some(id)),
-                None => (rest, None),
-            };
-            let id = id.map(str::trim).filter(|id| !id.is_empty());
-            let handle = handle.trim_start_matches('@');
-            match handle.split_once('@') {
-                Some((name, host)) => {
-                    let (name, host) = (name.trim(), host.trim());
-                    if !name.is_empty() && !host.is_empty() {
-                        return match id {
-                            Some(id) => Self::Thread {
-                                host: host.to_owned(),
-                                id: id.to_owned(),
-                            },
-                            None => Self::Account(format!("{host}/{name}")),
-                        };
-                    }
-                }
-                None => {
-                    let name = handle.trim();
-                    if !name.is_empty() {
-                        return match id {
-                            Some(id) => Self::Thread {
-                                host: String::new(),
-                                id: id.to_owned(),
-                            },
-                            None => Self::Account(name.to_owned()),
-                        };
-                    }
-                }
-            }
+        if let Some(route) = Self::from_handle_path(trimmed) {
+            return route;
         }
         if let Some(rest) = trimmed.strip_prefix("/status/") {
             // `/status/{host}/{id}` is the shareable form; `/status/{id}` stays the
@@ -485,13 +503,41 @@ mod tests {
     }
 
     #[test]
-    fn a_handle_path_keeps_its_canonical_address_so_links_are_stable() {
+    fn a_handle_path_stays_in_the_address_bar_with_its_query_and_fragment() {
         let (route, url) = Route::parse_href("/@Gargron@mastodon.social");
+        assert_eq!(route, Route::Account("mastodon.social/Gargron".to_owned()));
+        assert_eq!(url, format!("{}/@Gargron@mastodon.social", super::BASE));
+
+        let (route, url) = Route::parse_href("/@Gargron@mastodon.social/115?tab=posts#top");
+        assert_eq!(
+            route,
+            Route::Thread {
+                host: "mastodon.social".to_owned(),
+                id: "115".to_owned(),
+            }
+        );
         assert_eq!(
             url,
-            format!("{}/accounts/mastodon.social/Gargron", super::BASE)
+            format!("{}/@Gargron@mastodon.social/115?tab=posts#top", super::BASE)
         );
+
+        let (route, url) = Route::parse_href("/@luxuride");
+        assert_eq!(route, Route::Account("luxuride".to_owned()));
+        assert_eq!(url, format!("{}/@luxuride", super::BASE));
+    }
+
+    #[test]
+    fn a_canonical_or_invalid_path_still_canonicalises() {
+        let (route, url) = Route::parse_href("/accounts/mastodon.social/Gargron?tab=posts");
         assert_eq!(route, Route::Account("mastodon.social/Gargron".to_owned()));
+        assert_eq!(
+            url,
+            format!("{}/accounts/mastodon.social/Gargron?tab=posts", super::BASE)
+        );
+
+        let (route, url) = Route::parse_href("/@");
+        assert_eq!(route, Route::Home);
+        assert_eq!(url, format!("{}/home", super::BASE));
     }
 
     #[test]

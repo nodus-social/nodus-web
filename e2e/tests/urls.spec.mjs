@@ -1,18 +1,21 @@
 //! Addresses: a handle opens the profile it names, and a shared post keeps its instance.
 //!
-//! The canonical forms this site links are `/accounts/{host}/{name}` and
-//! `/status/{host}/{id}`, but the addresses people paste come from everywhere else on the
-//! network: `/@name@host` and `/@name@host/{id}` have to land too.
+//! The profile links this site writes are handle addresses (`/@name@host`), and a shared
+//! thread link names its host (`/status/{host}/{id}`); the canonical
+//! `/accounts/{host}/{name}` form and pasted `/@name@host/{id}` links have to land too.
 
 import { expect, test } from '@playwright/test'
 
-import { HOST, hydrated, signedIn, stubApi, stubPublicApi } from '../fixtures.mjs'
+import { HOST, hydrated, signedIn, status, stubApi, stubPublicApi } from '../fixtures.mjs'
 
 test('a handle opens the profile it names, through the public read', async ({ page }) => {
   await stubApi(page)
   await stubPublicApi(page)
-  const asked = page.waitForRequest((request) =>
-    request.url().includes('/public-api/account/'),
+  await page.route('**/public-api/account/**/statuses', (route) =>
+    route.fulfill({ json: [status()] }),
+  )
+  const asked = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === `/public-api/account/${HOST}/ada`,
   )
   await page.goto(`/@ada@${HOST}`)
   await hydrated(page)
@@ -20,6 +23,20 @@ test('a handle opens the profile it names, through the public read', async ({ pa
   const request = await asked
   expect(new URL(request.url()).pathname).toBe(`/public-api/account/${HOST}/ada`)
   await expect(page.getByText('Ada').first()).toBeVisible()
+
+  // The profile's cards must keep the instance the URL named: a hostless `/@ada` or
+  // `/status/100` would point at this origin or lose which instance holds the post.
+  const card = page.locator('li.card').filter({ hasText: 'Hello from the fixture.' })
+  await expect(card.locator('header a').first()).toHaveAttribute('href', `/@ada@${HOST}`)
+  await expect(card.locator('header a').last()).toHaveAttribute(
+    'href',
+    `/status/${HOST}/100`,
+  )
+
+  // Following the handle link keeps that handle address in the bar rather than
+  // rewriting it to the canonical `/accounts/{host}/{name}` spelling.
+  await card.locator('header a').first().click()
+  await expect(page).toHaveURL(`/@ada@${HOST}`)
 })
 
 test('a shared post link in handle form opens the thread', async ({ page }) => {

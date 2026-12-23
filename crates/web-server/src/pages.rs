@@ -783,6 +783,26 @@ pub(crate) async fn read_entity(
     read_entity_with(client, assets, session_host, acct, staff, path, style).await
 }
 
+/// A host without its port, so two spellings of one instance compare equal.
+///
+/// A session records the instance as the normalized `host:port` it signed in on, while
+/// the account's `acct` and some addresses carry the same host without the port. The port
+/// is not part of which instance owns the account.
+fn without_port(host: &str) -> &str {
+    let host = host.trim();
+    match host.rsplit_once(':') {
+        Some((name, port))
+            if !name.is_empty()
+                && !name.contains(':')
+                && !port.is_empty()
+                && port.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            name
+        }
+        _ => host,
+    }
+}
+
 /// One account or one thread, read once when the instance hydrates pages itself.
 ///
 /// The client is generic over [`EntityReads`] so a test can inject a fake transport and
@@ -814,7 +834,7 @@ async fn read_entity_with<R: EntityReads>(
             .split_once('/')
             .map_or((None, rest), |(host, segment)| (Some(host), segment));
         if let Some(host) = host
-            && !host.eq_ignore_ascii_case(instance_host)
+            && !without_port(host).eq_ignore_ascii_case(without_port(instance_host))
         {
             return None;
         }
@@ -2395,6 +2415,41 @@ mod painting {
             island["relationship"]["following"], true,
             "a local session's profile island carries the relationship it read"
         );
+    }
+
+    /// A session on a non-default port records `host:port`, while the account's `acct`
+    /// names the same instance without the port. A bare `/@name` resolves through the
+    /// session's host, and the path's `host:port` still names the reader's own instance.
+    #[tokio::test]
+    async fn a_bare_handle_on_a_non_default_port_paints_the_local_profile() {
+        crate::capabilities::remember_for_test(
+            "port-pages.test",
+            nodus_ui::capabilities::Capabilities::from_published(&[
+                nodus_ui::capabilities::Feature::Pages.as_str().to_owned(),
+            ]),
+        );
+        let ada = test_account("1", "Ada", "Local");
+        let reads = CountingReads::new(ada.clone(), vec![test_status("10", "First post", &ada)]);
+
+        let html = super::read_entity_with(
+            &reads,
+            &test_assets(),
+            "port-pages.test:18443",
+            "ada@port-pages.test",
+            false,
+            "/accounts/port-pages.test:18443/ada",
+            None,
+        )
+        .await
+        .expect("the session's own port does not hide its profile");
+
+        assert_eq!(reads.handle_reads.get(), 1, "one handle-shaped page read");
+        assert_eq!(
+            reads.handles.borrow().first().map(String::as_str),
+            Some("ada@port-pages.test"),
+            "the read names the instance without the transport port"
+        );
+        assert!(html.contains("Ada"), "{html}");
     }
 
     /// A remote handle names its own instance, which is the one that knows the account;

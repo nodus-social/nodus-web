@@ -704,10 +704,15 @@ async fn public_account(app: &App, path: &str) -> Option<String> {
 /// `session_host` names the instance a signed-in reader is using, so a bare `/@name`
 /// resolves there rather than depending on the deployment's environment.
 fn canonical_path(path: &str, session_host: Option<&str>) -> Option<String> {
-    let rest = path.strip_prefix("/@")?;
-    let mut steps = rest.split('/').filter(|step| !step.is_empty());
-    let handle = steps.next()?.trim_start_matches('@');
-    let id = steps.next();
+    let rest = path.strip_prefix("/@")?.trim_end_matches('/');
+    // Split at the first slash only, the way the router reads `/@name@host/{id}`: any
+    // further segment belongs to the id and must survive to be validated, not be dropped.
+    let (handle, id) = match rest.split_once('/') {
+        Some((handle, id)) => (handle, Some(id)),
+        None => (rest, None),
+    };
+    let id = id.map(str::trim).filter(|id| !id.is_empty());
+    let handle = handle.trim_start_matches('@');
     let (name, host) = match handle.split_once('@') {
         Some((name, host)) => (name.trim(), Some(host.trim())),
         None => (handle.trim(), None),
@@ -741,6 +746,7 @@ fn canonical_path(path: &str, session_host: Option<&str>) -> Option<String> {
 #[cfg(test)]
 mod canonical_tests {
     use super::canonical_path;
+    use nodus_web::shared::router::Route;
 
     #[test]
     fn handle_paths_keep_traffic_on_this_origin() {
@@ -756,6 +762,21 @@ mod canonical_tests {
             canonical_path("/@ada@remote.test/123", Some("mine.test")).as_deref(),
             Some("/status/remote.test/123")
         );
+    }
+
+    #[test]
+    fn extra_segments_are_carried_through_like_the_router() {
+        for path in [
+            "/@ada@remote.test/123/extra",
+            "/@ada@remote.test//123",
+            "/@ada/123/extra",
+        ] {
+            assert_eq!(
+                canonical_path(path, Some("mine.test")),
+                Some(Route::from_path(path).path()),
+                "{path}"
+            );
+        }
     }
 }
 

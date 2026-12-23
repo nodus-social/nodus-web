@@ -195,14 +195,18 @@ Removed by the SDK split, and staying removed: `api/`, `masto/`, `cache/` and
 | `/local`, `/federated` | public timelines | instance |
 | `/tags/:tag` | hashtag timeline | instance |
 | `/lists/:id` | list timeline | instance |
-| `/status/:id` | thread | instance |
-| `/@name`, `/@name@server` → `/accounts/{host}/{name}` | profile | instance |
+| `/status/:id`, `/status/:host/:id`, `/@name@server/:id` | thread | instance |
+| `/@name`, `/@name@server` | profile | instance |
 | `/notifications` | notifications | instance |
 | `/search` | search | instance |
 | `/bookmarks`, `/favourites` | saved | instance |
 | `/compose` | compose (also a modal) | instance |
 | `/settings/*` | settings | local + our API (consent) |
 | `/sign-in` | instance picker + PKCE | instance |
+
+Handle addresses are the links this app writes and keeps in the address bar when
+one is opened; the server still reads the same profile and thread screens from the
+canonical `/accounts/{host}/{name}` and `/status/{host}/{id}` forms.
 
 The Feed is the default landing route because it is the product; `/home` is one
 keystroke away (`g h`). This is a deliberate product bet and it is easy to flip
