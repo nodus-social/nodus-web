@@ -139,6 +139,18 @@ fn statuses_from_origin(account: &Value, statuses: Option<Value>, host: &str) ->
     statuses.filter(Value::is_array)
 }
 
+/// The stored account list (followers or following) when its account row names `host`.
+///
+/// Like a status page, only the account row that establishes the collection's identity
+/// is checked; an entry inside the list may itself be a local wrapper or a copy of a
+/// third instance's account.
+fn edges_from_origin(account: &Value, edges: Option<Value>, host: &str) -> Option<Value> {
+    if !answers_for(account, host) {
+        return None;
+    }
+    edges.filter(Value::is_array)
+}
+
 /// The kind of read a stored row may answer, which decides who it answers for.
 ///
 /// The two differ because their addresses mean different things. A post permalink carries
@@ -338,6 +350,122 @@ pub(crate) async fn resolve_account_ref(
         .and_then(Value::as_str)
         .filter(|id| !id.is_empty())
         .map(std::borrow::ToOwned::to_owned)
+}
+
+/// The local path that asks this origin for the stored account a handle names.
+///
+/// The acct is encoded as one query value so `@` (and anything else a handle carries)
+/// stays data rather than becoming query structure. A host or segment that is not safe
+/// to put in a local path is refused here, before any request is built.
+fn stored_lookup_path(host: &str, segment: &str) -> Option<String> {
+    if !host_valid(host) || !id_valid(segment) {
+        return None;
+    }
+    Some(format!(
+        "/api/v1/accounts/lookup?acct={}",
+        urlencoding(&format!("{segment}@{host}"))
+    ))
+}
+
+/// The local path that asks this origin to resolve a handle through federated search.
+///
+/// `resolve=true` lets the origin resolve and store an account it does not know yet
+/// through `ActivityPub`/`WebFinger`, which is how a host without Mastodon's
+/// `accounts/lookup` (Misskey) is reached. The canonical `https://{host}/@{segment}`
+/// profile address is encoded whole as the query value.
+fn resolve_search_path(host: &str, segment: &str) -> Option<String> {
+    if !host_valid(host) || !id_valid(segment) {
+        return None;
+    }
+    Some(format!(
+        "/api/v2/search?q={}&resolve=true&type=accounts&limit=1",
+        urlencoding(&format!("https://{host}/@{segment}"))
+    ))
+}
+
+/// The id an account row carries, when it is a safe path segment.
+fn account_row_id(row: &Value) -> Option<&str> {
+    row.get("id")
+        .and_then(Value::as_str)
+        .filter(|id| id_valid(id))
+}
+
+/// The id of a stored account row that proves it lives on `host`.
+fn stored_account_id<'a>(row: &'a Value, host: &str) -> Option<&'a str> {
+    if !answers_for(row, host) {
+        return None;
+    }
+    account_row_id(row)
+}
+
+/// Whether an account row names `handle`, the name the address asked for.
+///
+/// A resolve search can answer with a nearby account on the same host when the handle
+/// does not exist; accepting that row would silently turn a typo into somebody else's
+/// profile. The host is checked by `answers_for` before this predicate is applied.
+fn row_names_handle(row: &Value, handle: &str) -> bool {
+    let wanted = handle.trim_start_matches('@');
+    let username = row
+        .get("username")
+        .and_then(Value::as_str)
+        .map(|name| name.trim_start_matches('@'));
+    let acct_name = row.get("acct").and_then(Value::as_str).map(|acct| {
+        let acct = acct.trim_start_matches('@');
+        acct.split_once('@').map_or(acct, |(name, _)| name)
+    });
+    username.is_some_and(|name| name.eq_ignore_ascii_case(wanted))
+        || acct_name.is_some_and(|name| name.eq_ignore_ascii_case(wanted))
+}
+
+/// The id of the first account a resolve search names for `segment` on `host`.
+///
+/// The first answer is the resolved account, but it must still prove both its host and
+/// its handle before its id is used for a stored read or relay.
+fn searched_account_id<'a>(value: &'a Value, host: &str, segment: &str) -> Option<&'a str> {
+    let row = value
+        .get("accounts")
+        .and_then(Value::as_array)
+        .and_then(|accounts| accounts.first())?;
+    if !answers_for(row, host) || !row_names_handle(row, segment) {
+        return None;
+    }
+    account_row_id(row)
+}
+
+/// The id an anonymous public read addresses on `host`.
+///
+/// The address may name a handle instead of numbering the account the way the stored and
+/// relay endpoints require. This origin's stored copy is asked first because it is both
+/// what an anonymous profile read serves and the only place a non-Mastodon host is
+/// guaranteed to be known; a Mastodon-compatible host is then asked directly through
+/// `accounts/lookup`; the origin's federated resolve search is the last resort for hosts
+/// (Misskey and other `ActivityPub` servers) whose own API does not implement that lookup.
+async fn public_account_id(headers: &HeaderMap, host: &str, segment: &str) -> Option<String> {
+    if looks_like_id(segment) {
+        return Some(segment.to_owned());
+    }
+    if !host_valid(host) || !id_valid(segment) {
+        return None;
+    }
+    if let Some(path) = stored_lookup_path(host, segment)
+        && let Some(row) = local_json(headers, &path, host).await
+        && let Some(id) = stored_account_id(&row, host)
+    {
+        return Some(id.to_owned());
+    }
+    if let Some(id) = resolve_account_ref(host, segment, None)
+        .await
+        .filter(|id| id_valid(id))
+    {
+        return Some(id);
+    }
+    if let Some(path) = resolve_search_path(host, segment)
+        && let Some(value) = local_json(headers, &path, host).await
+        && let Some(id) = searched_account_id(&value, host, segment)
+    {
+        return Some(id.to_owned());
+    }
+    None
 }
 
 async fn json(url: &str, token: Option<&str>) -> Option<Value> {
@@ -599,13 +727,20 @@ pub async fn context(
 pub async fn account(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
-    Path((host, id)): Path<(String, String)>,
+    Path((host, segment)): Path<(String, String)>,
 ) -> Response {
-    if !valid_target(&host, &id) {
+    if !valid_target(&host, &segment) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    // The address may carry the account's name; the read endpoint wants its id.
-    let Some(resolved) = resolve_account_ref(&host, &id, None).await else {
+    // The address may carry the account's name; the read endpoint wants its id. An
+    // anonymous read can use this origin's stored copy and resolve search; a signed-in
+    // reader keeps the Mastodon lookup the home-instance relay was built on.
+    let resolved = if session_of(&app, &headers).is_none() {
+        public_account_id(&headers, &host, &segment).await
+    } else {
+        resolve_account_ref(&host, &segment, None).await
+    };
+    let Some(resolved) = resolved.filter(|id| id_valid(id)) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let (target, id, token) = account_target(&app, &headers, &host, &resolved).await;
@@ -628,15 +763,24 @@ pub struct Before {
 pub async fn account_statuses(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
-    Path((host, id)): Path<(String, String)>,
+    Path((host, segment)): Path<(String, String)>,
     Query(before): Query<Before>,
 ) -> Response {
-    if !valid_target(&host, &id) {
+    if !valid_target(&host, &segment) {
         return StatusCode::BAD_REQUEST.into_response();
     }
     if before.max_id.as_deref().is_some_and(|max| !id_valid(max)) {
         return StatusCode::BAD_REQUEST.into_response();
     }
+    let anonymous = session_of(&app, &headers).is_none();
+    let id = if anonymous {
+        match public_account_id(&headers, &host, &segment).await {
+            Some(id) => id,
+            None => return StatusCode::NOT_FOUND.into_response(),
+        }
+    } else {
+        segment
+    };
     let (target, id, token) = account_target(&app, &headers, &host, &id).await;
     let suffix = before
         .max_id
@@ -669,7 +813,9 @@ pub async fn account_statuses(
         token.as_deref(),
     )
     .await
-        && value.as_array().is_some_and(|items| !items.is_empty())
+        && value
+            .as_array()
+            .is_some_and(|items| anonymous || !items.is_empty())
     {
         return Json(value).into_response();
     }
@@ -691,20 +837,61 @@ pub async fn account_statuses(
     (StatusCode::BAD_GATEWAY, "account statuses unavailable").into_response()
 }
 
+/// One of an account's public graph lists.
+///
+/// A signed-out reader's handle is resolved first; the stored list this origin keeps is
+/// served when its account row names `host`, and otherwise the read relays exactly as it
+/// did before. A signed-in read keeps its previous behaviour: the id is passed through
+/// to the home-instance target.
+async fn graph_list(
+    app: &App,
+    headers: &HeaderMap,
+    host: &str,
+    segment: &str,
+    edge: &str,
+) -> Response {
+    if !valid_target(host, segment) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let anonymous = session_of(app, headers).is_none();
+    let resolved = if anonymous {
+        match public_account_id(headers, host, segment).await {
+            Some(resolved) => resolved,
+            None => return StatusCode::NOT_FOUND.into_response(),
+        }
+    } else {
+        segment.to_owned()
+    };
+    let (target, id, token) = account_target(app, headers, host, &resolved).await;
+    if anonymous
+        && token.is_none()
+        && let Some(account) = local_json(headers, &format!("/api/v1/accounts/{id}"), host).await
+        && let Some(body) = edges_from_origin(
+            &account,
+            local_json(
+                headers,
+                &format!("/api/v1/accounts/{id}/{edge}?limit=40"),
+                host,
+            )
+            .await,
+            host,
+        )
+    {
+        return Json(body).into_response();
+    }
+    relay(
+        format!("https://{target}/api/v1/accounts/{id}/{edge}?limit=40"),
+        token.as_deref(),
+    )
+    .await
+}
+
 pub async fn followers(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
     Path((host, id)): Path<(String, String)>,
 ) -> Response {
-    if !valid_target(&host, &id) {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    let (target, id, token) = account_target(&app, &headers, &host, &id).await;
-    relay(
-        format!("https://{target}/api/v1/accounts/{id}/followers?limit=40"),
-        token.as_deref(),
-    )
-    .await
+    graph_list(&app, &headers, &host, &id, "followers").await
 }
 
 pub async fn following(
@@ -712,15 +899,7 @@ pub async fn following(
     headers: HeaderMap,
     Path((host, id)): Path<(String, String)>,
 ) -> Response {
-    if !valid_target(&host, &id) {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    let (target, id, token) = account_target(&app, &headers, &host, &id).await;
-    relay(
-        format!("https://{target}/api/v1/accounts/{id}/following?limit=40"),
-        token.as_deref(),
-    )
-    .await
+    graph_list(&app, &headers, &host, &id, "following").await
 }
 
 /// The largest upstream image this host will fetch and relay.

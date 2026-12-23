@@ -1,7 +1,8 @@
 use super::{
-    BodyReadError, Read, answers_for, context_from_origin, from_origin, host_of, host_valid,
-    image_content_type, names_this_host, read_bounded, read_json, statuses_from_origin,
-    valid_image_target,
+    BodyReadError, Read, answers_for, context_from_origin, edges_from_origin, from_origin, host_of,
+    host_valid, image_content_type, names_this_host, read_bounded, read_json, resolve_search_path,
+    row_names_handle, searched_account_id, statuses_from_origin, stored_account_id,
+    stored_lookup_path, valid_image_target,
 };
 use axum::body::to_bytes;
 use axum::http::StatusCode;
@@ -186,6 +187,153 @@ fn a_stored_status_list_is_answered_when_its_account_lives_on_the_requested_host
         .is_none()
     );
     assert!(statuses_from_origin(&account, None, "mastodon.test").is_none());
+}
+
+#[test]
+fn a_stored_graph_list_is_answered_when_its_account_lives_on_the_requested_host() {
+    let account = json!({
+        "id": "01m7yznagw96czhm7tzaqyk8w6",
+        "acct": "ada@mastodon.test",
+        "url": "https://mastodon.test/@ada"
+    });
+    let followers = json!([{"id": "2", "acct": "bob@mastodon.test"}]);
+
+    assert!(
+        edges_from_origin(&account, Some(followers.clone()), "mastodon.test").is_some(),
+        "a graph list is answered for the account row the address named"
+    );
+    assert!(
+        edges_from_origin(&account, Some(json!([])), "mastodon.test").is_some(),
+        "an empty stored list is still a valid answer"
+    );
+    assert!(
+        edges_from_origin(&account, Some(followers), "other.test").is_none(),
+        "an account row naming another instance must not answer under this host"
+    );
+    assert!(edges_from_origin(&account, Some(json!({"error": "nope"})), "mastodon.test").is_none());
+    assert!(edges_from_origin(&account, None, "mastodon.test").is_none());
+}
+
+#[test]
+fn stored_lookup_path_encodes_the_handle_and_rejects_unsafe_addresses() {
+    assert_eq!(
+        stored_lookup_path("misskey.io", "coffee_oishii").as_deref(),
+        Some("/api/v1/accounts/lookup?acct=coffee_oishii%40misskey.io")
+    );
+    assert_eq!(
+        stored_lookup_path("mastodon.test:8443", "a-b.c_d").as_deref(),
+        Some("/api/v1/accounts/lookup?acct=a-b.c_d%40mastodon.test%3A8443")
+    );
+    for (host, segment) in [
+        ("misskey.io", ".."),
+        ("misskey.io", "a/b"),
+        ("misskey.io", "a?b"),
+        ("misskey.io", "a&type=accounts"),
+        ("misskey.io", ""),
+        ("127.0.0.1", "ada"),
+        ("https://misskey.io", "ada"),
+    ] {
+        assert!(
+            stored_lookup_path(host, segment).is_none(),
+            "expected {host:?}/{segment:?} to be refused"
+        );
+    }
+}
+
+#[test]
+fn resolve_search_path_encodes_the_profile_address_whole() {
+    assert_eq!(
+        resolve_search_path("misskey.io", "coffee_oishii").as_deref(),
+        Some(
+            "/api/v2/search?q=https%3A%2F%2Fmisskey.io%2F%40coffee_oishii&resolve=true&type=accounts&limit=1"
+        )
+    );
+    for (host, segment) in [
+        ("misskey.io", "a&type=statuses"),
+        ("misskey.io", "../admin"),
+        ("misskey.io", ""),
+        ("169.254.169.254", "ada"),
+        ("https://misskey.io", "ada"),
+    ] {
+        assert!(
+            resolve_search_path(host, segment).is_none(),
+            "expected {host:?}/{segment:?} to be refused"
+        );
+    }
+}
+
+#[test]
+fn a_stored_account_row_answers_only_for_its_host_and_a_safe_id() {
+    let row = json!({
+        "id": "01m7yznagw96czhm7tzaqyk8w6",
+        "acct": "coffee_oishii@misskey.io",
+        "url": "https://misskey.io/@coffee_oishii"
+    });
+    assert_eq!(
+        stored_account_id(&row, "misskey.io"),
+        Some("01m7yznagw96czhm7tzaqyk8w6")
+    );
+    assert!(stored_account_id(&row, "mastodon.test").is_none());
+    assert!(
+        stored_account_id(
+            &json!({"id": "../admin", "url": "https://misskey.io/@ada"}),
+            "misskey.io"
+        )
+        .is_none(),
+        "an id that is not a safe path segment is refused"
+    );
+    assert!(
+        stored_account_id(
+            &json!({"id": "", "url": "https://misskey.io/@ada"}),
+            "misskey.io"
+        )
+        .is_none()
+    );
+    assert!(
+        stored_account_id(&json!({"id": "1"}), "misskey.io").is_none(),
+        "a row that names no host proves nothing"
+    );
+}
+
+#[test]
+fn a_row_names_a_handle_by_username_or_acct_without_case() {
+    assert!(row_names_handle(
+        &json!({"username": "Coffee_Oishii", "acct": "Coffee_Oishii@misskey.io"}),
+        "coffee_oishii"
+    ));
+    assert!(row_names_handle(
+        &json!({"acct": "@ada@mastodon.test"}),
+        "ada"
+    ));
+    assert!(row_names_handle(&json!({"username": "@ada"}), "@ada"));
+    assert!(!row_names_handle(
+        &json!({"username": "ada", "acct": "ada@mastodon.test"}),
+        "bob"
+    ));
+    assert!(!row_names_handle(&json!({"id": "1"}), "ada"));
+}
+
+#[test]
+fn a_resolve_search_answer_must_name_the_requested_handle_and_host() {
+    let found = json!({
+        "accounts": [{
+            "id": "9abc",
+            "username": "coffee_oishii",
+            "acct": "coffee_oishii@misskey.io",
+            "url": "https://misskey.io/@coffee_oishii"
+        }]
+    });
+    assert_eq!(
+        searched_account_id(&found, "misskey.io", "coffee_oishii"),
+        Some("9abc")
+    );
+    assert!(searched_account_id(&found, "mastodon.test", "coffee_oishii").is_none());
+    assert!(
+        searched_account_id(&found, "misskey.io", "coffee_oishi").is_none(),
+        "a typo must not be answered by a nearby account on the same host"
+    );
+    assert!(searched_account_id(&json!({"accounts": []}), "misskey.io", "coffee_oishii").is_none());
+    assert!(searched_account_id(&json!({"statuses": []}), "misskey.io", "coffee_oishii").is_none());
 }
 
 #[test]
