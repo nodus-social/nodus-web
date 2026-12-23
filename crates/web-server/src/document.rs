@@ -47,12 +47,12 @@ impl Assets {
     /// having replaced CSR.
     #[must_use]
     pub fn stale(&self, dist: &std::path::Path) -> bool {
-        if !dist.join(&self.wasm).is_file() || !dist.join(&self.script).is_file() {
+        if !asset_file(dist, &self.wasm).is_file() || !asset_file(dist, &self.script).is_file() {
             return true;
         }
         self.stylesheet
             .as_ref()
-            .is_some_and(|path| !dist.join(path).is_file())
+            .is_some_and(|path| !asset_file(dist, path).is_file())
     }
 
     /// Find the bundle in a `dist` directory. Falls back to trunk's stable names so a
@@ -92,6 +92,15 @@ impl Assets {
             stylesheet_css,
         }
     }
+}
+
+/// The file on disk a discovered asset names.
+///
+/// Discovered names keep the leading `/` the document serves them at, and `Path::join`
+/// treats a rooted path as replacing `dist` — so checking `/nodus-web.js` looked at the
+/// filesystem root, never found a file, and marked every request stale.
+fn asset_file(dist: &std::path::Path, url_path: &str) -> std::path::PathBuf {
+    dist.join(url_path.trim_start_matches('/'))
 }
 
 /// Escapes text for HTML attributes and text nodes.
@@ -1262,6 +1271,90 @@ mod tests {
             stylesheet: None,
             stylesheet_css: None,
         }
+    }
+
+    /// A temporary `dist` holding `files`, removed with the test.
+    struct BundleDir(std::path::PathBuf);
+
+    impl BundleDir {
+        fn new(name: &str, files: &[(&str, &str)]) -> Self {
+            let path = std::env::temp_dir()
+                .join(format!("nodus-web-server-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).expect("temp bundle dir");
+            for (file, contents) in files {
+                std::fs::write(path.join(file), contents).expect("temp bundle file");
+            }
+            Self(path)
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for BundleDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Discovered names carry the leading `/` the document serves them at, so `stale` must
+    /// resolve them under `dist`. Joining a rooted path replaced `dist`, which pointed the
+    /// check at the filesystem root and made every SSR request rescan the bundle and reload
+    /// the CSS under the write lock.
+    #[test]
+    fn a_discovered_bundle_is_not_stale_under_its_dist_directory() {
+        let bundle = BundleDir::new(
+            "fresh-bundle",
+            &[
+                ("nodus-web-abc123.js", "export {};"),
+                ("nodus-web-abc123_bg.wasm", "\0asm"),
+                ("tailwind-abc123.css", "body{}"),
+            ],
+        );
+        let assets = Assets::discover(bundle.path());
+        assert_eq!(assets.script, "/nodus-web-abc123.js");
+        assert_eq!(assets.wasm, "/nodus-web-abc123_bg.wasm");
+        assert_eq!(assets.stylesheet.as_deref(), Some("/tailwind-abc123.css"));
+        assert_eq!(assets.stylesheet_css.as_deref(), Some("body{}"));
+        assert!(!assets.stale(bundle.path()));
+    }
+
+    /// Fixing the leading-slash join must not blind the check: a bundle whose wasm a deploy
+    /// removed is still stale, so the host rediscovers the new names.
+    #[test]
+    fn a_bundle_is_stale_once_an_asset_leaves_dist() {
+        let bundle = BundleDir::new(
+            "removed-wasm",
+            &[
+                ("nodus-web-abc123.js", "export {};"),
+                ("nodus-web-abc123_bg.wasm", "\0asm"),
+                ("tailwind-abc123.css", "body{}"),
+            ],
+        );
+        let assets = Assets::discover(bundle.path());
+        assert!(!assets.stale(bundle.path()));
+        std::fs::remove_file(bundle.path().join("nodus-web-abc123_bg.wasm")).expect("remove wasm");
+        assert!(assets.stale(bundle.path()));
+    }
+
+    /// The stylesheet is the only file a CSS-only deploy replaces, so its own removal has to
+    /// mark the inline copy stale too.
+    #[test]
+    fn a_bundle_is_stale_once_its_stylesheet_leaves_dist() {
+        let bundle = BundleDir::new(
+            "removed-css",
+            &[
+                ("nodus-web-abc123.js", "export {};"),
+                ("nodus-web-abc123_bg.wasm", "\0asm"),
+                ("tailwind-abc123.css", "body{}"),
+            ],
+        );
+        let assets = Assets::discover(bundle.path());
+        assert!(!assets.stale(bundle.path()));
+        std::fs::remove_file(bundle.path().join("tailwind-abc123.css")).expect("remove css");
+        assert!(assets.stale(bundle.path()));
     }
 
     #[test]
