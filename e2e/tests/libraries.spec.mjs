@@ -86,6 +86,19 @@ function stripItems() {
   ].map((item) => ({ status_uri: null, reason: null, ...item }))
 }
 
+/** The paginated strip fixture: 42 posts, delivered as a full first page and two more. */
+function longStripItems() {
+  return Array.from({ length: 42 }, (_, at) => {
+    const id = String(900 + at)
+    return {
+      position: at,
+      status: post(id, [attachment(id, { width: 800, height: 1200 })]),
+      status_uri: null,
+      reason: null,
+    }
+  })
+}
+
 /** One library as both the shelf list and the reader's page name it. */
 function library(id, name, format, itemCount) {
   return {
@@ -117,9 +130,16 @@ function library(id, name, format, itemCount) {
  * fell through to it would be an empty shelf, which is the bug these tests would miss.
  */
 async function stubLibraries(page) {
+  const long = longStripItems()
   const books = {
     7: { library: library('7', 'Spreads', 'pages-rtl', 5), items: pageItems() },
     8: { library: library('8', 'Strip', 'strip', 3), items: stripItems() },
+    9: {
+      library: library('9', 'Long strip', 'strip', long.length),
+      items: long.slice(0, 40),
+      next: long.slice(40),
+      next_after_position: 39,
+    },
   }
   const writes = []
   let saved = null
@@ -140,13 +160,21 @@ async function stubLibraries(page) {
         json: {
           library: book.library,
           items: book.items,
-          next_after_position: null,
+          next_after_position: book.next_after_position ?? null,
         },
       })
     }
     const id = parts.at(-2)
     if (last === 'items') {
-      return route.fulfill({ headers: CORS, json: [] })
+      const target = books[id]
+      if (!target?.next) {
+        return route.fulfill({ headers: CORS, json: [] })
+      }
+      const after = Number(url.searchParams.get('after_position') ?? '0')
+      return route.fulfill({
+        headers: CORS,
+        json: target.next.filter((item) => item.position > after),
+      })
     }
     if (last === 'progress') {
       if (request.method() === 'PUT') {
@@ -297,4 +325,47 @@ test('the saved page is restored after a reload', async ({ page }) => {
   // The saved status is the second post, so the reader lands on its spread — not the cover.
   await expect(page.locator('[data-page="2"]')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open' })).toHaveCount(0)
+})
+
+test('leaving the reader before the settle timer fires does not crash', async ({ page }) => {
+  const crashes = []
+  page.on('pageerror', (error) => crashes.push(String(error)))
+  page.on('console', (message) => {
+    if (message.type() === 'error' && /panicked|RuntimeError|unreachable/i.test(message.text())) {
+      crashes.push(message.text())
+    }
+  })
+
+  await open(page, '7')
+  await page.getByRole('button', { name: 'Open' }).click()
+  await expect(page.locator('[data-page="1"]')).toBeVisible()
+
+  // Turning a page schedules a 500 ms progress write; leaving immediately disposes the
+  // signals that write would touch. The forgotten timer used to panic when it fired.
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('heading', { name: 'Libraries' })).toBeVisible()
+
+  await page.waitForTimeout(700)
+  expect(crashes, crashes.join('\n')).toEqual([])
+})
+
+test('appending the next strip page keeps the scrolled position', async ({ page }) => {
+  await open(page, '9')
+
+  const container = page.locator('.overflow-y-auto')
+  const sections = container.locator('[data-status]')
+  await expect(sections).toHaveCount(40)
+
+  // Scrolling to the end asks for the second page. The offset is the reader's place, so
+  // the append must not rebuild the scroll container and snap it back to zero.
+  const before = await container.evaluate((element) => {
+    element.scrollTop = element.scrollHeight - element.clientHeight
+    return element.scrollTop
+  })
+  expect(before).toBeGreaterThan(0)
+
+  await expect(sections).toHaveCount(42)
+  const after = await container.evaluate((element) => element.scrollTop)
+  expect(after).toBeGreaterThanOrEqual(before - 1)
 })

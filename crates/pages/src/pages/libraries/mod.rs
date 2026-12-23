@@ -225,6 +225,9 @@ pub fn LibrariesPage(
 pub fn LibraryReader(
     /// The library being read.
     library: LibraryView,
+    /// The chapters to draw. The strip follows this signal so a later page can append
+    /// without rebuilding the scroll container; the paged reader reads it at mount.
+    chapters: Signal<Vec<Chapter>>,
     /// The layout the format registry resolved.
     layout: Layout,
     /// Where the reader is. Ignored by the strip, which scrolls instead.
@@ -249,7 +252,7 @@ pub fn LibraryReader(
     match Layout::of(&library.format) {
         None => metadata_screen(&library),
         Some(_) if layout.format() != library.format => metadata_screen(&library),
-        Some(Layout::Strip) => strip_screen(&library, at, chrome, scroll, on_scroll),
+        Some(Layout::Strip) => strip_screen(&library, chapters, chrome, scroll, on_scroll),
         Some(Layout::PagesRtl) => pages_screen(&library, layout, at, chrome, on_zone, on_nav),
     }
 }
@@ -286,36 +289,29 @@ fn metadata_screen(library: &LibraryView) -> AnyView {
 /// The strip: one scroll container, zero gaps, folders flattened into one run.
 fn strip_screen(
     library: &LibraryView,
-    at: Signal<At>,
+    chapters: Signal<Vec<Chapter>>,
     chrome: Signal<bool>,
     scroll: Option<NodeRef<leptos::html::Div>>,
     on_scroll: Option<Callback<()>>,
 ) -> AnyView {
-    let _ = at;
-    let name = library.name.clone();
-    let mut number = 0_usize;
-    let chapters = library
-        .chapters
-        .iter()
-        .map(|chapter| {
-            let pages = chapter
-                .pages
-                .iter()
-                .map(|page| {
-                    number += 1;
-                    strip_page(page, number, &name)
-                })
-                .collect_view();
-            view! {
-                // A chapter is a section, not a card: it has no padding, border or gap, so
-                // the image run stays continuous. An optional heading would sit inside this
-                // section and would therefore not open a gap either.
-                <section class="flex flex-col gap-0" data-status=chapter.status_id.clone()>
-                    {pages}
-                </section>
-            }
-        })
-        .collect_view();
+    let header_name = library.name.clone();
+    let chapter_library = library.name.clone();
+    // The rows carry the page number each chapter's first page starts at in the whole
+    // book. Recomputing them on an append leaves the rows already mounted on the numbers
+    // they were drawn with, because pages are appended and never renumbered.
+    let rows = move || {
+        let mut number = 0_usize;
+        chapters
+            .get()
+            .into_iter()
+            .enumerate()
+            .map(|(index, chapter)| {
+                let first = number;
+                number += chapter.pages.len();
+                (index, first, chapter)
+            })
+            .collect::<Vec<_>>()
+    };
     view! {
         <div
             class="relative h-[100dvh] overflow-y-auto bg-base-100"
@@ -328,12 +324,38 @@ fn strip_screen(
         >
             <Show when=move || chrome.get()>
                 <div class="sticky top-0 z-10 flex items-center justify-between bg-base-100/90 px-3 py-2 backdrop-blur">
-                    <p class="truncate text-sm font-semibold">{name.clone()}</p>
+                    <p class="truncate text-sm font-semibold">{header_name.clone()}</p>
                     <a class="link link-hover text-xs" href="/libraries">"Leave"</a>
                 </div>
             </Show>
-            <div class="flex flex-col gap-0">{chapters}</div>
+            <div class="flex flex-col gap-0">
+                <For each=rows key=|(index, _, _)| *index let:entry>
+                    {
+                        let library = chapter_library.clone();
+                        strip_chapter(&entry.2, entry.1, &library)
+                    }
+                </For>
+            </div>
         </div>
+    }
+    .into_any()
+}
+
+/// One chapter of the strip: a section of pages with zero gap to the next section.
+fn strip_chapter(chapter: &Chapter, first_page: usize, library: &str) -> AnyView {
+    let pages = chapter
+        .pages
+        .iter()
+        .enumerate()
+        .map(|(offset, page)| strip_page(page, first_page + offset + 1, library))
+        .collect_view();
+    view! {
+        // A chapter is a section, not a card: it has no padding, border or gap, so the
+        // image run stays continuous. An optional heading would sit inside this section
+        // and would therefore not open a gap either.
+        <section class="flex flex-col gap-0" data-status=chapter.status_id.clone()>
+            {pages}
+        </section>
     }
     .into_any()
 }
@@ -638,3 +660,6 @@ fn zone_label(zone: Zone) -> &'static str {
         Zone::Chrome => "toggle controls",
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -5,6 +5,8 @@
 //! swipe and the preloads. It also owns the mapping from wire items to chapters, because
 //! that is where a deleted or restricted status becomes a visible page rather than a hole.
 
+mod preload;
+
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -12,22 +14,31 @@ use nodus_pages::pages::libraries::{
     At, Chapter, Layout, LibrariesPage, LibraryCard, LibraryReader, LibraryView, Nav, Page,
     PageImage, Zone, resume,
 };
+use preload::{preload_around, preload_next_two};
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement, HtmlImageElement, PointerEvent};
 
 use crate::router::{self, Route};
+use crate::state::alive::Alive;
 use crate::state::bridge::libraries::{self, Item};
+
+/// How long the strip waits for the first page of items to be in the DOM before it
+/// scrolls to a saved status.
+const STRIP_RESTORE_MS: u32 = 120;
 
 /// The shelf: every library this account owns.
 #[component]
 pub fn LibrariesScreen() -> impl IntoView {
     let (cards, set_cards) = signal(Vec::<LibraryCard>::new());
     let (error, set_error) = signal(None::<String>);
+    let alive = Alive::new();
 
     spawn_local(async move {
         match libraries::shelf().await {
-            Ok(shelf) => set_cards.set(shelf.into_iter().map(card_of).collect()),
-            Err(message) => set_error.set(Some(message)),
+            Ok(shelf) => {
+                alive.if_alive(|| set_cards.set(shelf.into_iter().map(card_of).collect()));
+            }
+            Err(message) => alive.if_alive(|| set_error.set(Some(message))),
         }
     });
 
@@ -40,12 +51,21 @@ pub fn LibrariesScreen() -> impl IntoView {
 #[component]
 pub fn LibraryScreen(id: String) -> impl IntoView {
     let (library, set_library) = signal(None::<LibraryView>);
+    let (chapters, set_chapters) = signal(Vec::<Chapter>::new());
     let (error, set_error) = signal(None::<String>);
     let (at, set_at) = signal(At::Cover);
     let (chrome, set_chrome) = signal(true);
     let (next_after, set_next_after) = signal(None::<i64>);
     let (loading, set_loading) = signal(false);
     let scroll = NodeRef::<leptos::html::Div>::new();
+    let alive = Alive::new();
+    // The two timers live in local storage so an `on_cleanup` can drop them: a held
+    // `Timeout` cancels its `setTimeout` when dropped, unlike one that called `forget`.
+    let settle_timer = StoredValue::new_local(None::<Timeout>);
+    let open_timer = StoredValue::new_local(None::<Timeout>);
+    // The URLs the strip has already started loading, so a scroll tick does not build the
+    // same image again on every frame.
+    let strip_preloads = StoredValue::new(Vec::<String>::new());
 
     // The first load: the library, its first page of items, and the saved position.
     let opening = id.clone();
@@ -63,15 +83,23 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
                 let strip_target = Layout::of(&view.format)
                     .filter(|layout| *layout == Layout::Strip)
                     .and_then(|_| saved.as_ref().and_then(|row| row.status_id.clone()));
-                set_library.set(Some(view));
-                set_at.set(opening_at);
-                set_next_after.set(page.next_after_position);
-                if let Some(status_id) = strip_target {
-                    let scroll = scroll;
-                    Timeout::new(120, move || scroll_to_status(&scroll, &status_id)).forget();
-                }
+                let opening_chapters = view.chapters.clone();
+                alive.if_alive(|| {
+                    // The chapters go in before the library so the reader mounts with the
+                    // first page already in its `For` list.
+                    set_chapters.set(opening_chapters);
+                    set_library.set(Some(view));
+                    set_at.set(opening_at);
+                    set_next_after.set(page.next_after_position);
+                    if let Some(status_id) = strip_target {
+                        let timer = Timeout::new(STRIP_RESTORE_MS, move || {
+                            alive.if_alive(|| scroll_to_status(&scroll, &status_id));
+                        });
+                        open_timer.update_value(move |slot| *slot = Some(timer));
+                    }
+                });
             }
-            Err(message) => set_error.set(Some(message)),
+            Err(message) => alive.if_alive(|| set_error.set(Some(message))),
         }
     });
 
@@ -79,6 +107,9 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
     let save_now = {
         let id = id.clone();
         Callback::new(move |()| {
+            if !alive.is_alive() {
+                return;
+            }
             let Some(view) = library.get_untracked() else {
                 return;
             };
@@ -96,21 +127,27 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
         })
     };
 
-    // A settled page is due 500 ms later. A later gesture bumps the ticket, so the
-    // timeout that lands first finds itself stale and writes nothing.
+    // A settled page is due 500 ms later. A later gesture bumps the ticket and replaces
+    // the held timeout, cancelling the earlier one; the ticket still makes sure only the
+    // timer that belongs to the newest position writes.
     let settle = StoredValue::new(resume::Settle::new());
     let ticket = StoredValue::new(0_u32);
     let schedule = Callback::new(move |()| {
+        if !alive.is_alive() {
+            return;
+        }
         let now = js_sys::Date::now() as u64;
         settle.update_value(move |settle| settle.touch(now));
         let due = ticket.get_value().wrapping_add(1);
         ticket.set_value(due);
-        Timeout::new(resume::SETTLE_MS as u32, move || {
-            if ticket.get_value() == due {
-                save_now.run(());
-            }
-        })
-        .forget();
+        let timer = Timeout::new(resume::SETTLE_MS as u32, move || {
+            alive.if_alive(|| {
+                if ticket.get_value() == due {
+                    save_now.run(());
+                }
+            });
+        });
+        settle_timer.update_value(move |slot| *slot = Some(timer));
     });
 
     Effect::new(move |_| {
@@ -120,14 +157,17 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
     });
 
     // `visibilitychange` and `pagehide` flush without waiting for the debounce. The
-    // listener handles remove themselves when this screen's owner is disposed.
-    let _ = window_event_listener_untyped("visibilitychange", move |_| save_now.run(()));
-    let _ = window_event_listener_untyped("pagehide", move |_| save_now.run(()));
+    // handles are removed on cleanup, and `save_now` checks the screen is still alive.
+    let hide = window_event_listener_untyped("visibilitychange", move |_| save_now.run(()));
+    let pagehide = window_event_listener_untyped("pagehide", move |_| save_now.run(()));
 
     let on_nav = step_callback(library, at, set_at);
 
     // Keyboard: the book's own keys, not the app's. Escape leaves.
-    let _ = window_event_listener_untyped("keydown", move |event: web_sys::Event| {
+    let keys = window_event_listener_untyped("keydown", move |event: web_sys::Event| {
+        if !alive.is_alive() {
+            return;
+        }
         let Ok(event) = event.dyn_into::<web_sys::KeyboardEvent>() else {
             return;
         };
@@ -178,6 +218,18 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
         }
     });
 
+    on_cleanup(move || {
+        settle_timer.update_value(|slot| {
+            slot.take();
+        });
+        open_timer.update_value(|slot| {
+            slot.take();
+        });
+        hide.remove();
+        pagehide.remove();
+        keys.remove();
+    });
+
     let on_zone = {
         Callback::new(move |zone: Zone| match zone {
             Zone::Next => on_nav.run(Nav::Next),
@@ -203,6 +255,9 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
     let on_scroll = {
         let id = id.clone();
         Callback::new(move |()| {
+            if !alive.is_alive() {
+                return;
+            }
             let Some(view) = library.get_untracked() else {
                 return;
             };
@@ -212,7 +267,7 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
             // A scroll is a settle too: the status at the top is the saved place, and the
             // write waits until the reader stops.
             schedule.run(());
-            preload_next_two(&scroll);
+            preload_next_two(&scroll, &strip_preloads);
             let Some(after) = next_after.get_untracked() else {
                 return;
             };
@@ -226,24 +281,27 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
             set_loading.set(true);
             let id = id.clone();
             spawn_local(async move {
-                if let Ok(more) = libraries::items(&id, after).await {
-                    let mut view = library.get_untracked();
-                    if let Some(view) = view.as_mut() {
+                let more = libraries::items(&id, after).await;
+                alive.if_alive(|| {
+                    if let Ok(more) = more {
+                        let mut added = Vec::new();
                         for item in &more {
                             if let Some(chapter) = chapter_of(item) {
-                                view.chapters.push(chapter);
+                                added.push(chapter);
                             }
                         }
-                        set_library.set(Some(view.clone()));
+                        if !added.is_empty() {
+                            set_chapters.update(|held| held.extend(added));
+                        }
+                        let last = more.last().map(|item| item.position);
+                        set_next_after.set(if more.len() >= libraries::PAGE_MAX {
+                            last
+                        } else {
+                            None
+                        });
                     }
-                    let last = more.last().map(|item| item.position);
-                    set_next_after.set(if more.len() >= libraries::PAGE_MAX {
-                        last
-                    } else {
-                        None
-                    });
-                }
-                set_loading.set(false);
+                    set_loading.set(false);
+                });
             });
         })
     };
@@ -252,6 +310,9 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
     // the reader scrolling and is left to the browser.
     let gesture = StoredValue::new(None::<(f64, f64, f64)>);
     let on_down = move |event: PointerEvent| {
+        if !alive.is_alive() {
+            return;
+        }
         gesture.set_value(Some((
             f64::from(event.client_x()),
             f64::from(event.client_y()),
@@ -260,6 +321,9 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
     };
     let on_up = {
         move |event: PointerEvent| {
+            if !alive.is_alive() {
+                return;
+            }
             let Some((x, y, started)) = gesture.get_value() else {
                 return;
             };
@@ -306,6 +370,7 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
                     <LibraryReader
                         layout=Layout::of(&view.format).unwrap_or(Layout::Strip)
                         library=view
+                        chapters=Signal::from(chapters)
                         at=Signal::from(at)
                         chrome=Signal::from(chrome)
                         on_zone=on_zone
@@ -561,90 +626,6 @@ fn step_callback(
         };
         set_at.set(next);
     })
-}
-
-/// Starts the browser's loader for the spreads around the current one.
-///
-/// The previous batch is cancelled first: its images are no longer on the way anywhere,
-/// and a reader who turns three pages should not be waiting behind three old requests.
-fn preload_around(
-    view: &LibraryView,
-    at: At,
-    previous: Vec<HtmlImageElement>,
-) -> Vec<HtmlImageElement> {
-    for image in previous {
-        image.set_src("");
-    }
-    let Some(index) = index_of(view, at) else {
-        return Vec::new();
-    };
-    let book = view.book();
-    let mut wanted: Vec<&str> = Vec::new();
-    for neighbour in index.saturating_sub(1)..=index + 1 {
-        let Some(spread) = book.at(neighbour) else {
-            continue;
-        };
-        let pages = &view.chapters[spread.chapter].pages;
-        for page in [
-            spread.first_page,
-            spread.second_page.unwrap_or(spread.first_page),
-        ] {
-            if let Some(Page::Image(image)) = pages.get(page) {
-                wanted.push(&image.url);
-                if let Some(preview) = &image.preview_url {
-                    wanted.push(preview);
-                }
-            }
-        }
-    }
-    let mut started = Vec::new();
-    for url in wanted {
-        if started
-            .iter()
-            .any(|image: &HtmlImageElement| image.src().ends_with(url))
-        {
-            continue;
-        }
-        if let Ok(image) = HtmlImageElement::new() {
-            image.set_src(url);
-            started.push(image);
-        }
-    }
-    started
-}
-
-/// Preloads the two images after the strip's current end.
-fn preload_next_two(scroll: &NodeRef<leptos::html::Div>) {
-    let Some(element) = scroll.get() else {
-        return;
-    };
-    let element = element.unchecked_ref::<Element>();
-    let bottom = f64::from(element.scroll_top()) + f64::from(element.client_height());
-    let Ok(images) = element.query_selector_all("img") else {
-        return;
-    };
-    let mut next = Vec::new();
-    for index in 0..images.length() {
-        let Some(node) = images.item(index) else {
-            continue;
-        };
-        let Ok(image) = node.dyn_into::<Element>() else {
-            continue;
-        };
-        if image.get_bounding_client_rect().top() >= bottom {
-            next.push(image);
-            if next.len() == 2 {
-                break;
-            }
-        }
-    }
-    for image in next {
-        if let Some(src) = image.get_attribute("src") {
-            if let Ok(preload) = HtmlImageElement::new() {
-                preload.set_src(&src);
-            }
-        }
-    }
 }
 
 /// The browser-local copy of a position, for a reader with no session.
