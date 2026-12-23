@@ -7,10 +7,12 @@
 use leptos::prelude::*;
 
 pub mod attachments;
+mod content;
 pub mod form;
 pub mod inline;
 pub mod thread;
 
+pub use content::has_content;
 pub use form::ComposeForm;
 pub use inline::InlineComposer;
 

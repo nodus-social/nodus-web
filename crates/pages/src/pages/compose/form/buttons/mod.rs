@@ -7,10 +7,12 @@
 
 use leptos::prelude::*;
 
+use super::super::has_content;
+
 /// Post or save, plus cancel.
 #[component]
 pub fn ComposerActions(
-    /// The draft as typed; a blank body keeps the send button disabled.
+    /// The draft as typed; a blank body still posts when media is attached.
     #[prop(into)]
     text: Signal<String>,
     /// Whether a send is already on its way.
@@ -19,6 +21,9 @@ pub fn ComposerActions(
     /// Whether this composer edits a post that already exists, which renames the button.
     #[prop(optional)]
     editing: bool,
+    /// Whether the draft carries attachments, which the instance accepts without text.
+    #[prop(into)]
+    media_ready: Signal<bool>,
     /// The instance's character limit.
     #[prop(into)]
     limit: Signal<usize>,
@@ -47,7 +52,11 @@ pub fn ComposerActions(
     let manual = move || extra.map_or(0, |extra| extra.get());
     let threading = move || thread_mode.get() && manual() > 0;
     let postable = move || {
-        !busy.get() && !text.get().trim().is_empty() && on_submit.is_some() && !over() && !invalid()
+        !busy.get()
+            && has_content(&[text.get()], media_ready.get(), false)
+            && on_submit.is_some()
+            && !over()
+            && !invalid()
     };
 
     view! {
@@ -137,3 +146,6 @@ pub fn ComposerActions(
         </div>
     }
 }
+
+#[cfg(test)]
+mod tests;

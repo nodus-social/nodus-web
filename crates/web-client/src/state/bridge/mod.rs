@@ -357,6 +357,7 @@ pub mod sidebar;
 pub mod stream;
 pub mod style;
 pub mod timeline;
+mod xhr;
 
 // Re-exported so every call site keeps saying `bridge::<verb>`: the split into
 // files is a reading aid, not a new API surface.

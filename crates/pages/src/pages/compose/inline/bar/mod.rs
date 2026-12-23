@@ -11,6 +11,8 @@
 use leptos::prelude::*;
 use nodus_client_core::model::Visibility;
 
+use super::super::has_content;
+
 /// The bar and the two buttons it ends with.
 #[component]
 #[expect(
@@ -48,6 +50,12 @@ pub fn ComposerBar(
     /// that an empty box is not an empty post.
     #[prop(into)]
     poll_ready: Signal<bool>,
+    /// Whether the draft carries attachments.
+    ///
+    /// Media is content too: the instance accepts an empty body when the status has
+    /// attachments, so the button must not wait for text that is never coming.
+    #[prop(into)]
+    media_ready: Signal<bool>,
     /// Turns the post into a poll.
     #[prop(optional_no_strip)]
     on_add_poll: Option<Callback<()>>,
@@ -76,7 +84,7 @@ pub fn ComposerBar(
     // cannot post, not like a primary action waiting to be pressed.
     let postable = move || {
         !busy.get()
-            && (!text.get().trim().is_empty() || poll_ready.get())
+            && has_content(&[text.get()], media_ready.get(), poll_ready.get())
             && on_submit.is_some()
             && !over()
     };
@@ -233,6 +241,9 @@ pub fn ComposerBar(
         </div>
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 /// The four visibilities, as a select.
 #[component]

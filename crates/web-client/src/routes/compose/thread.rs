@@ -15,7 +15,8 @@ pub(crate) fn statuses(base: NewStatus, limit: usize) -> Vec<NewStatus> {
 ///
 /// Each page may still be longer than the limit, so every page is split again; the writer's
 /// boundaries are kept as the outer order. Empty pages are dropped, except that a thread
-/// with no text at all remains one empty draft for the submit guard to reject.
+/// with no text at all remains one empty draft so media-only attachments still have a post
+/// to ride on; without media the submit guard rejects it.
 pub(crate) fn statuses_from(texts: Vec<String>, base: NewStatus, limit: usize) -> Vec<NewStatus> {
     let limit = limit.max(1);
     let texts = texts

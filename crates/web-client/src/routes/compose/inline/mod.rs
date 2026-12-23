@@ -11,6 +11,7 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nodus_client_core::model::{MediaAttachment, Status, Visibility};
+use nodus_pages::pages::compose::has_content;
 use nodus_pages::pages::compose::inline::Posted;
 use nodus_pages::pages::compose::inline::live::{ComposerRuntime, LiveComposer};
 use wasm_bindgen::JsCast as _;
@@ -108,7 +109,7 @@ pub fn InlineComposer(
         );
         text_field.set(next);
         set_picking.set(false);
-        focus_textarea();
+        focus_composer();
     });
 
     // `:draft` and the kept-text lifecycle, in one place: this component was already at the
@@ -250,6 +251,7 @@ pub fn InlineComposer(
         poll_ready: Signal::derive(move || {
             draft.poll_open.get() && poll::ready(&draft.options.get())
         }),
+        media_ready: Signal::derive(move || !draft.media.get().is_empty()),
         catalogue: Signal::derive(move || emoji_catalogue.get()),
         drafts,
         error: draft.error.into(),
@@ -303,6 +305,7 @@ struct LiveRuntime {
     at: RwSignal<String>,
     schedule_open: ReadSignal<bool>,
     poll_ready: Signal<bool>,
+    media_ready: Signal<bool>,
     catalogue: Signal<Vec<nodus_client_core::model::CustomEmoji>>,
     drafts: Signal<Vec<nodus_pages::pages::compose::inline::drafts_panel::Draft>>,
     error: Signal<Option<String>>,
@@ -346,6 +349,9 @@ impl ComposerRuntime for LiveRuntime {
     }
     fn poll_ready(&self) -> Signal<bool> {
         self.poll_ready
+    }
+    fn media_ready(&self) -> Signal<bool> {
+        self.media_ready
     }
     fn catalogue(&self) -> Signal<Vec<nodus_client_core::model::CustomEmoji>> {
         self.catalogue
@@ -505,7 +511,7 @@ fn draft_controls(draft: &Draft) -> (Signal<bool>, Callback<usize>) {
         resume_visibility.set(crate::ui::drafts::visibility(&saved.visibility));
         resume_language.set(saved.language);
         resume_done.set(None);
-        focus_textarea();
+        focus_composer();
     });
 
     (open, resume)
@@ -655,7 +661,8 @@ impl Signals {
             ));
             return;
         }
-        if body.trim().is_empty() && poll.is_none() {
+        let media = self.media.get_untracked();
+        if !has_content(&[body.as_str()], !media.is_empty(), poll.is_some()) {
             return;
         }
         if body.chars().count() > self.limit.get_untracked() {
@@ -667,12 +674,7 @@ impl Signals {
         }
         let mut status = actions::NewStatus::text(body, self.visibility.get_untracked());
         status.reply_to = self.reply_to.map(|id| id.get_value());
-        status.media_ids = self
-            .media
-            .get_untracked()
-            .iter()
-            .map(|item| item.id.clone())
-            .collect();
+        status.media_ids = media.iter().map(|item| item.id.clone()).collect();
         status.poll = poll;
         status.language = {
             let held = self.language.get_untracked();
@@ -816,14 +818,21 @@ impl Snapshot {
     }
 }
 
-/// Returns the caret to the box after an emoji is inserted: the picker's own input took it,
-/// and a writer who has to click back into the text loses the sentence's place.
-fn focus_textarea() {
+/// Returns the caret to the editor after an emoji is inserted or a draft resumed: the
+/// control pressed took it, and a writer who has to click back into the text loses the
+/// sentence's place.
+///
+/// The mounted editor owns the contenteditable, so it is asked directly; before the bundle
+/// arrives the wrapper (`#nodus-composer-body`) is the field and takes the focus.
+fn focus_composer() {
+    if nodus_editor::focus_active() {
+        return;
+    }
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return;
     };
     if let Some(field) = document
-        .get_element_by_id("nodus-composer-text")
+        .get_element_by_id("nodus-composer-body")
         .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
     {
         let _ = field.focus();

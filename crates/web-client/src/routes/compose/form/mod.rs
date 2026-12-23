@@ -10,6 +10,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nodus_client_core::model::{MediaAttachment, Status};
 use nodus_pages::pages::compose::form::{ComposeForm as Form, ComposeFormProps as FormProps};
+use nodus_pages::pages::compose::has_content;
 
 use self::buttons::ComposerActions;
 use self::initial::Initial;
@@ -98,7 +99,8 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
         } else {
             vec![body.clone()]
         };
-        if layouts.iter().all(|text| text.trim().is_empty()) {
+        let attachments = media.get_untracked();
+        if !has_content(&layouts, !attachments.is_empty(), false) {
             set_error.set(Some("A status needs a body.".to_owned()));
             return;
         }
@@ -115,7 +117,7 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
         let status = wire_status(
             body,
             visibility.get_untracked(),
-            media.get_untracked(),
+            attachments,
             if warning_open.get_untracked() {
                 spoiler.get_untracked()
             } else {
@@ -203,6 +205,7 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
         .into_any()
     }) as ChildrenFn;
 
+    let media_ready = Signal::derive(move || !media.get().is_empty());
     let controls = Arc::new(move || {
         view! {
             <ComposerOptions
@@ -224,6 +227,7 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
                 text=text
                 busy=busy
                 editing=editing
+                media_ready=media_ready
                 limit=limit.into()
                 extra=Signal::derive(move || pages.with(Vec::len).saturating_sub(1))
                 thread_mode=thread_mode.into()

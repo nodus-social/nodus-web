@@ -433,9 +433,6 @@ pub async fn upload_media(
 /// bytes it already has, so the body carries no `file` part at all. That absence is the
 /// point — it is what proves nothing was copied or sent again.
 pub async fn attach_from_drive(object_id: &str) -> Result<MediaAttachment, String> {
-    use wasm_bindgen::JsCast as _;
-    use wasm_bindgen::prelude::Closure;
-
     let transport = instance_transport().ok_or("This session has no instance to attach to.")?;
     let url = transport
         .url_segments(&["api", "v1", "media"])
@@ -454,28 +451,7 @@ pub async fn attach_from_drive(object_id: &str) -> Result<MediaAttachment, Strin
     }
     xhr.set_response_type(web_sys::XmlHttpRequestResponseType::Text);
 
-    let promise = js_sys::Promise::new(&mut |resolve, reject| {
-        let loaded = {
-            let resolve = resolve.clone();
-            let xhr = xhr.clone();
-            Closure::<dyn FnMut()>::new(move || {
-                resolve.call1(&wasm_bindgen::JsValue::NULL, &xhr).ok();
-            })
-        };
-        let failed = {
-            let reject = reject.clone();
-            Closure::<dyn FnMut()>::new(move || {
-                reject.call0(&wasm_bindgen::JsValue::NULL).ok();
-            })
-        };
-        xhr.set_onload(Some(loaded.as_ref().unchecked_ref()));
-        xhr.set_onerror(Some(failed.as_ref().unchecked_ref()));
-        loaded.forget();
-        failed.forget();
-    });
-    xhr.send_with_opt_form_data(Some(&form))
-        .map_err(|_| refused())?;
-    wasm_bindgen_futures::JsFuture::from(promise)
+    super::xhr::send(&xhr, None, |xhr| xhr.send_with_opt_form_data(Some(&form)))
         .await
         .map_err(|_| refused())?;
 
@@ -835,9 +811,6 @@ pub async fn upload_media_with_progress(
     description: Option<&str>,
     on_progress: impl Fn(u8) + 'static,
 ) -> Result<MediaAttachment, String> {
-    use wasm_bindgen::JsCast as _;
-    use wasm_bindgen::prelude::Closure;
-
     let transport = instance_transport().ok_or("This session has no instance to upload to.")?;
     let request = transport
         .media_upload_request(&bytes, mime, description)
@@ -851,48 +824,12 @@ pub async fn upload_media_with_progress(
             .map_err(|_| unsupported())?;
     }
     xhr.set_response_type(web_sys::XmlHttpRequestResponseType::Text);
-    let upload = xhr.upload().map_err(|_| unsupported())?;
-    let ticker =
-        Closure::<dyn FnMut(web_sys::ProgressEvent)>::new(move |event: web_sys::ProgressEvent| {
-            if event.length_computable() && event.total() > 0.0 {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_sign_loss,
-                    reason = "a share of the body is a whole percentage"
-                )]
-                let percent = ((event.loaded() / event.total()) * 100.0) as u8;
-                on_progress(percent);
-            }
-        });
-    upload.set_onprogress(Some(ticker.as_ref().unchecked_ref()));
-
-    let promise = js_sys::Promise::new(&mut |resolve, reject| {
-        let loaded = {
-            let resolve = resolve.clone();
-            let xhr = xhr.clone();
-            Closure::<dyn FnMut()>::new(move || {
-                resolve.call1(&wasm_bindgen::JsValue::NULL, &xhr).ok();
-            })
-        };
-        let failed = {
-            let reject = reject.clone();
-            Closure::<dyn FnMut()>::new(move || {
-                reject.call0(&wasm_bindgen::JsValue::NULL).ok();
-            })
-        };
-        xhr.set_onload(Some(loaded.as_ref().unchecked_ref()));
-        xhr.set_onerror(Some(failed.as_ref().unchecked_ref()));
-        loaded.forget();
-        failed.forget();
-    });
-    let sent = xhr
-        .send_with_opt_u8_array(request.body.as_deref())
-        .map_err(|_| unsupported());
-    sent?;
-    ticker.forget();
-    wasm_bindgen_futures::JsFuture::from(promise)
-        .await
-        .map_err(|_| unsupported())?;
+    let progress: std::rc::Rc<dyn Fn(u8)> = std::rc::Rc::new(on_progress);
+    super::xhr::send(&xhr, Some(progress), |xhr| {
+        xhr.send_with_opt_u8_array(request.body.as_deref())
+    })
+    .await
+    .map_err(|_| unsupported())?;
 
     let text = xhr
         .response_text()

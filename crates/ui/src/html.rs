@@ -92,12 +92,14 @@ pub fn escape(text: &str) -> String {
     out
 }
 
-/// Decodes HTML character references in attribute strings before URL validation.
+/// Decodes HTML character references in text that is validated or shown as plain text.
 ///
 /// `lol_html` returns raw attribute values without decoding entities, so `/&#x2f;evil.test`,
 /// `/&sol;evil.test`, and `/&#92;evil.test` would otherwise look like single-leading-slash
-/// paths to [`safe_url`].
-fn decode_html_entities(input: &str) -> String {
+/// paths to [`safe_url`]; a sidebar preview also needs `&amp;` read as `&` instead of being
+/// printed as written. Unknown references stay as they arrived.
+#[must_use]
+pub fn decode_html_entities(input: &str) -> String {
     if !input.contains('&') {
         return input.to_owned();
     }
@@ -733,5 +735,15 @@ mod tests {
             safe.contains("href=\"https://example.com/search?a=1&amp;b=2\""),
             "{safe}"
         );
+    }
+
+    #[test]
+    fn decode_html_entities_reads_named_and_numeric_references() {
+        assert_eq!(
+            decode_html_entities("5 &lt; 6 &amp;&amp; &quot;done&quot; &#39;ok&#39;"),
+            "5 < 6 && \"done\" 'ok'"
+        );
+        // An unknown reference stays as written rather than disappearing.
+        assert_eq!(decode_html_entities("&mdash; here"), "&mdash; here");
     }
 }

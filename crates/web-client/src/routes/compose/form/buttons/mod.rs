@@ -15,6 +15,7 @@ pub fn ComposerActions(
     text: ReadSignal<String>,
     busy: ReadSignal<bool>,
     editing: StoredValue<Option<String>>,
+    media_ready: Signal<bool>,
     limit: Signal<usize>,
     extra: Signal<usize>,
     thread_mode: Signal<bool>,
@@ -32,6 +33,7 @@ pub fn ComposerActions(
             text=text
             busy=busy
             editing=editing
+            media_ready=media_ready
             limit=limit
             extra=Some(extra)
             thread_mode=thread_mode

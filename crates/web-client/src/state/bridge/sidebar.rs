@@ -229,23 +229,25 @@ fn tag_item(tag: Tag) -> SidebarItem {
 /// The rail shows a glance, not a post: tags become their text, entities are unescaped, and
 /// the cut lands on a character boundary so a multi-byte glyph is never split.
 fn preview_text(html: &str) -> String {
-    let mut text = String::with_capacity(html.len());
+    let mut raw = String::with_capacity(html.len());
     let mut in_tag = false;
     for character in html.chars() {
         match character {
             '<' => in_tag = true,
             '>' => {
                 in_tag = false;
-                if !text.ends_with(' ') {
-                    text.push(' ');
+                if !raw.ends_with(' ') {
+                    raw.push(' ');
                 }
             }
             _ if in_tag => {}
-            '&' => text.push('&'),
-            _ => text.push(character),
+            _ => raw.push(character),
         }
     }
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Decode after the tags are gone: `&lt;b&gt;` is text the author wrote, not a tag to
+    // strip, and decoding first would turn it into one.
+    let decoded = nodus_ui::html::decode_html_entities(&raw);
+    let text = decoded.split_whitespace().collect::<Vec<_>>().join(" ");
     truncate_chars(&text, 90)
 }
 
@@ -270,6 +272,19 @@ mod tests {
             "Hello there second"
         );
         assert_eq!(preview_text("<p>&amp; more</p>"), "& more");
+    }
+
+    #[test]
+    fn entities_in_a_post_decode_to_the_text_the_author_wrote() {
+        assert_eq!(
+            preview_text("<p>5 &lt; 6 &amp;&amp; &quot;done&quot; &#39;ok&#39;</p>"),
+            "5 < 6 && \"done\" 'ok'"
+        );
+        // An entity-encoded tag is text, not markup to strip.
+        assert_eq!(
+            preview_text("<p>&lt;b&gt;not bold&lt;/b&gt;</p>"),
+            "<b>not bold</b>"
+        );
     }
 
     #[test]

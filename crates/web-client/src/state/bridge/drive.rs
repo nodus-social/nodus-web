@@ -14,9 +14,10 @@ use std::rc::Rc;
 use serde::Deserialize;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
-use wasm_bindgen::prelude::Closure;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{File, FormData, HtmlAnchorElement, ProgressEvent, RequestInit, Response};
+use web_sys::{File, FormData, HtmlAnchorElement, RequestInit, Response};
+
+use super::xhr::Failure;
 
 /// The scope a read of the drive needs.
 pub const READ: &str = "read:drive";
@@ -396,48 +397,14 @@ pub async fn upload(
             .map_err(|_| "This browser refused the upload.".to_owned())?;
     }
     xhr.set_response_type(web_sys::XmlHttpRequestResponseType::Text);
-    let upload = xhr
-        .upload()
-        .map_err(|_| "This browser refused the upload.".to_owned())?;
-    let ticker = Rc::clone(&on_progress);
-    let upload_ticker = Closure::<dyn FnMut(ProgressEvent)>::new(move |event: ProgressEvent| {
-        if event.length_computable() && event.total() > 0.0 {
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "a share of the body is a whole percentage"
-            )]
-            let percent = ((event.loaded() / event.total()) * 100.0) as u8;
-            ticker(percent);
-        }
-    });
-    upload.set_onprogress(Some(upload_ticker.as_ref().unchecked_ref()));
-
-    let promise = js_sys::Promise::new(&mut |resolve, reject| {
-        let loaded = {
-            let resolve = resolve.clone();
-            let xhr = xhr.clone();
-            Closure::<dyn FnMut()>::new(move || {
-                resolve.call1(&JsValue::NULL, &xhr).ok();
-            })
-        };
-        let failed = {
-            let reject = reject.clone();
-            Closure::<dyn FnMut()>::new(move || {
-                reject.call0(&JsValue::NULL).ok();
-            })
-        };
-        xhr.set_onload(Some(loaded.as_ref().unchecked_ref()));
-        xhr.set_onerror(Some(failed.as_ref().unchecked_ref()));
-        loaded.forget();
-        failed.forget();
-    });
-    xhr.send_with_opt_form_data(Some(&form))
-        .map_err(|_| "This browser refused the upload.".to_owned())?;
-    upload_ticker.forget();
-    JsFuture::from(promise)
-        .await
-        .map_err(|_| "The upload was interrupted.".to_owned())?;
+    super::xhr::send(&xhr, Some(on_progress), |xhr| {
+        xhr.send_with_opt_form_data(Some(&form))
+    })
+    .await
+    .map_err(|failure| match failure {
+        Failure::Refused => "This browser refused the upload.".to_owned(),
+        Failure::Interrupted => "The upload was interrupted.".to_owned(),
+    })?;
 
     let status = xhr
         .status()

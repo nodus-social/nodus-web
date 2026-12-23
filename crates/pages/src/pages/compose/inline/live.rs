@@ -47,6 +47,8 @@ pub trait ComposerRuntime: Send + Sync + 'static {
     fn schedule_open(&self) -> ReadSignal<bool>;
     /// Whether the poll being edited would be accepted.
     fn poll_ready(&self) -> Signal<bool>;
+    /// Whether the draft carries attachments, which the instance accepts without text.
+    fn media_ready(&self) -> Signal<bool>;
     /// The instance's emoji catalogue.
     fn catalogue(&self) -> Signal<Vec<CustomEmoji>>;
     /// The unsent drafts, already read and aged.
@@ -174,6 +176,7 @@ pub fn LiveComposer(
                 when=when
                 limit=runtime.limit()
                 poll_ready=runtime.poll_ready()
+                media_ready=runtime.media_ready()
                 schedule_open=runtime.schedule_open()
                 on_visibility=runtime.on_visibility()
                 on_add_media=runtime.on_add_media()
@@ -250,6 +253,9 @@ impl ComposerRuntime for StaticComposerRuntime {
         open
     }
     fn poll_ready(&self) -> Signal<bool> {
+        Signal::derive(|| false)
+    }
+    fn media_ready(&self) -> Signal<bool> {
         Signal::derive(|| false)
     }
     fn catalogue(&self) -> Signal<Vec<CustomEmoji>> {

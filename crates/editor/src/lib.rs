@@ -381,6 +381,21 @@ pub fn insert_active(text: &str) -> bool {
     })
 }
 
+/// Returns focus to the mounted editor, so a picker or a resumed draft leaves the caret
+/// where the writer is about to type.
+///
+/// Returns `false` when no editor is mounted, so the caller can focus the wrapper that is
+/// standing in for it instead of leaving focus nowhere.
+pub fn focus_active() -> bool {
+    ACTIVE.with(|active| {
+        let borrowed = active.borrow();
+        let Some(handle) = borrowed.as_ref() else {
+            return false;
+        };
+        call_method(&handle.0, "focus", &[]).is_some()
+    })
+}
+
 /// Resolves on the next animation frame, so a wait costs no timer.
 async fn next_frame() {
     let promise = js_sys::Promise::new(&mut |resolve, _reject| {
