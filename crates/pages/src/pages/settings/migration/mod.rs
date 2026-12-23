@@ -14,6 +14,10 @@ use nodus_client_core::model::MovedAccount;
 
 use crate::components::panel::Panel;
 
+mod forms;
+
+use self::forms::{AddAliasForm, MoveForm};
+
 /// One account on the signed-in profile's alias list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AliasItem {
@@ -85,7 +89,12 @@ pub fn MigrationCard(
     #[prop(optional_no_strip)] on_add_alias: Option<Callback<String>>,
     #[prop(optional_no_strip)] on_remove_alias: Option<Callback<String>>,
     #[prop(optional_no_strip)] on_move: Option<Callback<String>>,
+    /// Counts the alias additions the caller saw succeed, so the alias draft clears only
+    /// when the instance accepted it.
+    #[prop(optional, into)]
+    alias_added: Option<Signal<u32>>,
 ) -> impl IntoView {
+    let alias_added = alias_added.unwrap_or_else(|| Signal::derive(|| 0_u32));
     view! {
         <Panel
             title="Account migration"
@@ -200,7 +209,7 @@ pub fn MigrationCard(
                     }
                 }}
 
-                <AddAliasForm busy=busy on_add=on_add_alias />
+                <AddAliasForm busy=busy on_add=on_add_alias alias_added=alias_added />
 
                 <Show when=move || moved_to.get().is_none()>
                     <MoveForm busy=busy on_move=on_move />
@@ -216,222 +225,5 @@ pub fn MigrationCard(
     }
 }
 
-/// The alias draft. A half-typed handle is page state, not a preference worth lifting.
-#[component]
-fn AddAliasForm(
-    #[prop(into)] busy: Signal<bool>,
-    #[prop(optional_no_strip)] on_add: Option<Callback<String>>,
-) -> impl IntoView {
-    let (handle, set_handle) = signal(String::new());
-    view! {
-        <div class="flex flex-wrap items-end gap-2">
-            <label class="form-control w-full max-w-xs">
-                <span class="label-text mb-1 text-xs">"Alias this account may move to"</span>
-                <input
-                    class="input input-bordered input-sm w-full"
-                    type="text"
-                    placeholder="heir@example.social"
-                    autocomplete="off"
-                    spellcheck="false"
-                    prop:value=move || handle.get()
-                    on:input=move |event| set_handle.set(event_target_value(&event))
-                    data-migration-alias-input=""
-                />
-            </label>
-            <button
-                class="btn btn-outline btn-sm"
-                type="button"
-                disabled=move || {
-                    busy.get() || on_add.is_none() || handle.get().trim().is_empty()
-                }
-                on:click=move |_| {
-                    if let Some(on_add) = on_add {
-                        on_add.run(handle.get());
-                    }
-                }
-                data-migration-add-alias=""
-            >
-                "Add alias"
-            </button>
-        </div>
-    }
-}
-
-/// The move draft, under the alias list because consent has to exist before the move works.
-#[component]
-fn MoveForm(
-    #[prop(into)] busy: Signal<bool>,
-    #[prop(optional_no_strip)] on_move: Option<Callback<String>>,
-) -> impl IntoView {
-    let (handle, set_handle) = signal(String::new());
-    view! {
-        <div class="flex flex-col gap-2 border-t border-base-300 pt-2">
-            <div class="flex flex-wrap items-end gap-2">
-                <label class="form-control w-full max-w-xs">
-                    <span class="label-text mb-1 text-xs">"Move this account to"</span>
-                    <input
-                        class="input input-bordered input-sm w-full"
-                        type="text"
-                        placeholder="new@example.social"
-                        autocomplete="off"
-                        spellcheck="false"
-                        prop:value=move || handle.get()
-                        on:input=move |event| set_handle.set(event_target_value(&event))
-                        data-migration-move-input=""
-                    />
-                </label>
-                <button
-                    class="btn btn-warning btn-sm"
-                    type="button"
-                    disabled=move || {
-                        busy.get() || on_move.is_none() || handle.get().trim().is_empty()
-                    }
-                    on:click=move |_| {
-                        if let Some(on_move) = on_move {
-                            on_move.run(handle.get());
-                        }
-                    }
-                    data-migration-move=""
-                >
-                    "Move account"
-                </button>
-            </div>
-            <p class="text-xs opacity-60">
-                "The target must list this account as an alias first. A move cannot be undone from here."
-            </p>
-        </div>
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn render(
-        signed_in: bool,
-        aliases: Vec<AliasItem>,
-        moved_to: Option<MovedTarget>,
-        error: Option<String>,
-    ) -> String {
-        Owner::new().with(|| {
-            view! {
-                <MigrationCard
-                    signed_in=signed_in
-                    aliases=aliases
-                    moved_to=moved_to
-                    busy=false
-                    loaded=true
-                    error=error
-                />
-            }
-            .to_html()
-        })
-    }
-
-    #[test]
-    fn migration_card_explains_the_empty_list_and_paints_both_forms() {
-        let html = render(true, Vec::new(), None, None);
-        assert!(html.contains("Account migration"), "{html}");
-        assert!(html.contains("No aliases yet"), "{html}");
-        assert!(html.contains("Add alias"), "{html}");
-        assert!(html.contains("Move account"), "{html}");
-        assert!(html.contains("data-migration-alias-input"), "{html}");
-        assert!(html.contains("data-migration-move-input"), "{html}");
-    }
-
-    #[test]
-    fn migration_card_explains_being_signed_out_without_forms() {
-        let html = render(false, Vec::new(), None, None);
-        assert!(
-            html.contains("Sign in to manage account migration"),
-            "{html}"
-        );
-        assert!(!html.contains("Add alias"), "{html}");
-        assert!(!html.contains("Move account"), "{html}");
-    }
-
-    #[test]
-    fn a_failed_read_is_not_painted_as_an_empty_list() {
-        let html = render(
-            true,
-            Vec::new(),
-            None,
-            Some("This instance does not serve account migration.".to_owned()),
-        );
-        assert!(!html.contains("No aliases yet"), "{html}");
-        assert!(html.contains("does not serve account migration"), "{html}");
-    }
-
-    #[test]
-    fn migration_card_paints_an_alias_row_and_the_server_refusal() {
-        let html = render(
-            true,
-            vec![AliasItem {
-                id: "1".to_owned(),
-                label: "@heir@example.social".to_owned(),
-                unresolved: false,
-            }],
-            None,
-            Some("The target account has not listed you in also_known_as, so it has not agreed to this move".to_owned()),
-        );
-        assert!(html.contains("@heir@example.social"), "{html}");
-        assert!(html.contains("Remove"), "{html}");
-        assert!(html.contains("data-migration-alias=\"1\""), "{html}");
-        assert!(html.contains("has not agreed to this move"), "{html}");
-    }
-
-    #[test]
-    fn migration_card_marks_an_unresolved_alias_and_hides_the_move_form_once_moved() {
-        let html = render(
-            true,
-            vec![AliasItem {
-                id: "https://example.social/users/heir".to_owned(),
-                label: "https://example.social/users/heir".to_owned(),
-                unresolved: true,
-            }],
-            Some(MovedTarget {
-                label: "@heir@example.social".to_owned(),
-                href: Some("/accounts/example.social/heir".to_owned()),
-            }),
-            None,
-        );
-        assert!(html.contains("has no profile for this alias yet"), "{html}");
-        assert!(html.contains("This account has moved to"), "{html}");
-        assert!(
-            html.contains("href=\"/accounts/example.social/heir\""),
-            "{html}"
-        );
-        assert!(!html.contains("Move account"), "{html}");
-    }
-
-    #[test]
-    fn moved_target_prefers_the_profile_path_and_falls_back_to_the_url() {
-        let target = MovedTarget::of(&MovedAccount {
-            id: "https://example.social/users/heir".to_owned(),
-            uri: "https://example.social/users/heir".to_owned(),
-            url: "https://example.social/@heir".to_owned(),
-            username: "heir".to_owned(),
-            acct: "heir@example.social".to_owned(),
-            domain: "example.social".to_owned(),
-        });
-        assert_eq!(target.label, "@heir@example.social");
-        assert_eq!(
-            target.href.as_deref(),
-            Some("/accounts/example.social/heir")
-        );
-
-        let unresolved = MovedTarget::of(&MovedAccount {
-            id: String::new(),
-            uri: String::new(),
-            url: "https://example.social/@heir".to_owned(),
-            username: String::new(),
-            acct: String::new(),
-            domain: String::new(),
-        });
-        assert_eq!(unresolved.label, "https://example.social/@heir");
-        assert_eq!(
-            unresolved.href.as_deref(),
-            Some("https://example.social/@heir")
-        );
-    }
-}
+mod tests;

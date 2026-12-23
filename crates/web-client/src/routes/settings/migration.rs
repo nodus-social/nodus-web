@@ -60,6 +60,9 @@ pub fn MigrationCard() -> impl IntoView {
     let (busy, set_busy) = signal(false);
     let (loaded, set_loaded) = signal(false);
     let (error, set_error) = signal(None::<String>);
+    // Bumped after an alias add succeeds, so the shared form clears its draft only once the
+    // instance accepted it and keeps the handle for a refusal to be corrected.
+    let (alias_added, set_alias_added) = signal(0_u32);
     // Which account the list belongs to. The card is not remounted by a switch — the screen
     // it sits on stays — so the aliases read for the account that left would be the ones its
     // buttons act on: a `DELETE` for one account's alias sent to the other account's
@@ -134,6 +137,7 @@ pub fn MigrationCard() -> impl IntoView {
                             }
                         });
                         set_loaded.set(true);
+                        set_alias_added.update(|count| *count = count.wrapping_add(1));
                     }
                     Err(message) => set_error.set(Some(message)),
                 }
@@ -209,6 +213,7 @@ pub fn MigrationCard() -> impl IntoView {
             on_add_alias=Some(on_add_alias)
             on_remove_alias=Some(on_remove_alias)
             on_move=Some(on_move)
+            alias_added=alias_added
         />
     }
 }

@@ -7,12 +7,50 @@
 
 import { expect, test } from '@playwright/test'
 
-import { adminApi, granted, hydrated, signedIn, stubApi } from '../fixtures.mjs'
+import { adminApi, granted, hydrated, signedIn, status, stubApi } from '../fixtures.mjs'
 
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': '*',
   'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
+}
+
+/** One server-sent frame, as the live stream writes it. */
+function sse(event, data) {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+}
+
+/** A finished SSE answer, so the client reads the frame and keeps its handlers. */
+function stream(body) {
+  return {
+    status: 200,
+    headers: {
+      ...CORS,
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-cache',
+    },
+    body,
+  }
+}
+
+/** Moves in-app, the way a link does, without replacing the document. */
+async function inApp(page, path) {
+  await page.evaluate((target) => {
+    window.history.pushState({}, '', target)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }, path)
+}
+
+/** Uncaught browser errors, including the WASM panic hook's report. */
+function watchCrashes(page) {
+  const crashes = []
+  page.on('pageerror', (error) => crashes.push(String(error)))
+  page.on('console', (message) => {
+    if (message.type() === 'error' && /panicked|RuntimeError|unreachable/i.test(message.text())) {
+      crashes.push(message.text())
+    }
+  })
+  return crashes
 }
 
 /** One relay, in the shape `GET /api/v1/admin/relays` answers. */
@@ -161,4 +199,110 @@ test('a non-staff account is never shown the relays screen', async ({ page }) =>
   await expect(page.getByText('This instance relays to no servers')).toHaveCount(0)
   // Nothing behind the gate is read for an account the instance does not call staff.
   expect(state.calls).toHaveLength(0)
+})
+
+test('a relay that moves from pending to accepted repaints its badge', async ({ page }) => {
+  await stubApi(page)
+  await adminApi(page)
+  const pending = relay({ id: 'r1', state: 'pending' })
+  const state = await stubRelays(page, { relays: [pending] })
+  let held
+  await page.route('**/api/v1/streaming**', (route) => {
+    held = route
+  })
+  await signedIn(page)
+  await granted(page)
+  await page.goto('/admin/relays')
+  await hydrated(page)
+
+  const row = page.getByRole('listitem').filter({ hasText: pending.inbox_url })
+  await expect(row.getByTestId('relay-state')).toHaveText('Pending')
+  await expect.poll(() => Boolean(held), { timeout: 5000 }).toBe(true)
+
+  // The instance accepted the same relay; a live frame makes the screen re-read its list.
+  state.relays[0] = relay({ id: pending.id, inbox_url: pending.inbox_url, state: 'accepted' })
+  await held.fulfill(stream(sse('update', status())))
+
+  await expect(row.getByTestId('relay-state')).toHaveText('Accepted')
+  await expect(row.getByTestId('relay-state')).toHaveClass(/badge-success/)
+})
+
+test('leaving while an add is in flight does not crash when the answer lands', async ({ page }) => {
+  const crashes = watchCrashes(page)
+  await stubApi(page)
+  await adminApi(page)
+  const state = await stubRelays(page)
+  let held
+  await page.route('**/api/v1/admin/relays', (route) => {
+    if (route.request().method() === 'POST') {
+      held = route
+      return
+    }
+    return route.fallback()
+  })
+  await signedIn(page)
+  await granted(page)
+  await page.goto('/admin/relays')
+  await hydrated(page)
+
+  await page.getByLabel('Relay inbox URL').fill('https://relay.example/inbox')
+  await page.getByRole('button', { name: 'Add relay' }).click()
+  await expect.poll(() => Boolean(held), { timeout: 5000 }).toBe(true)
+
+  await inApp(page, '/admin/overview')
+  await expect(page.locator('nav[aria-label="Administration"] a[href="/admin/overview"]')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+
+  // The component that started the write is gone; its continuation must drop the answer.
+  const created = relay({ id: 'r1', inbox_url: 'https://relay.example/inbox' })
+  state.relays.push(created)
+  await held.fulfill({ status: 201, headers: CORS, json: created })
+  await page.waitForTimeout(250)
+  expect(crashes, crashes.join('\n')).toEqual([])
+
+  await inApp(page, '/admin/relays')
+  await expect(page.getByRole('heading', { name: 'Relays' })).toBeVisible()
+  await expect(page.getByTestId('relay-state')).toHaveText('Pending')
+})
+
+test('leaving while a removal is in flight does not crash when the answer lands', async ({ page }) => {
+  const crashes = watchCrashes(page)
+  await stubApi(page)
+  await adminApi(page)
+  const existing = relay({ id: 'r1', state: 'accepted' })
+  const state = await stubRelays(page, { relays: [existing] })
+  let held
+  await page.route('**/api/v1/admin/relays/*', (route) => {
+    if (route.request().method() === 'DELETE') {
+      held = route
+      return
+    }
+    return route.fallback()
+  })
+  await signedIn(page)
+  await granted(page)
+  await page.goto('/admin/relays')
+  await hydrated(page)
+
+  const row = page.getByRole('listitem').filter({ hasText: existing.inbox_url })
+  await expect(row.getByTestId('relay-state')).toHaveText('Accepted')
+  await row.getByRole('button', { name: `Remove relay ${existing.inbox_url}` }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove relay' }).click()
+  await expect.poll(() => Boolean(held), { timeout: 5000 }).toBe(true)
+
+  await inApp(page, '/admin/overview')
+  await expect(page.locator('nav[aria-label="Administration"] a[href="/admin/overview"]')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+
+  state.relays = []
+  await held.fulfill({ headers: CORS, json: existing })
+  await page.waitForTimeout(250)
+  expect(crashes, crashes.join('\n')).toEqual([])
+
+  await inApp(page, '/admin/relays')
+  await expect(page.getByText('This instance relays to no servers')).toBeVisible()
 })

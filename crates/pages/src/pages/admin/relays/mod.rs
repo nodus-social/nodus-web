@@ -193,8 +193,14 @@ pub fn RelaysPage(
             </Show>
 
             <Show when=move || !items.get().is_empty()>
+                // The badge is built once per key. A bare id kept a `pending` row showing
+                // `Pending` after a re-read said accepted, so the state is part of the key.
                 <ul class="flex flex-col gap-2">
-                    <For each=move || items.get() key=|relay| relay.id.clone() let:relay>
+                    <For
+                        each=move || items.get()
+                        key=|relay| (relay.id.clone(), relay.state.clone())
+                        let:relay
+                    >
                         {
                             let name = format!("Remove relay {}", relay.inbox_url);
                             let url = relay.inbox_url.clone();
