@@ -39,6 +39,7 @@ mod session;
 mod sessions;
 pub(crate) mod sync;
 pub(crate) mod tags;
+mod translation;
 
 use accounts::AccountsCard;
 use clock::ClockCard;
@@ -56,6 +57,7 @@ use sensitive::SensitiveCard;
 use session::SessionCard;
 use sessions::SessionsCard;
 use tags::FeaturedTagsCard;
+use translation::TranslationCard;
 
 /// One settings section's body.
 #[component]
@@ -100,8 +102,9 @@ pub fn SettingsBody(section: SettingsSection) -> impl IntoView {
 
             <Show when=move || section == SettingsSection::Appearance>
                 <Note class="text-sm opacity-70">
-                    "No per-account appearance settings are available here."
+                    "Appearance preferences here stay in this browser; they are not saved to your account."
                 </Note>
+                <TranslationCard/>
             </Show>
 
             <Show when=move || section == SettingsSection::Notifications>

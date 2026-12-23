@@ -1,0 +1,181 @@
+//! Translating one status: what the body shows and the request both paths send.
+//!
+//! The body owns the signals; this module owns the decisions around them — when a post can
+//! be translated, when the automatic switch should send its one request, and how the answer
+//! is folded back into the card.
+
+use leptos::prelude::*;
+
+/// A translated body and warning, kept together because the warning is part of the post.
+#[derive(Clone, Debug)]
+pub(super) struct Translation {
+    pub(super) content: String,
+    pub(super) spoiler: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct TranslateRequest {
+    text: String,
+    spoiler: Option<String>,
+    source: Option<String>,
+    target: String,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(serde::Deserialize)]
+struct TranslateResponse {
+    content: String,
+    spoiler: Option<String>,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(serde::Deserialize)]
+struct TranslateError {
+    error: String,
+}
+
+/// Where one card is on the way to a translation.
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TranslationProgress {
+    /// Nothing requested and nothing shown.
+    Idle,
+    /// A request is in flight.
+    InFlight,
+    /// A translation is on screen.
+    Shown,
+}
+
+/// Whether a status has text worth translating and names a different language from the
+/// reader's.
+pub(super) fn can_translate(source: Option<&str>, target: &str, has_text: bool) -> bool {
+    has_text
+        && source.is_some_and(|source| {
+            let source = source.trim();
+            !source.is_empty() && !same_language(source, target)
+        })
+}
+
+/// Whether two codes name the same language. `en-US` and `en` do, and a reader who set
+/// `pt-BR` should not be offered a translation of every `pt` post.
+pub(super) fn same_language(left: &str, right: &str) -> bool {
+    primary(left) == primary(right)
+}
+
+fn primary(code: &str) -> String {
+    code.trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+/// Whether the automatic path should send its one request for this card now.
+///
+/// `offered` is the reader's switch combined with this post's languages; `progress` keeps
+/// an in-flight request and a translation already on screen from starting another one, and
+/// `attempted` keeps a rerun of the effect from retrying the same post.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(super) fn auto_wanted(
+    offered: bool,
+    dismissed: bool,
+    progress: TranslationProgress,
+    attempted: bool,
+) -> bool {
+    offered && !dismissed && progress == TranslationProgress::Idle && !attempted
+}
+
+/// Sends one translation request and folds the answer into the card's signals.
+///
+/// Both the button and the automatic path call this; callers guard against duplicate
+/// requests, so this performs exactly the request they decided on.
+pub(super) fn request(
+    target: String,
+    text: String,
+    spoiler: Option<String>,
+    source: Option<String>,
+    set_translated: WriteSignal<Option<Translation>>,
+    set_translating: WriteSignal<bool>,
+    set_error: WriteSignal<Option<String>>,
+) {
+    let request = TranslateRequest {
+        text,
+        spoiler,
+        source,
+        target,
+    };
+    set_translating.set(true);
+    set_error.set(None);
+    #[cfg(target_arch = "wasm32")]
+    {
+        use gloo_net::http::Request;
+        leptos::task::spawn_local(async move {
+            let response = match Request::post("/public-api/translate")
+                .json(&request)
+                .map_err(|error| error.to_string())
+            {
+                Ok(request) => request.send().await.map_err(|error| error.to_string()),
+                Err(error) => Err(error),
+            };
+            let result = match response {
+                Ok(response) if response.ok() => response
+                    .json::<TranslateResponse>()
+                    .await
+                    .map_err(|error| error.to_string()),
+                Ok(response) => match response.json::<TranslateError>().await {
+                    Ok(error) => Err(error.error),
+                    Err(_) => Err(format!(
+                        "The translation service answered {}.",
+                        response.status()
+                    )),
+                },
+                Err(error) => Err(format!("Could not reach the translator: {error}")),
+            };
+            match result {
+                Ok(translation) => set_translated.set(Some(Translation {
+                    content: translation.content,
+                    spoiler: translation.spoiler,
+                })),
+                Err(error) => set_error.set(Some(error)),
+            }
+            set_translating.set(false);
+        });
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (request, set_translated);
+        set_translating.set(false);
+    }
+}
+
+/// The one control that asks for a translation, drawn in both branches of a post.
+pub(super) fn control(
+    can_translate: Signal<bool>,
+    translating: ReadSignal<bool>,
+    translated: ReadSignal<Option<Translation>>,
+    error: ReadSignal<Option<String>>,
+    start: Callback<()>,
+) -> AnyView {
+    view! {
+        <Show when=move || can_translate.get()>
+            <div class="flex flex-col gap-1">
+                <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    disabled=move || translating.get()
+                    on:click=move |_| start.run(())
+                >
+                    {move || match (translating.get(), translated.get().is_some()) {
+                        (true, _) => "Translating…".to_owned(),
+                        (false, true) => "Show original".to_owned(),
+                        (false, false) => "Translate".to_owned(),
+                    }}
+                </button>
+                <Show when=move || error.get().is_some()>
+                    <span class="text-xs text-error">{move || error.get().unwrap_or_default()}</span>
+                </Show>
+            </div>
+        </Show>
+    }
+    .into_any()
+}

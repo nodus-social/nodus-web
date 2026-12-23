@@ -16,6 +16,7 @@ pub mod mfm;
 pub mod picture;
 pub mod script;
 pub mod session_style;
+pub mod translation;
 
 #[cfg(test)]
 mod a11y_guard;

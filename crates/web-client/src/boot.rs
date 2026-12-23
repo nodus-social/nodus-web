@@ -34,6 +34,9 @@ pub fn start() {
     // than a second copy of the page underneath the first.
     crate::state::bridge::seed::install();
     mount_app();
+    // After the mount, so the first hydrated render keeps the server's untranslated paint
+    // and the reader's saved switch only starts work for cards that are already on screen.
+    nodus_ui::translation::install();
     // Started after the mount so the first render never waits on a network tick.
     crate::state::bridge::start_background_tick();
     // Impressions are written when a card leaves the screen, so the last screen's

@@ -25,4 +25,5 @@ pub mod profile;
 pub mod push;
 pub mod sessions;
 pub mod sync;
+pub mod translation;
 pub mod two_factor;

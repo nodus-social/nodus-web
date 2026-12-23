@@ -23,6 +23,7 @@ use crate::pages::settings::nav::SettingsSection;
 use crate::pages::settings::page::SettingsPage;
 use crate::pages::settings::profile::{ClockCard, ClockStyle, SensitiveCard};
 use crate::pages::settings::sync::SyncRows;
+use crate::pages::settings::translation::TranslationCard;
 use crate::pages::settings::two_factor::TwoFactorCard;
 
 use super::people::PeopleList;
@@ -141,9 +142,12 @@ pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> im
                     </div>
                 }.into_any(),
                 SettingsSection::Appearance => view! {
-                    <Note class="text-sm opacity-70">
-                        "No per-account appearance settings are available here."
-                    </Note>
+                    <div class="flex flex-col gap-4">
+                        <Note class="text-sm opacity-70">
+                            "Appearance preferences here stay in this browser; they are not saved to your account."
+                        </Note>
+                        <TranslationCard automatic=Signal::derive(|| false) on_toggle=None/>
+                    </div>
                 }.into_any(),
                 SettingsSection::Notifications => view! {
                     <Note class="text-sm opacity-70">

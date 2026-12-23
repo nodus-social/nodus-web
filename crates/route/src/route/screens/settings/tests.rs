@@ -110,9 +110,11 @@ fn appearance_offers_no_session_style_customization() {
     );
 
     assert!(
-        html.contains("No per-account appearance settings are available here."),
+        html.contains("Appearance preferences here stay in this browser"),
         "{html}"
     );
+    assert!(html.contains("Automatically translate posts"), "{html}");
+    assert!(html.contains("disabled"), "{html}");
     for absent in [
         "Session style",
         "data-edit-session-style",

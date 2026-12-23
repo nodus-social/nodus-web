@@ -43,9 +43,13 @@ web-sys = { version = "0.3", features = [
     "Location",
     # The motion preference the pictures follow is a media query, read where a browser is.
     "MediaQueryList",
+    # The reader's language comes from the browser, and the translation switch lives in
+    # the browser's own storage.
+    "Navigator",
     "Node",
     "NodeList",
     "Response",
+    "Storage",
     "Window",
 ] }
 gloo-net = { version = "0.6", features = ["http"] }
