@@ -4,6 +4,9 @@
 //! wrote the anchor, the icon and the active class by hand. One component taking the sections
 //! as data keeps the two strips identical; `on_navigate` is the only difference between the
 //! paints — with it a press is a router step, without it each tab is a plain link.
+//!
+//! It currently has no caller: administration and moderation both draw grouped sidebar
+//! links instead, and the component is retained as the tab-strip paint.
 
 use leptos::prelude::*;
 

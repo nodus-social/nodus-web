@@ -25,6 +25,9 @@ import {
   stubApi,
 } from '../fixtures.mjs'
 
+// The wide paint is the sidebar; the collapsed paint has its own test below.
+test.use({ viewport: { width: 1400, height: 900 } })
+
 /** The sections the moderation sidebar offers, in the order its groups draw them. */
 const MODERATION = [
   'Reports',
@@ -800,10 +803,14 @@ test('an instance whose features omit moderation_media paints no media page', as
   await hydrated(page)
 
   // The media section is its own capability, so omitting it leaves the queue's other
-  // sections alone: no tab, the address explains the omission, and the rest still draws.
-  await expect(page.getByRole('tab', { name: 'Media' })).toHaveCount(0)
+  // sections alone: no link, the address explains the omission, and the rest still draws.
+  await expect(
+    page.locator('nav[aria-label="Moderation"] a[href="/moderation/media"]'),
+  ).toHaveCount(0)
   await expect(page.getByText(/does not serve the quarantined-media view/)).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Appeals' })).toBeVisible()
+  await expect(
+    page.locator('nav[aria-label="Moderation"] a[href="/moderation/appeals"]'),
+  ).toBeVisible()
 })
 
 /// One forwarded report, as `GET /api/v1/admin/federation/forwarded` sends it.

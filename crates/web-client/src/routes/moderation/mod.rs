@@ -4,7 +4,7 @@
 //! announcements. The split follows Mastodon's own, and follows the reader: a moderator
 //! looking for a report should not have to read server levers on the way.
 //!
-//! The area — heading, staff gate and section strip — is drawn in `nodus-view`, so the server
+//! The area — heading, staff gate and sidebar — is drawn in `nodus-view`, so the server
 //! paints the same three boxes the client mounts. What stays here is what only the client can
 //! know: what the staff probe answered, and which section's body to hand the page.
 

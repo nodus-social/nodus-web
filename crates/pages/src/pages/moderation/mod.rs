@@ -52,7 +52,10 @@ pub enum Section {
 }
 
 impl Section {
-    /// Every section, in the order the sidebar groups list them.
+    /// Every section, in the order the area has always listed them.
+    ///
+    /// The sidebar regroups these without renaming any; the order here is what keeps each
+    /// group's rows in the order operators already know.
     pub const ALL: [Self; 8] = [
         Self::Reports,
         Self::Appeals,
