@@ -148,10 +148,7 @@ pub fn may_write() -> Signal<bool> {
     let revision = standing_revision();
     Signal::derive(move || {
         revision.get();
-        STANDING.with_borrow(|held| {
-            held.as_ref()
-                .is_some_and(|(_, verdict)| matches!(verdict, Staff::Yes { write: true, .. }))
-        })
+        current_verdict_matches(|verdict| matches!(verdict, Staff::Yes { write: true, .. }))
     })
 }
 
@@ -167,16 +164,14 @@ pub fn may_administer() -> Signal<bool> {
     let revision = standing_revision();
     Signal::derive(move || {
         revision.get();
-        STANDING.with_borrow(|held| {
-            held.as_ref().is_some_and(|(_, verdict)| {
-                matches!(
-                    verdict,
-                    Staff::Yes {
-                        role: Role::Admin,
-                        ..
-                    }
-                )
-            })
+        current_verdict_matches(|verdict| {
+            matches!(
+                verdict,
+                Staff::Yes {
+                    role: Role::Admin,
+                    ..
+                }
+            )
         })
     })
 }
@@ -197,11 +192,7 @@ pub fn may_enter() -> Signal<bool> {
     let revision = standing_revision();
     Signal::derive(move || {
         revision.get();
-        STANDING.with_borrow(|held| {
-            held.as_ref().is_some_and(|(_, verdict)| {
-                matches!(verdict, Staff::Yes { .. } | Staff::NeedsGrant)
-            })
-        })
+        current_verdict_matches(|verdict| matches!(verdict, Staff::Yes { .. } | Staff::NeedsGrant))
     })
 }
 
@@ -285,8 +276,30 @@ fn cached(signature: &Signature) -> Option<Staff> {
 }
 
 fn remember(signature: &Signature, verdict: Staff) {
+    // The probe may have started for the account that just left: a verdict recorded under
+    // another session would either be read by that account's accessors or evict the
+    // verdict for the account on screen.
+    if self::signature().as_ref() != Some(signature) {
+        return;
+    }
     STANDING.with(|slot| *slot.borrow_mut() = Some((signature.clone(), verdict)));
     standing_revision().update(|revision| *revision = revision.wrapping_add(1));
+}
+
+/// Whether the cached verdict belongs to the account on screen and satisfies `check`.
+///
+/// The cache is keyed by the session and grant it describes, and the three accessors read
+/// it without awaiting: a verdict that outlived its session must read as unknown rather
+/// than as permission for the account that arrived.
+fn current_verdict_matches(check: impl FnOnce(&Staff) -> bool) -> bool {
+    let Some(current) = signature() else {
+        return false;
+    };
+    STANDING.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|(cached, verdict)| cached == &current && check(verdict))
+    })
 }
 
 /// The scope that makes the console's buttons send anything.

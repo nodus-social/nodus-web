@@ -122,12 +122,13 @@ pub async fn sign_in(host: &str, token: &str) -> Result<(), String> {
     };
 
     // The token is the instance's to accept, and only then does the account on screen
-    // change: a rejected token leaves the session that is already here alone. Whatever was
-    // read for that session — the rail's cards, the notifications, the extension answer, a
-    // staff role — describes the account this sign-in replaces, and the document itself is
-    // not rebuilt to say so.
-    forget_account_views();
+    // change: a rejected token leaves the session that is already here alone. Installing
+    // the new session can fail too, and a failed install leaves the current one on screen.
     install(&instance, token)?;
+    // Whatever was read for the session this sign-in replaces — the rail's cards, the
+    // notifications, the extension answer, a staff role — describes the account that left,
+    // and the document itself is not rebuilt to say so.
+    forget_account_views();
 
     let Some(sdk) = handle() else {
         return Err("The SDK is not running.".to_owned());

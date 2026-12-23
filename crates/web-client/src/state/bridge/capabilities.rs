@@ -36,12 +36,14 @@ thread_local! {
     /// The server paints the answer for the account that asked for the document, so it is
     /// that account's instance's answer and not the browser's: see [`belongs_to_session`].
     static SEED_HOST: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// The SDK whose question is in flight.
+    /// The SDKs whose question is in flight.
     ///
-    /// Held rather than a flag because one SDK can be asked by two paths at once (the
-    /// build that installed it and a sign-in that replaced the session under it), and the
-    /// second must not send a request the first already sent.
-    static ASKING: RefCell<Option<Weak<WebSdk>>> = const { RefCell::new(None) };
+    /// A set rather than one slot because one SDK can be asked by two paths at once (the
+    /// build that installed it and a sign-in that replaced the session under it), and a
+    /// switch can install the next account's SDK while the previous one is still asking:
+    /// the second ask for the same SDK must not send another request, and a completion
+    /// must release only its own SDK's claim.
+    static ASKING: RefCell<Vec<Weak<WebSdk>>> = const { RefCell::new(Vec::new()) };
     /// Whether the negotiation this document started has landed. Created by
     /// [`install`] before the first mount, for the same reason the other counters are:
     /// a signal minted mid-render belongs to that render and is disposed with it.
@@ -73,20 +75,26 @@ pub(crate) fn note_negotiated() {
 /// The answer is the SDK's own, which is what lets a screen read it for whichever account
 /// is on screen: [`seeded`] only ever speaks for the host the document was painted for.
 pub(super) fn negotiate(sdk: &Rc<WebSdk>) {
-    let asking = ASKING.with_borrow(|asking| {
-        asking
-            .as_ref()
-            .and_then(Weak::upgrade)
-            .is_some_and(|asking| Rc::ptr_eq(&asking, sdk))
+    let asking = ASKING.with_borrow_mut(|asking| {
+        asking.retain(|held| held.strong_count() > 0);
+        if asking
+            .iter()
+            .any(|held| held.upgrade().is_some_and(|held| Rc::ptr_eq(&held, sdk)))
+        {
+            return true;
+        }
+        asking.push(Rc::downgrade(sdk));
+        false
     });
     if asking {
         return;
     }
-    ASKING.with_borrow_mut(|asking| *asking = Some(Rc::downgrade(sdk)));
     let sdk = Rc::clone(sdk);
     wasm_bindgen_futures::spawn_local(async move {
         sdk.load_capabilities().await;
-        ASKING.with_borrow_mut(|asking| *asking = None);
+        ASKING.with_borrow_mut(|asking| {
+            asking.retain(|held| held.upgrade().is_some_and(|held| !Rc::ptr_eq(&held, &sdk)));
+        });
         note_negotiated();
     });
 }

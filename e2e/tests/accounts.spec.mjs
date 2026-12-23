@@ -72,6 +72,9 @@ test('a switch reads the aliases from the instance now on screen', async ({ page
   // with the account that left would name its instance in this list, and the card would
   // offer to delete an alias on a server the reader is no longer acting as.
   await page.route('**/api/v1/accounts/aliases**', (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      return route.fulfill({ status: 204, headers: CORS })
+    }
     const host = new URL(route.request().url()).host
     asked.push(host)
     return route.fulfill({
@@ -102,6 +105,9 @@ test('a switch reads the notifications of the account now on screen', async ({ p
   // The notifications bridge reads from the app's own origin with the account's bearer, so
   // the token in the header is what tells the two readers apart.
   await page.route('**/api/v1/notifications**', (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      return route.fulfill({ status: 204, headers: CORS })
+    }
     const bearer = route.request().headers()['authorization']
     bearers.push(bearer)
     return route.fulfill({

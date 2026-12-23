@@ -9,6 +9,8 @@
 //! reader with no notifications and a browser that has not asked yet are three different
 //! silences, and pretending they are one is how a rail ends up looking broken.
 
+use std::cell::Cell;
+
 use leptos::prelude::*;
 use nodus_client_core::model::{Account, Notification, Status, Tag};
 use nodus_client_sdk::Timeline;
@@ -26,6 +28,10 @@ thread_local! {
 
     /// Whether a first load has run, so remounts do not re-ask.
     static LOADED: RwSignal<bool> = RwSignal::new(false);
+
+    /// Bumped when the account on screen changes, so a read started for the account that
+    /// left cannot write its cards into the next one's rail.
+    static GENERATION: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Creates the shared signals with no owner.
@@ -41,8 +47,13 @@ pub fn install() {
 
 /// Drops the cards read for the session that just ended.
 pub fn forget() {
+    GENERATION.with(|generation| generation.set(generation.get().wrapping_add(1)));
     DATA.with(|data| data.set(SidebarData::default()));
     LOADED.with(|loaded| loaded.set(false));
+}
+
+fn generation() -> u64 {
+    GENERATION.with(Cell::get)
 }
 
 /// Whether a first load has run.
@@ -67,8 +78,17 @@ pub fn ensure_loaded() {
 
 /// Re-read every card, keeping what is on screen while the requests run.
 pub fn refresh() {
+    let started = generation();
     wasm_bindgen_futures::spawn_local(async move {
+        if generation() != started {
+            return;
+        }
         let data = read().await;
+        if generation() != started {
+            // The account on screen changed while this read was running; the cards
+            // describe the account that left and must not paint for the next one.
+            return;
+        }
         DATA.with(|held| held.set(data));
         LOADED.with(|loaded| loaded.set(true));
     });

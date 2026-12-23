@@ -112,12 +112,18 @@ pub fn MigrationCard() -> impl IntoView {
         if busy.get_untracked() {
             return;
         }
+        let started = session_identity();
         set_busy.set(true);
         set_error.set(None);
         let alive = alive;
         spawn_local(async move {
             let outcome = migration::add_alias(acct.trim()).await;
             alive.if_alive(|| {
+                // The switch changed the account while this write was in flight: the
+                // answer describes the account that left, not the one now on screen.
+                if session_identity() != started {
+                    return;
+                }
                 set_busy.set(false);
                 match outcome {
                     Ok(alias) => {
@@ -139,12 +145,16 @@ pub fn MigrationCard() -> impl IntoView {
         if busy.get_untracked() {
             return;
         }
+        let started = session_identity();
         set_busy.set(true);
         set_error.set(None);
         let alive = alive;
         spawn_local(async move {
             let outcome = migration::remove_alias(&id).await;
             alive.if_alive(|| {
+                if session_identity() != started {
+                    return;
+                }
                 set_busy.set(false);
                 match outcome {
                     Ok(()) => {
@@ -160,12 +170,16 @@ pub fn MigrationCard() -> impl IntoView {
         if busy.get_untracked() {
             return;
         }
+        let started = session_identity();
         set_busy.set(true);
         set_error.set(None);
         let alive = alive;
         spawn_local(async move {
             let outcome = migration::move_account(acct.trim()).await;
             alive.if_alive(|| {
+                if session_identity() != started {
+                    return;
+                }
                 set_busy.set(false);
                 match outcome {
                     Ok(account) => {

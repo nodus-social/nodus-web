@@ -59,8 +59,12 @@ thread_local! {
     /// a panel the instance started serving, and a panel that never comes back is worse
     /// than one request per visit.
     static FEATURES: RefCell<Option<(String, Vec<String>)>> = const { RefCell::new(None) };
-    /// Whether a request for the answer is already in flight.
-    static ASKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The hosts whose request for the answer is already in flight.
+    ///
+    /// Keyed by host rather than held as one flag: an account on a second instance is a
+    /// different question, and the answer for the first host's probe must not stand in
+    /// for the second's.
+    static ASKING: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The counter derived signals watch so an answer repaints them. Created by
     /// [`install_reactive_root`] before the first mount, never on first use: a lazy counter
     /// belongs to whichever screen asks first and is disposed with it.
@@ -82,7 +86,12 @@ pub fn supports_extensions() -> Signal<bool> {
     let revision = extensions_revision();
     Signal::derive(move || {
         revision.get();
-        EXTENSIONS.with_borrow(|known| known.as_ref().is_some_and(|(_, known)| *known))
+        let current = session_host();
+        EXTENSIONS.with_borrow(|known| {
+            known
+                .as_ref()
+                .is_some_and(|(host, known)| Some(host.as_str()) == current.as_deref() && *known)
+        })
     })
 }
 
@@ -111,9 +120,11 @@ pub fn feature(name: &'static str) -> Signal<bool> {
     let revision = extensions_revision();
     Signal::derive(move || {
         revision.get();
+        let current = session_host();
         FEATURES.with_borrow(|held| {
-            held.as_ref()
-                .is_some_and(|(_, names)| names.iter().any(|held| held == name))
+            held.as_ref().is_some_and(|(host, names)| {
+                Some(host.as_str()) == current.as_deref() && names.iter().any(|held| held == name)
+            })
         })
     })
 }
@@ -164,6 +175,10 @@ fn forget_support(host: &str) {
 }
 
 fn settle(host: &str, answer: bool, features: Vec<String>) -> bool {
+    let current = session_host();
+    if current.as_deref() != Some(host) {
+        return false;
+    }
     EXTENSIONS.with_borrow_mut(|known| *known = Some((host.to_owned(), answer)));
     FEATURES.with_borrow_mut(|held| *held = Some((host.to_owned(), features)));
     remember_support(host, answer);
@@ -219,7 +234,7 @@ pub async fn probe_extensions() -> bool {
     if remembered_support(&host) == Some(false) {
         return settle(&host, false, Vec::new());
     }
-    if ASKING.with(std::cell::Cell::get) {
+    if ASKING.with_borrow(|asking| asking.iter().any(|known| known == &host)) {
         return remembered_support(&host).unwrap_or(false);
     }
     let Some(transport) = instance_transport() else {
@@ -232,10 +247,10 @@ pub async fn probe_extensions() -> bool {
     let Ok(url) = transport.url("/api/v1/meta") else {
         return settle(&host, false, Vec::new());
     };
-    ASKING.with(|asking| asking.set(true));
+    ASKING.with_borrow_mut(|asking| asking.push(host.clone()));
     // A host that answers slowly must not keep the question "in flight" for the rest of the
     // visit: an abandoned future has to release the claim too.
-    let _claim = Claim;
+    let _claim = Claim(host.clone());
     let answering = transport.fetch_bytes(transport.get(url));
     let (answer, features) = match patience(answering, PATIENCE).await {
         Some(Ok(body)) => match features_of(&body) {
@@ -250,12 +265,13 @@ pub async fn probe_extensions() -> bool {
 /// How long a question waits for an answer before the surface is assumed absent.
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(6);
 
-/// Holds the claim on the extension question and gives it back however the future ends.
-struct Claim;
+/// Holds the claim on one host's extension question and gives it back however the future
+/// ends, without releasing another host's claim.
+struct Claim(String);
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        ASKING.with(|asking| asking.set(false));
+        ASKING.with_borrow_mut(|asking| asking.retain(|known| known != &self.0));
     }
 }
 
@@ -1145,7 +1161,7 @@ mod tests {
         island.remove();
         assert!(
             restored.is_some_and(|at| at.knows_extensions()),
-            "the answer the document was painted with was dropped with the account that left"
+            "the island's answer still describes the host that is back on screen"
         );
     }
 

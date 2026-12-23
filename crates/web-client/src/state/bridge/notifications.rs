@@ -13,6 +13,7 @@
 use leptos::prelude::*;
 use nodus_client_core::model::{Account, Status};
 use serde::Deserialize;
+use std::cell::Cell;
 use std::collections::HashSet;
 use wasm_bindgen_futures::spawn_local;
 
@@ -120,6 +121,9 @@ thread_local! {
     static CURSOR: RwSignal<Option<String>> = RwSignal::new(None);
     /// Bumped after an appeal, so a mounted page re-reads the rows it holds.
     static REVISION: RwSignal<u64> = RwSignal::new(0);
+    /// Bumped when the account on screen changes, so a request started for the account
+    /// that left cannot write its answer into the next one's page.
+    static GENERATION: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Creates the signals with no owner, before the first mount (see `boot::start`).
@@ -142,6 +146,7 @@ pub fn install() {
 
 /// Drops everything this session read, for a sign-out that left no account on screen.
 pub fn forget() {
+    GENERATION.with(|generation| generation.set(generation.get().wrapping_add(1)));
     items_signal().set(Vec::new());
     available_signal().set(None);
     loaded_signal().set(false);
@@ -149,6 +154,10 @@ pub fn forget() {
     error_signal().set(None);
     cursor_signal().set(None);
     revision_signal().update(|revision| *revision = revision.wrapping_add(1));
+}
+
+fn generation() -> u64 {
+    GENERATION.with(Cell::get)
 }
 
 // A `thread_local` is not the `RwSignal`; every read and write goes through `with`.
@@ -242,10 +251,20 @@ pub fn reload() {
     if loading_signal().get_untracked() {
         return;
     }
+    let started = generation();
     loading_signal().set(true);
     error_signal().set(None);
     spawn_local(async move {
-        match fetch(None).await {
+        if generation() != started {
+            return;
+        }
+        let answer = fetch(None).await;
+        if generation() != started {
+            // The account on screen changed while this request was in flight; the
+            // completion belongs to the account that left and must not touch the new one.
+            return;
+        }
+        match answer {
             Ok(Some(page)) => {
                 available_signal().set(Some(true));
                 items_signal().set(page.notices);
@@ -320,10 +339,18 @@ pub fn load_more() {
     if loading_signal().get_untracked() {
         return;
     }
+    let started = generation();
     loading_signal().set(true);
     error_signal().set(None);
     spawn_local(async move {
-        match fetch(Some(cursor)).await {
+        if generation() != started {
+            return;
+        }
+        let answer = fetch(Some(cursor)).await;
+        if generation() != started {
+            return;
+        }
+        match answer {
             Ok(Some(mut page)) => {
                 items_signal().update(|rows| rows.append(&mut page.notices));
                 cursor_signal().set(page.cursor);
@@ -367,8 +394,12 @@ pub fn clear_all(done: Callback<Result<(), String>>) {
     if loading_signal().get_untracked() {
         return;
     }
+    let started = generation();
     loading_signal().set(true);
     spawn_local(async move {
+        if generation() != started {
+            return;
+        }
         let answer = match gloo_net::http::Request::post("/api/v1/notifications/clear")
             .header("authorization", &format!("Bearer {token}"))
             .build()
@@ -383,6 +414,9 @@ pub fn clear_all(done: Callback<Result<(), String>>) {
                 Err(error) => Err(format!("The list could not be cleared: {error}")),
             },
         };
+        if generation() != started {
+            return;
+        }
         if answer.is_ok() {
             // Nothing is left to be unread either: the count is derived from the rows, and
             // the ids remembered as read belong to rows that no longer exist.
@@ -425,6 +459,7 @@ pub fn submit_appeal(notice_id: String, reason: String, done: Callback<Result<()
         return;
     };
     let body = serde_json::json!({ "reason": reason });
+    let started = generation();
     let Ok(request) = gloo_net::http::Request::post("/api/v1/appeals")
         .header("authorization", &format!("Bearer {token}"))
         .header("content-type", "application/json")
@@ -434,12 +469,18 @@ pub fn submit_appeal(notice_id: String, reason: String, done: Callback<Result<()
         return;
     };
     spawn_local(async move {
+        if generation() != started {
+            return;
+        }
         match request.send().await {
             Ok(response) if response.ok() => {
                 let appeal = response.json::<Appeal>().await.unwrap_or_else(|_| Appeal {
                     status: "pending".to_owned(),
                     ..Appeal::default()
                 });
+                if generation() != started {
+                    return;
+                }
                 items_signal().update(|rows| {
                     if let Some(row) = rows.iter_mut().find(|row| row.id == notice_id) {
                         if let Some(moderation) = row.moderation.as_mut() {
