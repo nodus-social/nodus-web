@@ -4,6 +4,7 @@
 //! rows and the form, because both carry behaviour this crate cannot know.
 
 use leptos::prelude::*;
+use nodus_client_core::model::{Filter, FilterAction};
 
 use crate::components::panel::Panel;
 
@@ -13,6 +14,38 @@ pub struct FilterItem {
     pub id: String,
     pub title: String,
     pub detail: String,
+}
+
+/// What a filter does, in the word the row prints before its phrases.
+///
+/// Mastodon 4.4's `blur` is the stronger half of a warning — the post is there, behind a
+/// click — and an action a newer instance invented is read as a warning too. Only `hide`
+/// says "hides": telling the reader a post is dropped when the SDK would still show it
+/// behind a warning would be a lie.
+const fn action_detail(action: FilterAction) -> &'static str {
+    match action {
+        FilterAction::Hide => "hides",
+        FilterAction::Warn | FilterAction::Blur | FilterAction::Unknown => "warns",
+    }
+}
+
+/// Reduces one wire filter to the row the settings list paints.
+///
+/// Both paints build their rows here, so the list the server renders and the one the
+/// browser hydrates name the same action in the same word.
+#[must_use]
+pub fn filter_item(filter: &Filter) -> FilterItem {
+    let phrases = filter
+        .keywords
+        .iter()
+        .map(|keyword| keyword.keyword.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    FilterItem {
+        id: filter.id.clone(),
+        title: filter.title.clone(),
+        detail: format!("{}: {phrases}", action_detail(filter.filter_action)),
+    }
 }
 
 /// The filter list, with the form that adds one below it.
@@ -134,5 +167,59 @@ pub fn FeaturedTagsCard(
                 <p class="text-sm text-error">{move || error.get().unwrap_or_default()}</p>
             </Show>
         </Panel>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nodus_client_core::model::{Filter, FilterAction, FilterKeyword};
+
+    use super::{action_detail, filter_item};
+
+    fn filter(action: FilterAction, keywords: &[&str]) -> Filter {
+        Filter {
+            id: "7".to_owned(),
+            title: "Spoilers".to_owned(),
+            context: Vec::new(),
+            expires_at: None,
+            filter_action: action,
+            keywords: keywords
+                .iter()
+                .enumerate()
+                .map(|(at, keyword)| FilterKeyword {
+                    id: at.to_string(),
+                    keyword: (*keyword).to_owned(),
+                    whole_word: false,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn only_a_hide_filter_says_it_hides_the_post() {
+        assert_eq!(action_detail(FilterAction::Hide), "hides");
+        assert_eq!(action_detail(FilterAction::Warn), "warns");
+    }
+
+    #[test]
+    fn mastodon_44_blur_and_an_unfamiliar_action_are_warnings() {
+        // `blur` folds the post behind a click and an action this client cannot name is
+        // read the same way, so neither may claim the post was dropped.
+        assert_eq!(action_detail(FilterAction::Blur), "warns");
+        assert_eq!(action_detail(FilterAction::Unknown), "warns");
+    }
+
+    #[test]
+    fn a_row_names_its_action_then_its_phrases() {
+        let row = filter_item(&filter(FilterAction::Blur, &["spoiler", "leak"]));
+        assert_eq!(row.id, "7");
+        assert_eq!(row.title, "Spoilers");
+        assert_eq!(row.detail, "warns: spoiler, leak");
+    }
+
+    #[test]
+    fn a_hidden_filter_keeps_its_phrases_after_the_hides_word() {
+        let row = filter_item(&filter(FilterAction::Hide, &["spoiler"]));
+        assert_eq!(row.detail, "hides: spoiler");
     }
 }

@@ -4,9 +4,8 @@ use std::sync::Arc;
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use nodus_client_core::model::FilterAction;
 use nodus_client_sdk::page::{PageItems, PageKind};
-use nodus_pages::pages::settings::lists::{FilterItem, FiltersCard as SharedFiltersCard};
+use nodus_pages::pages::settings::lists::{FiltersCard as SharedFiltersCard, filter_item};
 
 mod new;
 
@@ -34,23 +33,7 @@ pub fn FiltersCard() -> impl IntoView {
         .map(|(list, _)| list)
         .unwrap_or_default()
         .into_iter()
-        .map(|filter| {
-            let keywords = filter
-                .keywords
-                .iter()
-                .map(|keyword| keyword.keyword.clone())
-                .collect::<Vec<_>>()
-                .join(", ");
-            let action = match filter.filter_action {
-                FilterAction::Hide => "hides",
-                FilterAction::Warn => "warns",
-            };
-            FilterItem {
-                id: filter.id,
-                title: filter.title,
-                detail: format!("{action}: {keywords}"),
-            }
-        })
+        .map(|filter| filter_item(&filter))
         .collect()
     });
     let (busy, set_busy) = signal(true);

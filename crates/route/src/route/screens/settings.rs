@@ -18,7 +18,9 @@ use crate::pages::settings::account::{
 use crate::pages::settings::feeds::{FeedItem, FeedsCard};
 use crate::pages::settings::form::{ProfileFields, ProfileImages};
 use crate::pages::settings::instance_card::InstanceCard;
-use crate::pages::settings::lists::{FeaturedTagsCard, FilterItem, FiltersCard, TagItem};
+use crate::pages::settings::lists::{
+    FeaturedTagsCard, FilterItem, FiltersCard, TagItem, filter_item,
+};
 use crate::pages::settings::nav::SettingsSection;
 use crate::pages::settings::page::SettingsPage;
 use crate::pages::settings::profile::{ClockCard, ClockStyle, ProfileBannersCard, SensitiveCard};
@@ -30,23 +32,7 @@ use crate::route::Runtime;
 
 fn filters(entry: Option<PageEntry>) -> Signal<Vec<FilterItem>> {
     Signal::derive(move || match entry.as_ref().map(|entry| &entry.items) {
-        Some(PageItems::Filters(items)) => items
-            .iter()
-            .map(|filter| FilterItem {
-                id: filter.id.clone(),
-                title: filter.title.clone(),
-                detail: format!(
-                    "{}: {}",
-                    filter.filter_action.as_str(),
-                    filter
-                        .keywords
-                        .iter()
-                        .map(|keyword| keyword.keyword.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ),
-            })
-            .collect(),
+        Some(PageItems::Filters(items)) => items.iter().map(filter_item).collect(),
         _ => Vec::new(),
     })
 }
