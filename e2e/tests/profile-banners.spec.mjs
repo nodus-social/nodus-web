@@ -10,7 +10,17 @@
 
 import { expect, test } from '@playwright/test'
 
-import { CORS, FEATURES, HOST, account, hydrated, otherAccount, signedIn, stubApi } from '../fixtures.mjs'
+import {
+  CORS,
+  FEATURES,
+  HOST,
+  account,
+  hydrated,
+  otherAccount,
+  signedIn,
+  stubApi,
+  stubPublicApi,
+} from '../fixtures.mjs'
 
 const STYLE_PUBLIC = `**/api/v1/accounts/${account.id}/style_public`
 
@@ -169,6 +179,29 @@ test.describe('where the gutters are', () => {
       'https://files.example/right.png',
     )
     expect(reads).toEqual([`/api/v1/accounts/${account.id}/style_public`])
+  })
+
+  test('a signed-out canonical address never asks for a published style', async ({ page }) => {
+    // A visitor holds no session, so the store on screen knows no id for `{host}/{name}` and
+    // there is nothing to read. The address is the one the site links, so the id-less request
+    // it would fall back to is `/api/v1/accounts/{host}%2F{name}/style_public`: a 404 per
+    // profile, on an instance that does advertise `style_public`.
+    const reads = []
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.endsWith('/style_public')) {
+        reads.push(new URL(request.url()).pathname)
+      }
+    })
+    await stubApi(page, { notifications: [] })
+    await stubPublicApi(page)
+    await page.goto(`/accounts/${HOST}/${account.acct}`)
+    await hydrated(page)
+    // The visitor's profile, read through this app's own proxy.
+    await expect(page.getByText('Ada').first()).toBeVisible()
+    // Long enough for a read issued at mount to have been sent.
+    await page.waitForTimeout(600)
+    expect(reads, 'a signed-out frame has no id to read the style of').toEqual([])
+    await expect(page.locator('[data-profile-banner]')).toHaveCount(0)
   })
 
   test('a sensitive published banner starts covered and reveals on request', async ({ page }) => {

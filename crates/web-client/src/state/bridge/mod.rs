@@ -923,6 +923,22 @@ pub fn session_identity() -> Option<(String, String)> {
     })
 }
 
+/// Whether the answer to a read that started for `asked` still describes the account on
+/// screen.
+///
+/// A read captures the transport of the account that started it, while a store write lands
+/// in whichever SDK is installed when the answer arrives. A search sent for another account
+/// — or for a session that has since ended — answers with ids the store on screen would read
+/// as its own, so the write waits on this: the asker is still the account on screen, and
+/// there is one.
+#[must_use]
+pub fn still_signed_in_as(asked: Option<&(String, String)>) -> bool {
+    let Some(asked) = asked else {
+        return false;
+    };
+    session_identity().as_ref() == Some(asked)
+}
+
 /// The `(host, account_id)` an admin grant would be used for, if signed in.
 ///
 /// Granting needs both: the instance address decides where the token is sent, and the
@@ -1201,5 +1217,29 @@ mod tests {
             None,
             "the previous account's notification endpoint was still reported as present"
         );
+    }
+
+    #[test]
+    fn a_read_started_for_the_account_that_left_does_not_keep_its_answer() {
+        reset();
+        sign_in_account("stub.instance", "token-a", "1", "ada@stub.instance");
+        let asked = session_identity();
+        assert!(
+            still_signed_in_as(asked.as_ref()),
+            "the account that asked is still the one on screen"
+        );
+
+        // The answer arrives after a switch: it names the instance of the account that left,
+        // whose ids the store on screen would read as its own.
+        sign_in_account("other.instance", "token-b", "2", "bea@other.instance");
+        assert!(
+            !still_signed_in_as(asked.as_ref()),
+            "the answer describes the account that left, not the one on screen"
+        );
+
+        // A session that ended while the read was out has no store to fill either.
+        session::sign_out();
+        assert!(!still_signed_in_as(asked.as_ref()));
+        assert!(!still_signed_in_as(None), "no asker, nothing to write for");
     }
 }

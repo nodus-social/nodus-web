@@ -484,6 +484,10 @@ impl Runtime for ClientRuntime {
     }
 
     fn search_accounts(&self, query: String, done: Callback<Result<Vec<Account>, String>>) {
+        // Who asked. The search goes out on the transport of the account signed in now, while
+        // the store write below lands in whichever SDK is installed when the answer arrives;
+        // a switch in between would leave one account's ids under the other's host.
+        let asked = crate::state::bridge::session_identity();
         spawn_local(async move {
             let result = crate::state::bridge::actions::search(&query, true)
                 .await
@@ -493,9 +497,11 @@ impl Runtime for ClientRuntime {
             // banner read, so the account screen's lookup must not be the only place that
             // knows the id.
             if let Ok(accounts) = &result {
-                dispatch(Command::AccountsUpserted {
-                    accounts: accounts.clone(),
-                });
+                if crate::state::bridge::still_signed_in_as(asked.as_ref()) {
+                    dispatch(Command::AccountsUpserted {
+                        accounts: accounts.clone(),
+                    });
+                }
             }
             done.run(result);
         });
