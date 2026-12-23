@@ -26,7 +26,7 @@ pub struct Row {
     pub description: String,
     #[serde(default)]
     pub created_at: Option<String>,
-    /// `status`, `style` or `none`.
+    /// `status`, `style`, `library` or `none`.
     #[serde(default)]
     pub usage: String,
     #[serde(default)]

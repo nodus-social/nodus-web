@@ -1,11 +1,12 @@
 //! The media library: every picture this account uploaded, and what still holds it.
 //!
-//! `GET /api/v1/media/library` answers each row with a `usage` of `status`, `style` or
-//! `none`, and `DELETE /api/v1/media/library/{id}` refuses (422, naming the use) anything
-//! that is not `none`. The card draws that decision twice: it offers no Delete where the
-//! answer already says no, and the caller's refusal — the sentence the server sent when a
-//! row went stale between the read and the click — is printed in the row it happened to,
-//! because a refusal shown anywhere else sends the reader looking for it.
+//! `GET /api/v1/media/library` answers each row with a `usage` of `status`, `style`,
+//! `library` or `none`, and `DELETE /api/v1/media/library/{id}` refuses (422, naming the
+//! use) anything that is not `none`. The card draws that decision twice: it offers no
+//! Delete where the answer already says no, and the caller's refusal — the sentence the
+//! server sent when a row went stale between the read and the click — is printed in the
+//! row it happened to, because a refusal shown anywhere else sends the reader looking for
+//! it.
 //!
 //! The rows arrive already reduced: the caller formats `created_at` against its own clock
 //! (this crate reads no clock), and reduces `duplicate_of` to a flag, because the row says
@@ -15,20 +16,22 @@ use leptos::prelude::*;
 
 use crate::components::panel::Panel;
 
-/// What still holds one picture, in the server's three words.
+/// What still holds one picture, in the server's four words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaUsage {
     /// Attached to a post.
     Status,
     /// A banner on the account's profile.
     Style,
+    /// The cover of one of the account's libraries.
+    Library,
     /// Nothing refers to it, so the server will delete it.
     Unused,
 }
 
 impl MediaUsage {
     /// Every word, in the order the filter offers them.
-    pub const ALL: [Self; 3] = [Self::Status, Self::Style, Self::Unused];
+    pub const ALL: [Self; 4] = [Self::Status, Self::Style, Self::Library, Self::Unused];
 
     /// The word the wire used.
     #[must_use]
@@ -36,6 +39,7 @@ impl MediaUsage {
         match name {
             "status" => Self::Status,
             "style" => Self::Style,
+            "library" => Self::Library,
             _ => Self::Unused,
         }
     }
@@ -46,6 +50,7 @@ impl MediaUsage {
         match self {
             Self::Status => "posted",
             Self::Style => "on your profile banners",
+            Self::Library => "used as a library cover",
             Self::Unused => "not used anywhere",
         }
     }
@@ -66,6 +71,7 @@ impl MediaUsage {
         match self {
             Self::Status => Some("still used by a post"),
             Self::Style => Some("still on your profile banners"),
+            Self::Library => Some("still used by a library cover"),
             Self::Unused => None,
         }
     }
@@ -300,15 +306,31 @@ mod tests {
     fn every_use_is_one_human_sentence() {
         assert_eq!(MediaUsage::Status.sentence(), "posted");
         assert_eq!(MediaUsage::Style.sentence(), "on your profile banners");
+        assert_eq!(MediaUsage::Library.sentence(), "used as a library cover");
         assert_eq!(MediaUsage::Unused.sentence(), "not used anywhere");
+    }
+
+    #[test]
+    fn the_filter_offers_unused_last() {
+        assert_eq!(
+            MediaUsage::ALL,
+            [
+                MediaUsage::Status,
+                MediaUsage::Style,
+                MediaUsage::Library,
+                MediaUsage::Unused,
+            ]
+        );
     }
 
     #[test]
     fn the_wire_word_is_the_one_the_server_sends() {
         assert_eq!(MediaUsage::from_wire("status"), MediaUsage::Status);
         assert_eq!(MediaUsage::from_wire("style"), MediaUsage::Style);
+        assert_eq!(MediaUsage::from_wire("library"), MediaUsage::Library);
         assert_eq!(MediaUsage::from_wire("none"), MediaUsage::Unused);
-        // A value this build does not know still renders as an ordinary row.
+        // A retired or unknown value still renders as an ordinary row.
+        assert_eq!(MediaUsage::from_wire("drive"), MediaUsage::Unused);
         assert_eq!(MediaUsage::from_wire("other"), MediaUsage::Unused);
     }
 
@@ -318,7 +340,7 @@ mod tests {
     fn only_an_unused_picture_offers_a_delete() {
         assert!(MediaUsage::Unused.removable());
         assert_eq!(MediaUsage::Unused.refusal(), None);
-        for usage in [MediaUsage::Status, MediaUsage::Style] {
+        for usage in [MediaUsage::Status, MediaUsage::Style, MediaUsage::Library] {
             assert!(!usage.removable(), "{usage:?}");
             assert!(usage.refusal().is_some(), "{usage:?}");
         }
@@ -327,6 +349,11 @@ mod tests {
             Some("still used by a post"),
             "the reason names the thing that holds it"
         );
+        assert_eq!(
+            MediaUsage::Library.refusal(),
+            Some("still used by a library cover"),
+            "a library cover is named as what holds it"
+        );
     }
 
     #[test]
@@ -334,9 +361,10 @@ mod tests {
         let mut items = vec![
             item("a", MediaUsage::Status),
             item("b", MediaUsage::Style),
-            item("c", MediaUsage::Unused),
+            item("c", MediaUsage::Library),
+            item("d", MediaUsage::Unused),
         ];
-        assert_eq!(summary(&items), "3 pictures, 1 unused");
+        assert_eq!(summary(&items), "4 pictures, 1 unused");
         items.clear();
         assert_eq!(summary(&items), "0 pictures");
         assert_eq!(
@@ -348,9 +376,12 @@ mod tests {
     #[test]
     fn a_filter_admits_one_use_and_no_filter_admits_every_picture() {
         assert!(admits(None, MediaUsage::Status));
+        assert!(admits(None, MediaUsage::Library));
         assert!(admits(None, MediaUsage::Unused));
         assert!(admits(Some(MediaUsage::Unused), MediaUsage::Unused));
+        assert!(admits(Some(MediaUsage::Library), MediaUsage::Library));
         assert!(!admits(Some(MediaUsage::Unused), MediaUsage::Status));
+        assert!(!admits(Some(MediaUsage::Library), MediaUsage::Unused));
     }
 
     #[test]
