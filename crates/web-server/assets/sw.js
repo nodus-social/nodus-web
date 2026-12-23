@@ -16,10 +16,39 @@
 const tagFor = (payload) =>
   payload.tag || 'nodus-' + (payload.kind || 'notification');
 
+/// The column a click lands on when the payload names no usable in-app target.
+const NOTIFICATIONS_PATH = '/notifications';
+
 /// Where a click lands: the sender's `data.url`, then a bare `url`, then the notifications
 /// column. The server sends `data.url`; the others keep an older payload working.
 const urlFor = (payload) =>
-  (payload.data && payload.data.url) || payload.url || '/notifications';
+  (payload.data && payload.data.url) || payload.url || NOTIFICATIONS_PATH;
+
+/// Resolve a click target inside this app. A push payload is untrusted input, so an
+/// absolute URL naming another origin, a non-HTTP scheme, a path outside the app's scope,
+/// or a string the URL parser rejects all fall back to the notifications column instead of
+/// handing `openWindow` a URL the sender chose.
+const clickTargetFor = (raw, scope) => {
+  const scopeUrl = new URL(scope);
+  const fallback = new URL(NOTIFICATIONS_PATH, scopeUrl);
+  if (typeof raw !== 'string' || raw === '') {
+    return fallback;
+  }
+  let target;
+  try {
+    target = new URL(raw, scopeUrl);
+  } catch {
+    return fallback;
+  }
+  if (
+    target.origin !== scopeUrl.origin ||
+    target.protocol !== scopeUrl.protocol ||
+    !target.pathname.startsWith(scopeUrl.pathname)
+  ) {
+    return fallback;
+  }
+  return target;
+};
 
 self.addEventListener('push', (event) => {
   if (!event.data) {
@@ -52,8 +81,8 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = new URL(
-    (event.notification.data && event.notification.data.url) || '/notifications',
+  const target = clickTargetFor(
+    event.notification.data && event.notification.data.url,
     self.registration.scope,
   );
 

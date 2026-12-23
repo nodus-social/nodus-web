@@ -1,5 +1,6 @@
 //! The service worker's half of Web Push: a `push` event becomes a notification, and a
-//! `notificationclick` opens the payload's URL.
+//! `notificationclick` opens the payload's URL when it is in this app, falling back to the
+//! notifications column for another origin or a malformed target.
 //!
 //! Delivery is already proven elsewhere (`nodus-backend/crates/api/tests/push.rs` decrypts
 //! what the sender emits, against stub push services), and settings prove the client
@@ -245,6 +246,64 @@ test('a click opens the notification’s own URL and closes the banner', async (
   expect(final.closed).toBe(1)
   // `openWindow` resolves the deep link against the registration scope, as the worker does.
   expect(final.opened).toEqual([`${ORIGIN}/@ada/100`])
+})
+
+test('a click opens only an in-app URL and falls back to notifications otherwise', async ({
+  page,
+  context,
+}) => {
+  const { worker } = await workerWithPush(page, context)
+  await recordPlatformCalls(worker)
+
+  // The resolution helper is the trust boundary for `openWindow`: the payload is sender
+  // input, so only an http(s) URL in this origin and under the registration scope survives.
+  const resolved = await worker.evaluate(
+    (scope) => ({
+      app: clickTargetFor('/notifications', scope).href,
+      deep: clickTargetFor('/@ada/100', scope).href,
+      external: clickTargetFor('https://evil.test/phish', scope).href,
+      protocolRelative: clickTargetFor('//evil.test/phish', scope).href,
+      javascript: clickTargetFor('javascript:alert(1)', scope).href,
+      malformed: clickTargetFor('http://[bad', scope).href,
+      outsideScope: clickTargetFor('../outside', `${self.location.origin}/app/`).href,
+    }),
+    `${ORIGIN}/`,
+  )
+
+  expect(resolved).toEqual({
+    app: `${ORIGIN}/notifications`,
+    deep: `${ORIGIN}/@ada/100`,
+    external: `${ORIGIN}/notifications`,
+    protocolRelative: `${ORIGIN}/notifications`,
+    javascript: `${ORIGIN}/notifications`,
+    malformed: `${ORIGIN}/notifications`,
+    outsideScope: `${ORIGIN}/notifications`,
+  })
+
+  // A forged click must not be able to reach `openWindow` with another origin either.
+  const hostile = ['https://evil.test/phish', 'javascript:alert(1)', 'http://[bad']
+  let clicks = 0
+  for (const url of hostile) {
+    await worker.evaluate((hostileUrl) => {
+      const notification = {
+        data: { url: hostileUrl },
+        close: () => {
+          self.__pushRecorder.closed += 1
+        },
+      }
+      const event = new ExtendableEvent('notificationclick')
+      Object.defineProperty(event, 'notification', { value: notification })
+      self.dispatchEvent(event)
+    }, url)
+    clicks += 1
+    await expect
+      .poll(async () => (await recorder(worker)).opened.length, { timeout: 15_000 })
+      .toBe(clicks)
+  }
+
+  const final = await recorder(worker)
+  expect(final.closed).toBe(clicks)
+  expect(final.opened).toEqual(Array(clicks).fill(`${ORIGIN}/notifications`))
 })
 
 test('a follow payload’s missing renotify is passed through, not invented', async ({
