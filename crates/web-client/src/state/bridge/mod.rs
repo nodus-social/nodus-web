@@ -1237,7 +1237,9 @@ mod tests {
             "the answer describes the account that left, not the one on screen"
         );
 
-        // A session that ended while the read was out has no store to fill either.
+        // A session that ended while the read was out has no store to fill either. Signing
+        // out the active account falls back to the other live one, so both have to leave.
+        session::sign_out();
         session::sign_out();
         assert!(!still_signed_in_as(asked.as_ref()));
         assert!(!still_signed_in_as(None), "no asker, nothing to write for");

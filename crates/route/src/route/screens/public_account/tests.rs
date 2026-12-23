@@ -2,19 +2,39 @@
 //! reader, and a page with no session has no reader to attribute them to.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use leptos::prelude::*;
 use nodus_client_core::model::{Account, ProfileField as SdkField, Status};
+use nodus_pages::profile::ProfileBanners;
 
 use super::{PublicAccountScreen, PublicAccountScreenProps};
 use crate::components::CardRenderer;
 use crate::route::{Runtime, TimelineKind, TimelineReply};
 
 /// A host with no session, holding an account that answers with rows anyway — the instance
-/// sends whatever it sends; this screen decides not to draw them.
-struct VisitorRuntime;
+/// sends whatever it sends; this screen decides not to draw them. It offers a banner reader
+/// and records whether the screen asks for it.
+struct VisitorRuntime {
+    banners_asked: Arc<AtomicBool>,
+}
+
+impl VisitorRuntime {
+    fn new() -> Self {
+        Self {
+            banners_asked: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
 
 impl Runtime for VisitorRuntime {
+    fn profile_banners(&self) -> Option<ProfileBanners> {
+        self.banners_asked.store(true, Ordering::Relaxed);
+        Some(ProfileBanners {
+            load: Callback::new(|_| {}),
+        })
+    }
+
     fn revision(&self) -> Signal<u64> {
         Signal::derive(|| 0)
     }
@@ -69,25 +89,41 @@ impl Runtime for VisitorRuntime {
     }
 }
 
-fn render_visitor_profile() -> String {
+fn render_visitor_profile() -> (String, Arc<AtomicBool>) {
     let card: CardRenderer = Arc::new(|_status: Status| ().into_any());
-    Owner::new().with(|| {
+    let runtime = VisitorRuntime::new();
+    let banners_asked = Arc::clone(&runtime.banners_asked);
+    let html = Owner::new().with(|| {
         PublicAccountScreen(PublicAccountScreenProps {
-            runtime: Arc::new(VisitorRuntime),
+            runtime: Arc::new(runtime),
             host: "mastodon.test".to_owned(),
             id: "7".to_owned(),
             card,
         })
         .to_html()
-    })
+    });
+    (html, banners_asked)
 }
 
 #[test]
 fn a_visitors_profile_renders_no_rows() {
-    let html = render_visitor_profile();
+    let (html, _) = render_visitor_profile();
 
     assert!(html.contains("Bob"), "{html}");
     assert!(!html.contains("https://example.test"), "{html}");
     assert!(!html.contains("they/them"), "{html}");
     assert!(!html.contains("Verified link"), "{html}");
+}
+
+/// The visitor's account id is the numbering of the account's own instance, so asking the
+/// active instance's style endpoint for it could draw a different local account's banners.
+#[test]
+fn a_visitors_profile_never_asks_for_published_banners() {
+    let (html, banners_asked) = render_visitor_profile();
+
+    assert!(html.contains("Bob"), "{html}");
+    assert!(
+        !banners_asked.load(Ordering::Relaxed),
+        "a visitor's page must draw no published banners: {html}"
+    );
 }

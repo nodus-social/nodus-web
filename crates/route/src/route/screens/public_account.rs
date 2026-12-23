@@ -252,7 +252,12 @@ pub fn PublicAccountScreen(
                     after=rows.get_value()
                     card=card.get_value()
                     age_of=age_of.get_value()
-                    banners=runtime.get_value().profile_banners()
+                    // A visitor's account was read from its own instance, so the id it
+                    // carries is that instance's numbering; asking the active instance's
+                    // style endpoint for it could draw a different local account's
+                    // banners. The server paints this page with no reader either, so the
+                    // visitor stays banner-free.
+                    banners=None
                 />
             })}
         </Show>
