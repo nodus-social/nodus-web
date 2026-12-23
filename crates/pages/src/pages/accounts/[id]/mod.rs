@@ -87,9 +87,9 @@ pub fn ProfilePage(
     show_verbs: bool,
     /// The metadata rows this account carries, or `None` when the caller has none to show.
     ///
-    /// The rows the account's owner wrote, ticked where the instance verified the link.
-    /// Passed only for the reader's own profile: rows belong to the signed-in account, and
-    /// a visitor's page has no session to attribute them to.
+    /// The rows the account published on its profile, ticked where the instance verified
+    /// the link. Every profile may carry them, owner or visitor; `owner` below is only the
+    /// door into Settings.
     #[prop(optional)]
     fields: Option<Signal<Vec<ProfileField>>>,
     /// Whether the reader owns this profile. The owner gets one door into Settings, where

@@ -10,6 +10,8 @@ use crate::lists::account_row::AccountRow;
 use crate::relative_age;
 
 use super::super::Runtime;
+use super::account::profile_rows;
+use super::profile_state::{failure as profile_failure, loading as profile_loading};
 
 #[cfg(test)]
 mod tests;
@@ -45,61 +47,116 @@ pub fn PublicAccountScreen(
     let runtime = StoredValue::new(runtime);
     let account = RwSignal::new(runtime.get_value().public_account(&host, &id));
     let statuses = RwSignal::new(runtime.get_value().public_account_statuses(&host, &id));
+    let account_loaded = RwSignal::new(account.get_untracked().is_some());
+    let statuses_loaded = RwSignal::new(
+        runtime
+            .get_value()
+            .public_account_statuses_loaded(&host, &id),
+    );
+    let account_error = RwSignal::new(None::<String>);
+    let statuses_error = RwSignal::new(None::<String>);
     let followers = RwSignal::new(runtime.get_value().public_account_followers(&host, &id));
     let following = RwSignal::new(runtime.get_value().public_account_following(&host, &id));
     // The address may name the account rather than number it. Once the first read comes
     // back the account's own id is known, and every further read uses that: a name is an
     // address, an id is what the graph endpoints take.
-    let resolved = RwSignal::new(id.clone());
+    let resolved = RwSignal::new(
+        account
+            .get_untracked()
+            .map_or_else(|| id.clone(), |found| found.id),
+    );
     let tab = RwSignal::new(Tab::Posts);
     let error = RwSignal::new(None::<String>);
     let alive = crate::Alive::new();
 
     let load_host = host.clone();
     let load_id = id.clone();
-    let effect_host = host.clone();
-    let effect_id = id.clone();
-    Effect::new(move |_| {
-        if account.get_untracked().is_some() && !statuses.get_untracked().is_empty() {
+    let account_pending = RwSignal::new(false);
+    let load_account = Callback::new(move |()| {
+        if account_loaded.get_untracked() || account_pending.get_untracked() {
             return;
         }
-        let browse_host = effect_host.clone();
-        let browse_id = effect_id.clone();
+        account_pending.set(true);
+        let browse_host = load_host.clone();
+        let browse_id = load_id.clone();
         let done = Callback::new(move |result: Result<Account, String>| {
-            alive.if_alive(|| match result {
-                Ok(found) => {
-                    runtime.get_value().note_browse(
-                        "profile",
-                        browse_host.clone(),
-                        browse_id.clone(),
-                        Some(found.acct.clone()),
-                        Some(format!(
-                            "https://{}/@{}",
-                            browse_host,
-                            found.acct.split('@').next().unwrap_or(&found.acct)
-                        )),
-                    );
-                    resolved.set(found.id.clone());
-                    account.set(Some(found));
+            alive.if_alive(|| {
+                account_pending.set(false);
+                account_loaded.set(true);
+                match result {
+                    Ok(found) => {
+                        runtime.get_value().note_browse(
+                            "profile",
+                            browse_host.clone(),
+                            browse_id.clone(),
+                            Some(found.acct.clone()),
+                            Some(format!(
+                                "https://{}/@{}",
+                                browse_host,
+                                found.acct.split('@').next().unwrap_or(&found.acct)
+                            )),
+                        );
+                        resolved.set(found.id.clone());
+                        account.set(Some(found));
+                        account_error.set(None);
+                    }
+                    Err(message) => account_error.set(Some(message)),
                 }
-                Err(message) => error.set(Some(message)),
             });
         });
         runtime
             .get_value()
             .load_public_account(load_host.clone(), load_id.clone(), done);
+    });
+
+    let statuses_host = host.clone();
+    let statuses_pending = RwSignal::new(false);
+    let load_statuses = Callback::new(move |()| {
+        if statuses_loaded.get_untracked() || statuses_pending.get_untracked() {
+            return;
+        }
+        statuses_pending.set(true);
+        let wanted = resolved.get_untracked();
         let done = Callback::new(
             move |result: Result<Vec<nodus_client_core::model::Status>, String>| {
-                alive.if_alive(|| match result {
-                    Ok(found) => statuses.set(found),
-                    Err(message) => error.set(Some(message)),
+                alive.if_alive(|| {
+                    statuses_pending.set(false);
+                    statuses_loaded.set(true);
+                    match result {
+                        Ok(found) => {
+                            statuses_error.set(None);
+                            statuses.set(found);
+                        }
+                        Err(message) => statuses_error.set(Some(message)),
+                    }
                 });
             },
         );
-        let wanted = resolved.get_untracked();
         runtime
             .get_value()
-            .load_public_account_statuses(load_host.clone(), wanted, done);
+            .load_public_account_statuses(statuses_host.clone(), wanted, done);
+    });
+
+    Effect::new(move |_| {
+        if !account_loaded.get_untracked() {
+            load_account.run(());
+        }
+        if !statuses_loaded.get_untracked() {
+            load_statuses.run(());
+        }
+    });
+
+    let retry = Callback::new(move |()| {
+        if account_error.get_untracked().is_some() {
+            account_error.set(None);
+            account_loaded.set(false);
+            load_account.run(());
+        }
+        if statuses_error.get_untracked().is_some() {
+            statuses_error.set(None);
+            statuses_loaded.set(false);
+            load_statuses.run(());
+        }
     });
 
     let graph_host = host.clone();
@@ -146,6 +203,12 @@ pub fn PublicAccountScreen(
         relative_age(&created, runtime.get_value().now_millis())
     });
     let statuses_view = Signal::derive(move || statuses.get());
+    let fields = Signal::derive(move || {
+        account
+            .get()
+            .map(|profile| profile_rows(&profile.fields))
+            .unwrap_or_default()
+    });
     let card = StoredValue::new(card);
     let age_of = StoredValue::new(age_of);
     let link_host = host.clone();
@@ -233,19 +296,22 @@ pub fn PublicAccountScreen(
 
     view! {
         <Show
-            when=move || account.get().is_some()
+            when=move || {
+                account_loaded.get()
+                    && statuses_loaded.get()
+                    && account.get().is_some()
+                    && account_error.get().is_none()
+                    && statuses_error.get().is_none()
+            }
             fallback=move || {
-                view! {
-                    <crate::Screen>
-                        <Show when=move || error.get().is_some()>
-                            <crate::Note class="text-error text-xs">
-                                {move || nodus_ui::capabilities::explain(error.get())}
-                            </crate::Note>
-                        </Show>
-                        <crate::Note>"Looking this account up…"</crate::Note>
-                    </crate::Screen>
+                if let Some(message) = account_error
+                    .get()
+                    .or_else(|| statuses_error.get())
+                    .or_else(|| error.get())
+                {
+                    return profile_failure(message, Some(retry));
                 }
-                .into_any()
+                profile_loading("Looking this account up…")
             }
         >
             {move || account.get().map(|profile| view! {
@@ -259,6 +325,7 @@ pub fn PublicAccountScreen(
                     after=rows.get_value()
                     card=card.get_value()
                     age_of=age_of.get_value()
+                    fields=fields
                     // A visitor's account was read from its own instance, so the id it
                     // carries is that instance's numbering; asking the active instance's
                     // style endpoint for it could draw a different local account's

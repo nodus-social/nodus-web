@@ -403,7 +403,8 @@ pub(crate) async fn read_page_with_style(
 }
 
 /// Before the routes with a name in them: one account, or one thread.
-/// A profile page, painted by the shared renderer.
+/// A profile page, painted by the shared renderer with the account's public metadata
+/// fields for every reader, owner or visitor.
 #[cfg(test)]
 #[must_use]
 pub fn render_account(
@@ -1165,7 +1166,7 @@ fn public_card(host: &str) -> nodus_ui::components::card_renderer::CardRenderer 
     })
 }
 
-/// An account reached from a public post, with its public posts.
+/// An account reached from a public post, with its public metadata fields and posts.
 pub fn render_public_account(
     assets: &document::Assets,
     host: &str,
@@ -2214,6 +2215,60 @@ mod painting {
         assert!(!html.contains("nodus-page"), "{html}");
         assert!(!html.contains("\"relationship\""), "{html}");
         assert!(html.contains("First post body"), "{html}");
+    }
+
+    #[test]
+    fn a_server_painted_visitor_profile_carries_public_metadata_fields() {
+        let mut alice = test_account("1", "Alice Example", "Writer of things");
+        alice.fields = vec![
+            nodus_client_core::model::ProfileField::new("Blog", "https://example.test")
+                .verified_at("2026-01-01T00:00:00Z"),
+            nodus_client_core::model::ProfileField::new("Pronouns", "they/them"),
+        ];
+        let first = test_status("10", "First post body", &alice);
+
+        let profile_html = super::render_account(
+            &test_assets(),
+            "pages.example",
+            false,
+            &alice,
+            std::slice::from_ref(&first),
+            None,
+        );
+        assert!(profile_html.contains("Alice Example"), "{profile_html}");
+        assert!(
+            profile_html.contains("https://example.test"),
+            "{profile_html}"
+        );
+        assert!(profile_html.contains("they/them"), "{profile_html}");
+        assert!(
+            profile_html.contains(r#"aria-label="Verified link""#),
+            "{profile_html}"
+        );
+
+        let public_html =
+            super::render_public_account(&test_assets(), "pages.example", "1", alice, vec![first]);
+        assert!(public_html.contains("Alice Example"), "{public_html}");
+        assert!(
+            public_html.contains("https://example.test"),
+            "{public_html}"
+        );
+        assert!(public_html.contains("they/them"), "{public_html}");
+        assert!(
+            public_html.contains(r#"aria-label="Verified link""#),
+            "{public_html}"
+        );
+    }
+
+    #[test]
+    fn a_server_painted_zero_post_visitor_profile_is_complete_not_loading() {
+        let alice = test_account("1", "Alice Example", "Writer of things");
+        let html =
+            super::render_public_account(&test_assets(), "pages.example", "1", alice, Vec::new());
+
+        assert!(html.contains("Alice Example"), "{html}");
+        assert!(html.contains("0 posts"), "{html}");
+        assert!(!html.contains("Looking this account up"), "{html}");
     }
 
     #[test]

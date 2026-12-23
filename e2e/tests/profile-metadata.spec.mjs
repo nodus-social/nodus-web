@@ -1,8 +1,8 @@
 //! The metadata rows: the editor writes them, the profile reads them back.
 //!
 //! The rows ride on the account document: the credential read answers them for the editor,
-//! and the profile screen paints the reader's own rows from the account it already holds.
-//! The instance is therefore stubbed twice — the account read and the credential read — and
+//! and the profile screen paints the rows of whichever account it already holds. The
+//! instance is therefore stubbed twice — the account read and the credential read — and
 //! the credential write answers with the rows it kept. A save that lands is visible after a
 //! reload only because those reads answer the rows the write stored, which is what these
 //! stubs model.

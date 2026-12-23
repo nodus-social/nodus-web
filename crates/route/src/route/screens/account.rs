@@ -12,6 +12,7 @@ use crate::pages::people::Kind;
 
 use super::super::{Action, ActionResult, Runtime, TimelineKind};
 use super::people::PeopleList;
+use super::profile_state::{failure as profile_failure, loading as profile_loading};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -50,6 +51,9 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
     let card = StoredValue::new(card);
     let account = RwSignal::new(runtime.get_value().account(&id));
     let relationship = RwSignal::new(runtime.get_value().relationship(&id));
+    let account_loaded = RwSignal::new(account.get_untracked().is_some());
+    let account_error = RwSignal::new(None::<String>);
+    let profile_requested = RwSignal::new(false);
     let tab = RwSignal::new(Tab::Posts);
     let (loading, set_loading) = signal(false);
     let busy = RwSignal::new(false);
@@ -63,13 +67,41 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
     });
     let statuses = Signal::derive(move || snapshot.get().items);
     let cursor = Signal::derive(move || snapshot.get().cursor);
+    let initial_posts = snapshot.get_untracked();
+    let posts_loaded = RwSignal::new(initial_posts.held || initial_posts.unavailable);
+    let posts_error = RwSignal::new(
+        initial_posts
+            .unavailable
+            .then(|| "This profile's posts are not available without the app.".to_owned()),
+    );
+    let posts_retryable = !initial_posts.unavailable;
+    let posts_pending = RwSignal::new(false);
 
     let load_posts = Callback::new(move |after: Option<String>| {
+        if posts_pending.get_untracked() {
+            return;
+        }
+        posts_pending.set(true);
         set_loading.set(true);
+        let first_page = after.is_none();
         let done = Callback::new(move |result: Result<(), String>| {
             alive.if_alive(|| {
-                if let Err(message) = result {
-                    error.set(Some(message));
+                posts_pending.set(false);
+                match result {
+                    Ok(()) => {
+                        if first_page {
+                            posts_loaded.set(true);
+                            posts_error.set(None);
+                        }
+                    }
+                    Err(message) => {
+                        if first_page {
+                            posts_loaded.set(true);
+                            posts_error.set(Some(message));
+                        } else {
+                            error.set(Some(message));
+                        }
+                    }
                 }
                 set_loading.set(false);
             });
@@ -80,39 +112,68 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
     });
 
     let load_id = id.clone();
-    Effect::new(move |_| {
-        if account.get_untracked().is_none() || relationship.get_untracked().is_none() {
-            let account_done = Callback::new(move |result: Result<Account, String>| {
-                alive.if_alive(|| match result {
-                    Ok(found) => account.set(Some(found)),
+    let start_profile = Callback::new(move |()| {
+        if profile_requested.get_untracked() {
+            return;
+        }
+        if account_loaded.get_untracked() && relationship.get_untracked().is_some() {
+            return;
+        }
+        profile_requested.set(true);
+        let account_done = Callback::new(move |result: Result<Account, String>| {
+            alive.if_alive(|| {
+                account_loaded.set(true);
+                match result {
+                    Ok(found) => {
+                        account_error.set(None);
+                        account.set(Some(found));
+                    }
                     Err(message) => {
                         if account.get_untracked().is_none() {
-                            error.set(Some(message));
+                            account_error.set(Some(message));
                         }
+                    }
+                }
+            });
+        });
+        let relationship_done =
+            Callback::new(move |result: Result<Option<Relationship>, String>| {
+                alive.if_alive(|| match result {
+                    Ok(found) => relationship.set(found),
+                    // A profile whose relationship could not be read has no verbs worth
+                    // drawing: three dead buttons read as "this account cannot be acted
+                    // on", which is a claim, and the wrong one. The reason is shown
+                    // instead, and the header keeps only what is true.
+                    Err(message) => {
+                        error.set(Some(message));
                     }
                 });
             });
-            let relationship_done =
-                Callback::new(move |result: Result<Option<Relationship>, String>| {
-                    alive.if_alive(|| match result {
-                        Ok(found) => relationship.set(found),
-                        // A profile whose relationship could not be read has no verbs worth
-                        // drawing: three dead buttons read as "this account cannot be acted
-                        // on", which is a claim, and the wrong one. The reason is shown
-                        // instead, and the header keeps only what is true.
-                        Err(message) => {
-                            error.set(Some(message));
-                        }
-                    });
-                });
-            runtime
-                .get_value()
-                .load_profile(load_id.clone(), account_done, relationship_done);
+        runtime
+            .get_value()
+            .load_profile(load_id.clone(), account_done, relationship_done);
+    });
+
+    Effect::new(move |_| {
+        if !account_loaded.get_untracked() || relationship.get_untracked().is_none() {
+            start_profile.run(());
         }
         let held = snapshot.get_untracked();
-        if !held.held && !held.unavailable {
+        if !held.held && !held.unavailable && !posts_loaded.get_untracked() {
             load_posts.run(None);
         }
+    });
+
+    let retry_profile = Callback::new(move |()| {
+        account_error.set(None);
+        account_loaded.set(false);
+        profile_requested.set(false);
+        start_profile.run(());
+    });
+    let retry_posts = Callback::new(move |()| {
+        posts_error.set(None);
+        posts_loaded.set(false);
+        load_posts.run(None);
     });
 
     let tabs: ChildrenFn = Arc::new(move || {
@@ -160,10 +221,8 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
         .into_any()
     });
 
-    // The rows ride on the account document, so the reader's own profile reads them from
-    // the account already in hand rather than asking the instance a second question. They
-    // stay the reader's: this screen has only ever drawn the signed-in reader's rows, and
-    // another account's are not it to grow. A visitor's page carries none at all.
+    // The metadata rows are the account's public profile fields, drawn from the account
+    // already in hand for every profile, owner or visitor.
     // A cold load can finish rendering before the stored session is restored, so ownership
     // is derived from the revision signal rather than read once at construction. A profile
     // opened by a visitor never grows the reader's controls when a later session arrives
@@ -176,9 +235,6 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
             .is_some_and(|session| session.account_id == page_id.get_value())
     });
     let fields = Signal::derive(move || {
-        if !own_profile.get() {
-            return Vec::new();
-        }
         account
             .get()
             .map(|profile| profile_rows(&profile.fields))
@@ -199,7 +255,22 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
     });
 
     view! {
-        {move || account.get().map(|profile| {
+        {move || {
+            if let Some(message) = account_error.get() {
+                return profile_failure(message, Some(retry_profile));
+            }
+            if !account_loaded.get() {
+                return profile_loading("Looking this account up…");
+            }
+            if !posts_loaded.get() {
+                return profile_loading("Loading posts…");
+            }
+            if let Some(message) = posts_error.get() {
+                return profile_failure(message, posts_retryable.then_some(retry_posts));
+            }
+            let Some(profile) = account.get() else {
+                return profile_loading("Looking this account up…");
+            };
             let id = profile.id.clone();
             // The owner gets a door into Settings, where the account pictures are edited;
             // nobody edits on the page itself.
@@ -262,12 +333,13 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
                     on_avatar=on_avatar
                 />
             }
-        })}
+            .into_any()
+        }}
     }
 }
 
 /// The rows an account carries, in the shape the profile page draws them.
-fn profile_rows(fields: &[SdkField]) -> Vec<ProfileField> {
+pub(super) fn profile_rows(fields: &[SdkField]) -> Vec<ProfileField> {
     fields
         .iter()
         .map(|field| ProfileField {
@@ -305,307 +377,4 @@ fn toggle(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use leptos::prelude::{Callback, IntoAny as _, Owner, RenderHtml as _, Signal};
-    use nodus_client_core::model::{Account, Relationship, Status};
-
-    use super::{AccountScreen, AccountScreenProps};
-    use crate::components::CardRenderer;
-    use crate::route::{Runtime, SessionView, TimelineKind, TimelineReply};
-    use nodus_client_core::model::ProfileField as SdkField;
-
-    struct HeldAccountRuntime;
-
-    impl Runtime for HeldAccountRuntime {
-        fn revision(&self) -> Signal<u64> {
-            Signal::derive(|| 0)
-        }
-
-        fn now_millis(&self) -> f64 {
-            0.0
-        }
-
-        fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
-            TimelineReply {
-                items: Vec::new(),
-                cursor: Some("next-cursor".to_owned()),
-                held: true,
-                unavailable: false,
-            }
-        }
-
-        fn load_timeline(
-            &self,
-            _kind: TimelineKind,
-            _cursor: Option<String>,
-            _done: Callback<Result<(), String>>,
-        ) {
-        }
-
-        fn account(&self, id: &str) -> Option<Account> {
-            (id == "42").then(|| Account {
-                id: "42".to_owned(),
-                acct: "alice@example.org".to_owned(),
-                display_name: "Alice".to_owned(),
-                note: String::new(),
-                avatar: String::new(),
-                avatar_meta: None,
-                header: String::new(),
-                header_meta: None,
-                bot: false,
-                locked: false,
-                followers_count: 1,
-                following_count: 2,
-                statuses_count: 3,
-                last_status_at: None,
-                discoverable: None,
-                indexable: None,
-                noindex: None,
-                fields: Vec::new(),
-                also_known_as: Vec::new(),
-                moved_to: None,
-            })
-        }
-    }
-
-    #[test]
-    fn held_account_with_cursor_renders_idle_load_more() {
-        let card: CardRenderer = Arc::new(|_status: Status| ().into_any());
-        let html = Owner::new().with(|| {
-            AccountScreen(AccountScreenProps {
-                runtime: Arc::new(HeldAccountRuntime),
-                id: "42".to_owned(),
-                card,
-            })
-            .to_html()
-        });
-        let load_more_pos = html.find(">Load more</button>").expect("Load more button");
-        let button_start = html[..load_more_pos].rfind("<button").expect("button tag");
-        let load_more_tag = &html[button_start..load_more_pos];
-        assert!(
-            !load_more_tag.contains("disabled"),
-            "Load more button must not be disabled when timeline is held: {load_more_tag}"
-        );
-    }
-
-    /// The signed-in reader of the stub instance, holding the rows given to it.
-    struct OwnProfileRuntime {
-        fields: Vec<SdkField>,
-        relationship: Option<Relationship>,
-        /// The account the session belongs to; `42` is the profile the screen opens.
-        viewer: &'static str,
-    }
-
-    impl Runtime for OwnProfileRuntime {
-        fn revision(&self) -> Signal<u64> {
-            Signal::derive(|| 0)
-        }
-
-        fn now_millis(&self) -> f64 {
-            0.0
-        }
-
-        fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
-            TimelineReply {
-                items: Vec::new(),
-                cursor: None,
-                held: true,
-                unavailable: false,
-            }
-        }
-
-        fn load_timeline(
-            &self,
-            _kind: TimelineKind,
-            _cursor: Option<String>,
-            _done: Callback<Result<(), String>>,
-        ) {
-        }
-
-        fn session(&self) -> Option<SessionView> {
-            Some(SessionView {
-                host: "stub.instance".to_owned(),
-                account_id: self.viewer.to_owned(),
-                acct: "alice".to_owned(),
-            })
-        }
-
-        fn relationship(&self, id: &str) -> Option<Relationship> {
-            (id == "42").then(|| self.relationship.clone()).flatten()
-        }
-
-        fn account(&self, id: &str) -> Option<Account> {
-            (id == "42").then(|| Account {
-                id: "42".to_owned(),
-                acct: "alice".to_owned(),
-                display_name: "Alice".to_owned(),
-                note: String::new(),
-                avatar: String::new(),
-                avatar_meta: None,
-                header: String::new(),
-                header_meta: None,
-                bot: false,
-                locked: false,
-                followers_count: 0,
-                following_count: 0,
-                statuses_count: 0,
-                last_status_at: None,
-                discoverable: None,
-                indexable: None,
-                noindex: None,
-                fields: self.fields.clone(),
-                also_known_as: Vec::new(),
-                moved_to: None,
-            })
-        }
-    }
-
-    fn render_own_profile(fields: Vec<SdkField>) -> String {
-        render_own_profile_with(fields, None)
-    }
-
-    fn render_own_profile_with(
-        fields: Vec<SdkField>,
-        relationship: Option<Relationship>,
-    ) -> String {
-        let card: CardRenderer = Arc::new(|_status: Status| ().into_any());
-        Owner::new().with(|| {
-            AccountScreen(AccountScreenProps {
-                runtime: Arc::new(OwnProfileRuntime {
-                    fields,
-                    relationship,
-                    viewer: "42",
-                }),
-                id: "42".to_owned(),
-                card,
-            })
-            .to_html()
-        })
-    }
-
-    /// A relationship the instance reports without any flag set: the state in which every
-    /// verb would offer to follow, mute or block.
-    fn plain_relationship() -> Relationship {
-        Relationship {
-            id: nodus_client_core::model::LocalId("42".to_owned()),
-            following: false,
-            requested: false,
-            followed_by: false,
-            blocking: false,
-            blocked_by: false,
-            muting: false,
-            muting_notifications: false,
-            domain_blocking: false,
-            endorsed: false,
-        }
-    }
-
-    #[test]
-    fn own_profile_shows_the_rows_with_the_instances_verification() {
-        let html = render_own_profile(vec![
-            SdkField::new("Blog", "https://example.test").verified_at("2026-01-01T00:00:00Z"),
-            SdkField::new("Pronouns", "she/her"),
-        ]);
-
-        assert!(html.contains("https://example.test"), "{html}");
-        assert!(html.contains("she/her"), "{html}");
-        assert!(
-            html.contains(r#"aria-label="Verified link""#),
-            "a server-authored verified_at must draw the tick: {html}"
-        );
-        assert_eq!(
-            html.matches(r#"aria-label="Verified link""#).count(),
-            1,
-            "only the verified row is ticked"
-        );
-    }
-
-    #[test]
-    fn own_profile_offers_one_door_into_settings_instead_of_inline_controls() {
-        let html = render_own_profile(Vec::new());
-        assert!(html.contains("data-profile-owner-door"), "{html}");
-        assert_eq!(
-            html.matches(r#"href="/settings/profile""#).count(),
-            1,
-            "one link, to the settings section that owns the account pictures: {html}"
-        );
-        assert!(
-            !html.contains(r#"href="/settings/styling/editor""#),
-            "the profile links to Settings, not over it into the editor: {html}"
-        );
-        for label in [
-            "Change profile picture",
-            "Change header image",
-            "Add a left side banner",
-            "Add a right side banner",
-        ] {
-            assert!(!html.contains(label), "{label} still on the page: {html}");
-        }
-    }
-
-    #[test]
-    fn another_accounts_profile_offers_no_media_controls_even_if_the_runtime_can_write() {
-        let card: CardRenderer = Arc::new(|_status: Status| ().into_any());
-        let html = Owner::new().with(|| {
-            AccountScreen(AccountScreenProps {
-                runtime: Arc::new(HeldAccountRuntime),
-                id: "42".to_owned(),
-                card,
-            })
-            .to_html()
-        });
-        assert!(!html.contains("data-profile-owner-door"), "{html}");
-        assert!(!html.contains("Change profile picture"), "{html}");
-        assert!(!html.contains("Change header image"), "{html}");
-        assert!(!html.contains("Add a left side banner"), "{html}");
-        assert!(!html.contains("Add a right side banner"), "{html}");
-    }
-
-    #[test]
-    fn the_owner_sees_no_relationship_verbs_on_their_own_profile() {
-        // The instance answers a relationship for one's own account like any other, and
-        // every flag is false, so an ungated header would offer Follow, Mute and Block.
-        let html = render_own_profile_with(Vec::new(), Some(plain_relationship()));
-        for label in ["Follow", "Mute", "Block"] {
-            assert!(
-                !html.contains(&format!(">{label}</button>")),
-                "the owner must not be offered {label} on themselves: {html}"
-            );
-        }
-    }
-
-    #[test]
-    fn another_accounts_profile_still_offers_its_verbs() {
-        // The same relationship, viewed by someone who is not that account: the gate hides
-        // the owner's own verbs and nothing else.
-        let card: CardRenderer = Arc::new(|_status: Status| ().into_any());
-        let html = Owner::new().with(|| {
-            AccountScreen(AccountScreenProps {
-                runtime: Arc::new(OwnProfileRuntime {
-                    fields: Vec::new(),
-                    relationship: Some(plain_relationship()),
-                    viewer: "7",
-                }),
-                id: "42".to_owned(),
-                card,
-            })
-            .to_html()
-        });
-        for label in ["Follow", "Mute", "Block"] {
-            assert!(
-                html.contains(&format!(">{label}</button>")),
-                "a signed-in reader must be offered {label}: {html}"
-            );
-        }
-    }
-
-    #[test]
-    fn clearing_every_row_leaves_the_profile_row_free() {
-        let html = render_own_profile(Vec::new());
-
-        assert!(!html.contains("Verified link"), "{html}");
-        assert!(!html.contains("https://example.test"), "{html}");
-    }
-}
+mod tests;

@@ -23,7 +23,15 @@ use crate::state::bridge::{
     revision, timeline, with_sdk,
 };
 
-type PublicAccount = (Account, Vec<Status>);
+/// One public account and, separately, the posts the reader has read for it.
+///
+/// `None` for the posts is "not read yet"; `Some(Vec::new())` is a genuinely empty
+/// account, which must not be mistaken for a missing read and fetched again.
+#[derive(Default)]
+struct PublicAccount {
+    account: Option<Account>,
+    statuses: Option<Vec<Status>>,
+}
 
 thread_local! {
     static LAST_PATH: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
@@ -241,7 +249,12 @@ impl Runtime for ClientRuntime {
 
     fn public_account(&self, host: &str, id: &str) -> Option<Account> {
         let key = (host.to_owned(), id.to_owned());
-        PUBLIC_ACCOUNT.with(|cache| cache.borrow().get(&key).map(|(account, _)| account.clone()))
+        PUBLIC_ACCOUNT.with(|cache| {
+            cache
+                .borrow()
+                .get(&key)
+                .and_then(|held| held.account.clone())
+        })
     }
 
     fn load_public_account(
@@ -257,11 +270,7 @@ impl Runtime for ClientRuntime {
                 .map_err(|failure| failure.message());
             if let Ok(account) = &result {
                 PUBLIC_ACCOUNT.with(|cache| {
-                    cache
-                        .borrow_mut()
-                        .entry(key)
-                        .or_insert_with(|| (account.clone(), Vec::new()))
-                        .0 = account.clone();
+                    cache.borrow_mut().entry(key).or_default().account = Some(account.clone());
                 });
                 revision().update(|n| *n += 1);
             }
@@ -277,8 +286,18 @@ impl Runtime for ClientRuntime {
             cache
                 .borrow()
                 .get(&key)
-                .map(|(_, statuses)| statuses.clone())
+                .and_then(|held| held.statuses.clone())
                 .unwrap_or_default()
+        })
+    }
+
+    fn public_account_statuses_loaded(&self, host: &str, id: &str) -> bool {
+        let key = (host.to_owned(), id.to_owned());
+        PUBLIC_ACCOUNT.with(|cache| {
+            cache
+                .borrow()
+                .get(&key)
+                .is_some_and(|held| held.statuses.is_some())
         })
     }
 
@@ -295,9 +314,7 @@ impl Runtime for ClientRuntime {
                 .map_err(|failure| failure.message());
             if let Ok(statuses) = &result {
                 PUBLIC_ACCOUNT.with(|cache| {
-                    if let Some((_, held)) = cache.borrow_mut().get_mut(&key) {
-                        *held = statuses.clone();
-                    }
+                    cache.borrow_mut().entry(key).or_default().statuses = Some(statuses.clone());
                 });
                 revision().update(|n| *n += 1);
             }
@@ -319,9 +336,11 @@ impl Runtime for ClientRuntime {
                 .map_err(|failure| failure.message());
             if let Ok(older) = &result {
                 PUBLIC_ACCOUNT.with(|cache| {
-                    if let Some((_, held)) = cache.borrow_mut().get_mut(&key) {
-                        held.extend(older.iter().cloned());
-                    }
+                    let mut held_accounts = cache.borrow_mut();
+                    let held = held_accounts.entry(key).or_default();
+                    held.statuses
+                        .get_or_insert_with(Vec::new)
+                        .extend(older.iter().cloned());
                 });
                 revision().update(|n| *n += 1);
             }

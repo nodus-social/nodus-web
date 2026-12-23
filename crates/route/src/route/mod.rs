@@ -332,6 +332,14 @@ pub trait Runtime: Send + Sync + 'static {
         Vec::new()
     }
 
+    /// Whether an account's public posts have already been read.
+    ///
+    /// The list alone cannot tell a genuinely empty account from one not read yet, so
+    /// this is the separate answer the profile screen waits on instead of reading forever.
+    fn public_account_statuses_loaded(&self, host: &str, id: &str) -> bool {
+        !self.public_account_statuses(host, id).is_empty()
+    }
+
     /// Loads the public posts of an account with no session.
     fn load_public_account_statuses(
         &self,
@@ -626,8 +634,8 @@ pub fn RouteView(
                 // A number is this instance's own numbering, not a handle: a link that
                 // names this instance and an id was minted here, and looking it up by name
                 // asks for `@1@host`, which no account answers to. That lookup is what sent
-                // the reader's own profile to the visitor's page, which draws neither the
-                // verbs nor the metadata rows.
+                // the reader's own profile to the visitor's page, which draws no verbs but
+                // still has the account's public metadata rows.
                 if signed_in
                     .as_ref()
                     .is_some_and(|mine| mine.eq_ignore_ascii_case(host))

@@ -1,0 +1,398 @@
+use std::sync::Arc;
+
+use leptos::prelude::{Callback, IntoAny as _, Owner, RenderHtml as _, Signal};
+use nodus_client_core::model::{Account, ProfileField as SdkField, Relationship, Status};
+
+use super::{AccountScreen, AccountScreenProps};
+use crate::components::CardRenderer;
+use crate::route::{Runtime, SessionView, TimelineKind, TimelineReply};
+
+fn profile_account(fields: Vec<SdkField>, statuses_count: u64) -> Account {
+    Account {
+        id: "42".to_owned(),
+        acct: "alice@example.org".to_owned(),
+        display_name: "Alice".to_owned(),
+        note: String::new(),
+        avatar: String::new(),
+        avatar_meta: None,
+        header: String::new(),
+        header_meta: None,
+        bot: false,
+        locked: false,
+        followers_count: 0,
+        following_count: 0,
+        statuses_count,
+        last_status_at: None,
+        discoverable: None,
+        indexable: None,
+        noindex: None,
+        fields,
+        also_known_as: Vec::new(),
+        moved_to: None,
+    }
+}
+
+struct HeldAccountRuntime;
+
+impl Runtime for HeldAccountRuntime {
+    fn revision(&self) -> Signal<u64> {
+        Signal::derive(|| 0)
+    }
+
+    fn now_millis(&self) -> f64 {
+        0.0
+    }
+
+    fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
+        TimelineReply {
+            items: Vec::new(),
+            cursor: Some("next-cursor".to_owned()),
+            held: true,
+            unavailable: false,
+        }
+    }
+
+    fn load_timeline(
+        &self,
+        _kind: TimelineKind,
+        _cursor: Option<String>,
+        _done: Callback<Result<(), String>>,
+    ) {
+    }
+
+    fn account(&self, id: &str) -> Option<Account> {
+        (id == "42").then(|| profile_account(Vec::new(), 3))
+    }
+}
+
+/// A profile whose first page of posts has not settled yet, or cannot be read here.
+struct PostsStateRuntime {
+    held: bool,
+    unavailable: bool,
+}
+
+impl Runtime for PostsStateRuntime {
+    fn revision(&self) -> Signal<u64> {
+        Signal::derive(|| 0)
+    }
+
+    fn now_millis(&self) -> f64 {
+        0.0
+    }
+
+    fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
+        TimelineReply {
+            items: Vec::new(),
+            cursor: None,
+            held: self.held,
+            unavailable: self.unavailable,
+        }
+    }
+
+    fn load_timeline(
+        &self,
+        _kind: TimelineKind,
+        _cursor: Option<String>,
+        _done: Callback<Result<(), String>>,
+    ) {
+    }
+
+    fn account(&self, id: &str) -> Option<Account> {
+        (id == "42").then(|| profile_account(Vec::new(), 0))
+    }
+}
+
+/// A profile whose account document has not arrived yet.
+struct MissingAccountRuntime;
+
+impl Runtime for MissingAccountRuntime {
+    fn revision(&self) -> Signal<u64> {
+        Signal::derive(|| 0)
+    }
+
+    fn now_millis(&self) -> f64 {
+        0.0
+    }
+
+    fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
+        TimelineReply {
+            items: Vec::new(),
+            cursor: None,
+            held: true,
+            unavailable: false,
+        }
+    }
+
+    fn load_timeline(
+        &self,
+        _kind: TimelineKind,
+        _cursor: Option<String>,
+        _done: Callback<Result<(), String>>,
+    ) {
+    }
+}
+
+/// The signed-in reader of the stub instance, holding the rows given to it.
+struct OwnProfileRuntime {
+    fields: Vec<SdkField>,
+    relationship: Option<Relationship>,
+    /// The account the session belongs to; `42` is the profile the screen opens.
+    viewer: &'static str,
+}
+
+impl Runtime for OwnProfileRuntime {
+    fn revision(&self) -> Signal<u64> {
+        Signal::derive(|| 0)
+    }
+
+    fn now_millis(&self) -> f64 {
+        0.0
+    }
+
+    fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
+        TimelineReply {
+            items: Vec::new(),
+            cursor: None,
+            held: true,
+            unavailable: false,
+        }
+    }
+
+    fn load_timeline(
+        &self,
+        _kind: TimelineKind,
+        _cursor: Option<String>,
+        _done: Callback<Result<(), String>>,
+    ) {
+    }
+
+    fn session(&self) -> Option<SessionView> {
+        Some(SessionView {
+            host: "stub.instance".to_owned(),
+            account_id: self.viewer.to_owned(),
+            acct: "alice".to_owned(),
+        })
+    }
+
+    fn relationship(&self, id: &str) -> Option<Relationship> {
+        (id == "42").then(|| self.relationship.clone()).flatten()
+    }
+
+    fn account(&self, id: &str) -> Option<Account> {
+        (id == "42").then(|| profile_account(self.fields.clone(), 0))
+    }
+}
+
+fn render_with(runtime: Arc<dyn Runtime>) -> String {
+    let card: CardRenderer = Arc::new(|_status: Status| ().into_any());
+    Owner::new().with(|| {
+        AccountScreen(AccountScreenProps {
+            runtime,
+            id: "42".to_owned(),
+            card,
+        })
+        .to_html()
+    })
+}
+
+fn render_own_profile(fields: Vec<SdkField>) -> String {
+    render_own_profile_with(fields, None)
+}
+
+fn render_own_profile_with(fields: Vec<SdkField>, relationship: Option<Relationship>) -> String {
+    render_with(Arc::new(OwnProfileRuntime {
+        fields,
+        relationship,
+        viewer: "42",
+    }))
+}
+
+fn render_visitor_profile(fields: Vec<SdkField>) -> String {
+    render_with(Arc::new(OwnProfileRuntime {
+        fields,
+        relationship: None,
+        viewer: "7",
+    }))
+}
+
+/// A relationship the instance reports without any flag set: the state in which every
+/// verb would offer to follow, mute or block.
+fn plain_relationship() -> Relationship {
+    Relationship {
+        id: nodus_client_core::model::LocalId("42".to_owned()),
+        following: false,
+        requested: false,
+        followed_by: false,
+        blocking: false,
+        blocked_by: false,
+        muting: false,
+        muting_notifications: false,
+        domain_blocking: false,
+        endorsed: false,
+    }
+}
+
+#[test]
+fn held_account_with_cursor_renders_idle_load_more() {
+    let html = render_with(Arc::new(HeldAccountRuntime));
+    let load_more_pos = html.find(">Load more</button>").expect("Load more button");
+    let button_start = html[..load_more_pos].rfind("<button").expect("button tag");
+    let load_more_tag = &html[button_start..load_more_pos];
+    assert!(
+        !load_more_tag.contains("disabled"),
+        "Load more button must not be disabled when timeline is held: {load_more_tag}"
+    );
+}
+
+#[test]
+fn own_profile_shows_the_rows_with_the_instances_verification() {
+    let html = render_own_profile(vec![
+        SdkField::new("Blog", "https://example.test").verified_at("2026-01-01T00:00:00Z"),
+        SdkField::new("Pronouns", "she/her"),
+    ]);
+
+    assert!(html.contains("https://example.test"), "{html}");
+    assert!(html.contains("she/her"), "{html}");
+    assert!(
+        html.contains(r#"aria-label="Verified link""#),
+        "a server-authored verified_at must draw the tick: {html}"
+    );
+    assert_eq!(
+        html.matches(r#"aria-label="Verified link""#).count(),
+        1,
+        "only the verified row is ticked"
+    );
+}
+
+#[test]
+fn a_visitors_profile_shows_the_accounts_public_metadata_rows() {
+    let html = render_visitor_profile(vec![
+        SdkField::new("Blog", "https://example.test").verified_at("2026-01-01T00:00:00Z"),
+        SdkField::new("Pronouns", "they/them"),
+    ]);
+
+    assert!(html.contains("https://example.test"), "{html}");
+    assert!(html.contains("they/them"), "{html}");
+    assert!(
+        html.contains(r#"aria-label="Verified link""#),
+        "the visitor sees the instance's verification too: {html}"
+    );
+    assert!(!html.contains("data-profile-owner-door"), "{html}");
+}
+
+#[test]
+fn a_profile_waits_for_its_first_posts_before_painting() {
+    let html = render_with(Arc::new(PostsStateRuntime {
+        held: false,
+        unavailable: false,
+    }));
+
+    assert!(!html.contains("Alice"), "{html}");
+    assert!(!html.contains("0 posts"), "{html}");
+    assert!(html.contains("Loading posts…"), "{html}");
+}
+
+#[test]
+fn a_settled_zero_post_profile_paints_the_account() {
+    let html = render_with(Arc::new(PostsStateRuntime {
+        held: true,
+        unavailable: false,
+    }));
+
+    assert!(html.contains("Alice"), "{html}");
+    assert!(html.contains("0 posts"), "{html}");
+    assert!(!html.contains("Loading posts…"), "{html}");
+    assert!(!html.contains("Looking this account up…"), "{html}");
+}
+
+#[test]
+fn unavailable_posts_read_is_an_error_not_an_empty_profile() {
+    let html = render_with(Arc::new(PostsStateRuntime {
+        held: false,
+        unavailable: true,
+    }));
+
+    assert!(!html.contains("Alice"), "{html}");
+    assert!(!html.contains("0 posts"), "{html}");
+    assert!(html.contains("not available without the app"), "{html}");
+    assert!(!html.contains(">Retry</button>"), "{html}");
+}
+
+#[test]
+fn a_profile_without_its_account_read_yet_shows_a_loading_state() {
+    let html = render_with(Arc::new(MissingAccountRuntime));
+
+    assert!(!html.contains("0 posts"), "{html}");
+    assert!(html.contains("Looking this account up…"), "{html}");
+}
+
+#[test]
+fn own_profile_offers_one_door_into_settings_instead_of_inline_controls() {
+    let html = render_own_profile(Vec::new());
+    assert!(html.contains("data-profile-owner-door"), "{html}");
+    assert_eq!(
+        html.matches(r#"href="/settings/profile""#).count(),
+        1,
+        "one link, to the settings section that owns the account pictures: {html}"
+    );
+    assert!(
+        !html.contains(r#"href="/settings/styling/editor""#),
+        "the profile links to Settings, not over it into the editor: {html}"
+    );
+    for label in [
+        "Change profile picture",
+        "Change header image",
+        "Add a left side banner",
+        "Add a right side banner",
+    ] {
+        assert!(!html.contains(label), "{label} still on the page: {html}");
+    }
+}
+
+#[test]
+fn another_accounts_profile_offers_no_media_controls_even_if_the_runtime_can_write() {
+    let html = render_with(Arc::new(HeldAccountRuntime));
+    assert!(!html.contains("data-profile-owner-door"), "{html}");
+    assert!(!html.contains("Change profile picture"), "{html}");
+    assert!(!html.contains("Change header image"), "{html}");
+    assert!(!html.contains("Add a left side banner"), "{html}");
+    assert!(!html.contains("Add a right side banner"), "{html}");
+}
+
+#[test]
+fn the_owner_sees_no_relationship_verbs_on_their_own_profile() {
+    // The instance answers a relationship for one's own account like any other, and
+    // every flag is false, so an ungated header would offer Follow, Mute and Block.
+    let html = render_own_profile_with(Vec::new(), Some(plain_relationship()));
+    for label in ["Follow", "Mute", "Block"] {
+        assert!(
+            !html.contains(&format!(">{label}</button>")),
+            "the owner must not be offered {label} on themselves: {html}"
+        );
+    }
+}
+
+#[test]
+fn another_accounts_profile_still_offers_its_verbs() {
+    // The same relationship, viewed by someone who is not that account: the gate hides
+    // the owner's own verbs and nothing else.
+    let html = render_with(Arc::new(OwnProfileRuntime {
+        fields: Vec::new(),
+        relationship: Some(plain_relationship()),
+        viewer: "7",
+    }));
+    for label in ["Follow", "Mute", "Block"] {
+        assert!(
+            html.contains(&format!(">{label}</button>")),
+            "a signed-in reader must be offered {label}: {html}"
+        );
+    }
+}
+
+#[test]
+fn clearing_every_row_leaves_the_profile_row_free() {
+    let html = render_own_profile(Vec::new());
+
+    assert!(!html.contains("Verified link"), "{html}");
+    assert!(!html.contains("https://example.test"), "{html}");
+}

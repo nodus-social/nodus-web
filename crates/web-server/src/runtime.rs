@@ -255,6 +255,10 @@ impl Runtime for StaticRuntime {
             .unwrap_or_default()
     }
 
+    fn public_account_statuses_loaded(&self, _host: &str, _id: &str) -> bool {
+        self.profile_statuses.is_some()
+    }
+
     fn load_profile(
         &self,
         id: String,

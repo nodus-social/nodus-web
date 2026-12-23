@@ -16,6 +16,7 @@ pub mod more;
 pub mod notifications;
 pub mod people;
 pub mod profile;
+mod profile_state;
 pub mod public_account;
 pub mod remote_account;
 pub mod saved;
