@@ -7,6 +7,8 @@ use super::{AccountScreen, AccountScreenProps};
 use crate::components::CardRenderer;
 use crate::route::{Runtime, SessionView, TimelineKind, TimelineReply};
 
+mod scroll;
+
 fn profile_account(fields: Vec<SdkField>, statuses_count: u64) -> Account {
     Account {
         id: "42".to_owned(),

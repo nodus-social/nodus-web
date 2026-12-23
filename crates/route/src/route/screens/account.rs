@@ -13,6 +13,7 @@ use crate::pages::people::Kind;
 use super::super::{Action, ActionResult, Runtime, TimelineKind};
 use super::people::PeopleList;
 use super::profile_state::{failure as profile_failure, loading as profile_loading};
+use super::scroll;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -83,6 +84,8 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
         }
         posts_pending.set(true);
         set_loading.set(true);
+        // A retry clears the refusal a failed page left, so the trigger may ask again.
+        error.set(None);
         let first_page = after.is_none();
         let done = Callback::new(move |result: Result<(), String>| {
             alive.if_alive(|| {
@@ -176,6 +179,22 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
         load_posts.run(None);
     });
 
+    // The timelines' scroll trigger: it asks for the next page at the viewport while the
+    // Posts tab holds a cursor and no read is in flight or failed. The button stays below.
+    let next = scroll::cursor_cell(cursor);
+    let auto_more = runtime.get_value().infinite_more(
+        Signal::derive(move || {
+            tab.get() == Tab::Posts
+                && posts_loaded.get()
+                && cursor.get().is_some()
+                && !loading.get()
+                && !posts_pending.get()
+                && error.get().is_none()
+                && posts_error.get().is_none()
+        }),
+        scroll::ask(alive, &next, load_posts),
+    );
+
     let tabs: ChildrenFn = Arc::new(move || {
         view! {
             <ButtonTabList
@@ -198,6 +217,7 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
                     />
                 </Show>
             </Show>
+            {auto_more.clone().map(|more| more())}
             <Show when=move || tab.get() == Tab::Followers>
                 <PeopleList
                     runtime=runtime.get_value()

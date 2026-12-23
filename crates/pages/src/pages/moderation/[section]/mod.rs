@@ -76,6 +76,9 @@ pub fn PeoplePage(
     /// Asks for the page after the given cursor.
     #[prop(optional)]
     on_more: Option<Callback<String>>,
+    /// A platform trigger for the next page, rendered below the button.
+    #[prop(optional_no_strip)]
+    auto_more: Option<ChildrenFn>,
 ) -> impl IntoView {
     let verb = kind.undo();
 
@@ -114,6 +117,8 @@ pub fn PeoplePage(
                     on_more,
                 })
             }}
+
+            {auto_more.map(|more| more())}
 
             <Show when=move || error.get().is_some()>
                 <p class="text-error text-xs">{move || error.get().unwrap_or_default()}</p>

@@ -9,6 +9,7 @@ use nodus_state::page::{PageEntry, PageItems, PageKind};
 use crate::pages::people::{Kind, PeoplePage};
 
 use super::super::{Action, ActionResult, Runtime};
+use super::scroll;
 
 /// The page key a list reads.
 pub fn page(kind: Kind, id: &str) -> PageKind {
@@ -72,6 +73,19 @@ pub fn PeopleList(
         }
     });
 
+    // The sentinel may fire again before the loading flag settles; one read at a time.
+    let auto_load = Callback::new(move |after: Option<String>| {
+        if loading.get_untracked() {
+            return;
+        }
+        load.run(after);
+    });
+    let next = scroll::cursor_cell(cursor);
+    let auto_more = runtime.get_value().infinite_more(
+        Signal::derive(move || cursor.get().is_some() && !loading.get()),
+        scroll::ask(alive, &next, auto_load),
+    );
+
     let on_more = Callback::new(move |after: String| load.run(Some(after)));
     let on_open = Callback::new(move |path: String| {
         runtime.get_value().navigate(path);
@@ -107,6 +121,10 @@ pub fn PeopleList(
             on_open=on_open
             on_undo=on_undo
             on_more=on_more
+            auto_more=auto_more
         />
     }
 }
+
+#[cfg(test)]
+mod tests;

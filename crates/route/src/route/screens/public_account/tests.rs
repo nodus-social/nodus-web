@@ -5,16 +5,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use leptos::prelude::*;
-use nodus_client_core::model::{Account, ProfileField as SdkField, Status};
+use nodus_client_core::model::{Account, ProfileField as SdkField, Status, Visibility};
 
 use super::{PublicAccountScreen, PublicAccountScreenProps};
 use crate::components::CardRenderer;
 use crate::route::{Runtime, TimelineKind, TimelineReply};
 
-/// A host with no session, holding one account and the number of its public posts already
-/// read. It offers a banner reader and records whether the screen asks for it.
+/// A host with no session, holding one account and the public posts already read for it.
+/// It offers a banner reader and records whether the screen asks for it.
 struct VisitorRuntime {
     account: Option<Account>,
+    statuses: Vec<Status>,
     statuses_loaded: bool,
     banners_asked: Arc<AtomicBool>,
 }
@@ -23,17 +24,59 @@ impl VisitorRuntime {
     fn settled() -> Self {
         Self {
             account: Some(visitor_account()),
+            statuses: Vec::new(),
             statuses_loaded: true,
             banners_asked: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// A profile whose first page of posts arrived, so there is an id to ask older ones by.
+    fn paged() -> Self {
+        Self {
+            statuses: vec![visitor_status("90")],
+            ..Self::settled()
         }
     }
 
     fn pending_statuses() -> Self {
         Self {
             account: Some(visitor_account()),
+            statuses: Vec::new(),
             statuses_loaded: false,
             banners_asked: Arc::new(AtomicBool::new(false)),
         }
+    }
+}
+
+/// One of the visitor's own posts, as the instance returns it.
+fn visitor_status(id: &str) -> Status {
+    Status {
+        id: id.to_owned(),
+        created_at: "2026-01-01T00:00:00Z".to_owned(),
+        content: "<p>Hello</p>".to_owned(),
+        visibility: Visibility::Public,
+        account: visitor_account(),
+        favourites_count: 0,
+        reblogs_count: 0,
+        replies_count: 0,
+        favourited: false,
+        reblogged: false,
+        bookmarked: false,
+        reblog: None,
+        in_reply_to_id: None,
+        emojis: Vec::new(),
+        url: None,
+        sensitive: false,
+        spoiler_text: String::new(),
+        language: None,
+        content_format: None,
+        content_source: None,
+        media_attachments: Vec::new(),
+        mentions: Vec::new(),
+        tags: Vec::new(),
+        poll: None,
+        edited_at: None,
+        pinned: None,
     }
 }
 
@@ -107,11 +150,23 @@ impl Runtime for VisitorRuntime {
     }
 
     fn public_account_statuses(&self, _host: &str, _id: &str) -> Vec<Status> {
-        Vec::new()
+        self.statuses.clone()
     }
 
     fn public_account_statuses_loaded(&self, _host: &str, _id: &str) -> bool {
         self.statuses_loaded
+    }
+
+    /// The scroll trigger paints the state the screen handed it, so a test reads the
+    /// screen's decision out of the HTML.
+    fn infinite_more(&self, active: Signal<bool>, _on_load: Callback<()>) -> Option<ChildrenFn> {
+        Some(Arc::new(move || {
+            if active.get_untracked() {
+                view! { <div data-auto-more="asking"></div> }.into_any()
+            } else {
+                view! { <div data-auto-more="idle"></div> }.into_any()
+            }
+        }))
     }
 }
 
@@ -169,6 +224,25 @@ fn a_settled_zero_post_visitor_profile_paints_the_account() {
     assert!(html.contains("Bob"), "{html}");
     assert!(html.contains("0 posts"), "{html}");
     assert!(!html.contains("Looking this account up…"), "{html}");
+}
+
+/// A last post id is the cursor a visitor's profile pages by: with one in hand the screen's
+/// sentinel asks for the older page. The button stays below it for a paint with no observer.
+#[test]
+fn a_visitors_profile_with_posts_asks_the_scroll_trigger_for_the_older_page() {
+    let (html, _) = render_visitor_profile(VisitorRuntime::paged());
+
+    assert!(html.contains(r#"data-auto-more="asking""#), "{html}");
+    assert!(html.contains(">Load older posts</button>"), "{html}");
+}
+
+/// An account with no posts has no id to ask older ones by, so the sentinel stays quiet
+/// rather than asking the instance for a page that has nothing to start from.
+#[test]
+fn a_visitors_profile_with_no_posts_leaves_the_scroll_trigger_idle() {
+    let (html, _) = render_visitor_profile(VisitorRuntime::settled());
+
+    assert!(html.contains(r#"data-auto-more="idle""#), "{html}");
 }
 
 /// The visitor's account id is the numbering of the account's own instance, so asking the

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use leptos::prelude::*;
-use nodus_client_core::model::Account;
+use nodus_client_core::model::{Account, Status};
 
 use crate::components::CardRenderer;
 use crate::lists::account_row::AccountRow;
@@ -12,6 +12,7 @@ use crate::relative_age;
 use super::super::Runtime;
 use super::account::profile_rows;
 use super::profile_state::{failure as profile_failure, loading as profile_loading};
+use super::scroll;
 
 #[cfg(test)]
 mod tests;
@@ -146,6 +147,62 @@ pub fn PublicAccountScreen(
         }
     });
 
+    // The Posts tab pages by the last status it holds: the sentinel asks for the older page
+    // when it reaches the viewport, and the button stays for a paint with no observer.
+    // Neither runs on the graph tabs, while a read is on its way, or after one failed.
+    let older_cursor =
+        Signal::derive(move || statuses.with(|held| held.last().map(|status| status.id.clone())));
+    let older_host = host.clone();
+    let older_id = id.clone();
+    let older_pending = RwSignal::new(false);
+    let load_older = Callback::new(move |before: Option<String>| {
+        if !alive.is_alive() || older_pending.get_untracked() {
+            return;
+        }
+        let Some(last) = before else {
+            return;
+        };
+        older_pending.set(true);
+        error.set(None);
+        let done = Callback::new(move |result: Result<Vec<Status>, String>| {
+            alive.if_alive(|| {
+                older_pending.set(false);
+                match result {
+                    Ok(older) => {
+                        // The list is keyed by status id, and a repeated key is a panic:
+                        // an instance that shifted between the two reads must not hand
+                        // the list an id it already holds.
+                        statuses.update(|held| {
+                            for fresh in older {
+                                if !held.iter().any(|seen| seen.id == fresh.id) {
+                                    held.push(fresh);
+                                }
+                            }
+                        });
+                    }
+                    Err(message) => error.set(Some(message)),
+                }
+            });
+        });
+        runtime.get_value().load_public_account_statuses_before(
+            older_host.clone(),
+            older_id.clone(),
+            last,
+            done,
+        );
+    });
+    let next = scroll::cursor_cell(older_cursor);
+    let auto_more = runtime.get_value().infinite_more(
+        Signal::derive(move || {
+            tab.get() == Tab::Posts
+                && statuses_loaded.get()
+                && older_cursor.get().is_some()
+                && !older_pending.get()
+                && error.get().is_none()
+        }),
+        scroll::ask(alive, &next, load_older),
+    );
+
     let retry = Callback::new(move |()| {
         if account_error.get_untracked().is_some() {
             account_error.set(None);
@@ -230,33 +287,24 @@ pub fn PublicAccountScreen(
         .into_any()
     });
     let list_host = link_host;
-    let list_id = id.clone();
     let rows: ChildrenFn = Arc::new(move || {
         let host = list_host.clone();
-        let id = list_id.clone();
+        let sentinel = auto_more.clone();
         view! {
             <div>
                 {move || if tab.get() == Tab::Posts {
-                    let host = host.clone();
-                    let id = id.clone();
-                    let older = move |_| {
-                        let Some(last) = statuses.get_untracked().last().map(|s| s.id.clone()) else {
-                            return;
-                        };
-                        let done = Callback::new(move |result: Result<Vec<_>, String>| {
-                            alive.if_alive(|| {
-                                if let Err(message) = result {
-                                    error.set(Some(message));
-                                }
-                            });
-                        });
-                        runtime
-                            .get_value()
-                            .load_public_account_statuses_before(host.clone(), id.clone(), last, done);
-                    };
+                    let sentinel = sentinel.clone();
                     view! {
-                        <button class="btn btn-ghost btn-sm w-full" on:click=older>"Load older posts"</button>
-                    }.into_any()
+                        <button
+                            class="btn btn-ghost btn-sm w-full"
+                            disabled=move || older_pending.get()
+                            on:click=move |_| load_older.run(older_cursor.get_untracked())
+                        >
+                            "Load older posts"
+                        </button>
+                        {sentinel.clone().map(|more| more())}
+                    }
+                    .into_any()
                 } else {
                     let shown = match tab.get() {
                         Tab::Followers => followers.get().unwrap_or_default(),

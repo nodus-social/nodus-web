@@ -21,6 +21,7 @@ pub mod public_account;
 pub mod remote_account;
 pub mod saved;
 pub mod scheduled;
+mod scroll;
 pub mod search;
 pub mod settings;
 pub mod tag;
