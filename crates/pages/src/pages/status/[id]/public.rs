@@ -137,6 +137,7 @@ fn ReadOnly(status: Status, age_of: Callback<String, String>) -> impl IntoView {
     let age = age_of.run(status.created_at.clone());
     let account = status.account.clone();
     let name = display_name(&account.display_name, &account.acct);
+    let emojis = account.emojis.clone();
     // A remote account's `acct` already carries its domain, and prefixing that with `@`
     // produces `@@` in the first character a reader sees.
     let handle = if account.acct.contains('@') {
@@ -161,13 +162,16 @@ fn ReadOnly(status: Status, age_of: Callback<String, String>) -> impl IntoView {
                         alt=alt
                     />
                     <div class="min-w-0">
-                        <p class="truncate text-sm font-semibold">{name}</p>
+                        <p class="truncate text-sm font-semibold">
+                            <crate::EmojiText text=name emojis=emojis/>
+                        </p>
                         <p class="truncate text-xs opacity-60">{format!("{handle} · {age}")}</p>
                     </div>
                 </header>
                 {StatusBody(StatusBodyProps {
                     status,
                     on_open_media: None,
+                    on_open_quote: None,
                     on_vote: None,
                     interactive: false,
                     revealed_init: false,

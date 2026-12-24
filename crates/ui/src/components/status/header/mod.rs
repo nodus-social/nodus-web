@@ -37,6 +37,7 @@ pub fn StatusHeader(
     on_navigate: Option<Callback<String>>,
 ) -> impl IntoView {
     let name = display_name(&status.account.display_name, &status.account.acct);
+    let emojis = status.account.emojis.clone();
     let avatar = crate::picture::avatar(&status.account.avatar);
     let still = crate::picture::avatar_still(&status.account.avatar);
     let shape = crate::picture::avatar_box(status.account.avatar_shape());
@@ -71,7 +72,7 @@ pub fn StatusHeader(
                     href=author_path.clone()
                     on:click=move |event| follow_click(&event, author, on_navigate)
                 >
-                    {name}
+                    <crate::EmojiText text=name emojis=emojis/>
                 </a>
                 <a
                     class="max-w-full truncate text-sm opacity-60 hover:underline"
@@ -111,3 +112,6 @@ fn follow_click(
         on_navigate.run(path.get_value());
     }
 }
+
+#[cfg(test)]
+mod tests;

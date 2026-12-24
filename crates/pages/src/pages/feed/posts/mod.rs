@@ -95,6 +95,7 @@ fn status_of(item: &PostItem, body: String) -> Status {
             // account the reader was not looking at.
             moved_to: None,
             also_known_as: Vec::new(),
+            emojis: Vec::new(),
         },
         favourites_count: u64::try_from(item.favourites_count).unwrap_or(0),
         reblogs_count: u64::try_from(item.reblogs_count).unwrap_or(0),
@@ -103,6 +104,7 @@ fn status_of(item: &PostItem, body: String) -> Status {
         reblogged: false,
         bookmarked: false,
         reblog: None,
+        quote: None,
         in_reply_to_id: None,
         emojis: item.emojis.iter().map(emoji_of).collect(),
         url: (!item.url.trim().is_empty()).then(|| item.url.clone()),

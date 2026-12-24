@@ -33,6 +33,7 @@ fn sample_status(content: &str, emojis: Vec<CustomEmoji>) -> Status {
             fields: Vec::new(),
             also_known_as: Vec::new(),
             moved_to: None,
+            emojis: Vec::new(),
         },
         favourites_count: 0,
         reblogs_count: 0,
@@ -41,6 +42,7 @@ fn sample_status(content: &str, emojis: Vec<CustomEmoji>) -> Status {
         reblogged: false,
         bookmarked: false,
         reblog: None,
+        quote: None,
         in_reply_to_id: None,
         emojis,
         url: None,
@@ -63,6 +65,7 @@ fn painted(status: Status, target_language: &str) -> String {
         StatusBody(StatusBodyProps {
             status,
             on_open_media: None,
+            on_open_quote: None,
             on_vote: None,
             interactive: false,
             revealed_init: false,
@@ -154,6 +157,59 @@ fn status_body_blocks_unclosed_tag_and_open_quote_xss_on_ssr() {
         assert!(!rendered.contains("onerror"), "{rendered}");
         assert!(!rendered.contains("alert(1)"), "{rendered}");
     }
+}
+
+#[test]
+fn a_status_without_a_quote_draws_no_quote_card() {
+    let rendered = painted(sample_status("<p>plain</p>", Vec::new()), "en");
+    assert!(!rendered.contains("data-quote"), "{rendered}");
+}
+
+#[test]
+fn a_quoted_status_draws_one_sanitized_card_and_never_a_nested_quote() {
+    let wave = CustomEmoji {
+        shortcode: "wave".to_owned(),
+        url: "https://cdn.test/wave.png".to_owned(),
+        static_url: None,
+    };
+    let mut nested = sample_status("<p>deeply nested secret</p>", Vec::new());
+    nested.id = "118".to_owned();
+    let mut quoted = sample_status(
+        "<p>quoted :wave:</p><img src=x onerror=\"alert(1)\"><script>steal()</script>",
+        vec![wave.clone()],
+    );
+    quoted.id = "119".to_owned();
+    quoted.account.acct = "bob@remote.example".to_owned();
+    quoted.account.display_name = ":wave: Bob".to_owned();
+    quoted.account.emojis = vec![wave];
+    quoted.url = Some("https://remote.example/@bob/119".to_owned());
+    quoted.quote = Some(Box::new(nested));
+    let mut status = sample_status("<p>main</p>", Vec::new());
+    status.quote = Some(Box::new(quoted));
+
+    let rendered = painted(status, "en");
+
+    assert_eq!(
+        rendered.matches("<aside data-quote").count(),
+        1,
+        "only one quote level is drawn: {rendered}"
+    );
+    assert!(
+        rendered.contains("href=\"/status/remote.example/119\""),
+        "{rendered}"
+    );
+    assert!(rendered.contains("quoted"), "{rendered}");
+    assert!(rendered.contains("Bob"), "{rendered}");
+    assert!(!rendered.contains("deeply nested secret"), "{rendered}");
+    assert!(!rendered.contains("onerror"), "{rendered}");
+    assert!(!rendered.contains("steal()"), "{rendered}");
+    assert_eq!(
+        rendered
+            .matches("src=\"https://cdn.test/wave.png\"")
+            .count(),
+        2,
+        "the quote's emoji expand in its name and body: {rendered}"
+    );
 }
 
 #[test]

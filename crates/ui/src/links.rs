@@ -44,6 +44,36 @@ pub fn account_path_for(acct: &str, local_host: Option<&str>) -> String {
     path
 }
 
+/// The in-app path for a status: `/status/{host}/{id}`, or `/status/{id}` with no host.
+///
+/// The author's handle names their instance when it is remote; a local handle names none, so
+/// the status's own permalink supplies the host when it carries one.
+#[must_use]
+pub fn status_path(acct: &str, id: &str, url: Option<&str>) -> String {
+    let host = acct
+        .split_once('@')
+        .map(|(_, host)| host.trim())
+        .filter(|host| !host.is_empty())
+        .or_else(|| url.and_then(host_of_url));
+    match host {
+        Some(host) => format!("/status/{host}/{}", id.trim()),
+        None => format!("/status/{}", id.trim()),
+    }
+}
+
+/// The instance an absolute `url` names: `https://example.social/@ada/1` -> `example.social`.
+fn host_of_url(url: &str) -> Option<&str> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+        .trim();
+    (!host.is_empty()).then_some(host)
+}
+
 /// Percent-encodes only the bytes a path segment cannot carry, keeping the `@` and the
 /// letters, digits and punctuation a handle or domain is written with readable.
 fn encode_segment(value: &str) -> String {
@@ -82,7 +112,7 @@ fn encode_segment(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{account_path, account_path_for};
+    use super::{account_path, account_path_for, status_path};
 
     #[test]
     fn local_and_remote_handles_become_mastodon_paths() {
@@ -118,6 +148,19 @@ mod tests {
             account_path("café@example.social"),
             "/@caf%C3%A9@example.social"
         );
+    }
+
+    #[test]
+    fn a_status_keeps_the_host_that_minted_its_id() {
+        assert_eq!(
+            status_path("bob@remote.example", "119", None),
+            "/status/remote.example/119"
+        );
+        assert_eq!(
+            status_path("bob", "119", Some("https://local.example/@bob/119")),
+            "/status/local.example/119"
+        );
+        assert_eq!(status_path("bob", "119", None), "/status/119");
     }
 
     #[test]

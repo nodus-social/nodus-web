@@ -20,6 +20,7 @@ use crate::mfm;
 use self::chips::StatusChips;
 use self::poll::{PollBlock, PollBlockProps};
 use self::translate::Translation;
+use super::quote::{QuoteCard, QuoteCardProps};
 
 mod chips;
 mod poll;
@@ -45,6 +46,9 @@ pub fn StatusBody(
     /// Opens the viewer on one picture; absent where nothing can be pressed.
     #[prop(optional)]
     on_open_media: Option<Callback<(Vec<Picture>, usize)>>,
+    /// Opens the quoted post inside the app; absent where the paint has no router.
+    #[prop(optional)]
+    on_open_quote: Option<Callback<String>>,
     /// Sends the picked options of a poll; absent where there is nowhere to send them.
     ///
     /// `optional_no_strip` because the caller decides per instance whether polls exist at
@@ -185,6 +189,9 @@ pub fn StatusBody(
     let attachments = status.media_attachments.clone();
     let items = Signal::derive(move || attachments.clone());
     let has_media = !status.media_attachments.is_empty();
+    // A quote is drawn one level deep: `QuoteCard` never renders the quoted status's own
+    // quote, so a payload that names another quote cannot recurse through the page.
+    let quote = StoredValue::new(status.quote.as_deref().cloned());
     let veil_label = StoredValue::new(attachments_label(&status));
     let poll = StoredValue::new(status.poll.clone());
 
@@ -267,6 +274,21 @@ pub fn StatusBody(
                 poll.with_value(|poll| {
                     poll.clone()
                         .map(|poll| PollBlock(PollBlockProps { poll, on_vote }))
+                })
+            }}
+
+            {move || {
+                quote.with_value(|quote| {
+                    quote
+                        .clone()
+                        .map(|quote| {
+                            QuoteCard(QuoteCardProps {
+                                quote,
+                                on_open_media,
+                                interactive,
+                                on_open: on_open_quote,
+                            })
+                        })
                 })
             }}
         </Show>

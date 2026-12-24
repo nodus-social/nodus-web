@@ -426,6 +426,7 @@ mod tests {
             path: "/home".to_owned(),
             profile: Some(ProfileCardData {
                 display_name: "Ada".to_owned(),
+                emojis: Vec::new(),
                 handle: "@ada@example.org".to_owned(),
                 avatar_url: String::new(),
                 avatar_shape: None,
@@ -544,6 +545,7 @@ mod tests {
         let seed = seed();
         let profile = ProfileCardData {
             display_name: "Live reader".to_owned(),
+            emojis: Vec::new(),
             handle: "@live@example.org".to_owned(),
             avatar_url: String::new(),
             avatar_shape: None,

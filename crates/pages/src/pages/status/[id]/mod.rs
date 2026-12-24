@@ -126,3 +126,6 @@ pub fn ThreadPage(
         </Screen>
     }
 }
+
+#[cfg(test)]
+mod tests;

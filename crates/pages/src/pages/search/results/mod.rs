@@ -47,6 +47,10 @@ pub fn Results(
             <h2 class="text-sm font-semibold opacity-70">"Accounts"</h2>
             <ul class="flex flex-col gap-2">
                 <For each=move || accounts.get() key=|account| account.id.clone() let:account>
+                    {
+                        let name = display_name(&account.display_name, &account.acct);
+                        let emojis = account.emojis.clone();
+                        view! {
                     <li class="card border border-base-300 bg-base-100 shadow-sm">
                         <a
                             class="card-body flex-row items-center gap-3 p-3"
@@ -65,7 +69,7 @@ pub fn Results(
                             </div>
                             <div class="min-w-0">
                                 <p class="truncate text-sm font-semibold">
-                                    {display_name(&account.display_name, &account.acct)}
+                                    <crate::EmojiText text=name emojis=emojis/>
                                 </p>
                                 <p class="truncate text-xs opacity-60">
                                     {format!("@{}", account.acct)}
@@ -73,6 +77,8 @@ pub fn Results(
                             </div>
                         </a>
                     </li>
+                        }
+                    }
                 </For>
             </ul>
         </Show>

@@ -129,6 +129,7 @@ pub fn ProfilePage(
         });
     }
     let name = display_name(&account.display_name, &account.acct);
+    let name_emojis = account.emojis.clone();
     let handle = format!("@{}", account.acct);
     // A move is a redirect the reader can choose to follow: the old profile stays, and this
     // notice is the only place the target is named.
@@ -139,9 +140,9 @@ pub fn ProfilePage(
     );
     // The bio is HTML from the instance, sanitised here before `inner_html`: drawing it as
     // text would show a reader the tags instead of the links, and `inner_html` is safe once
-    // filtered through the shared allowlist. An empty note draws no paragraph rather than an
-    // empty one.
-    let bio = nodus_ui::html::body(&account.note);
+    // filtered through the shared allowlist. The account's custom emoji expand in the bio's
+    // text nodes. An empty note draws no paragraph rather than an empty one.
+    let bio = nodus_ui::html::prepared(&account.note, &account.emojis);
     let has_bio = !bio.is_empty();
     let header = nodus_ui::picture::banner(&account.header);
     let header_still = nodus_ui::picture::banner_still(&account.header);
@@ -225,7 +226,9 @@ pub fn ProfilePage(
                     <div class="flex items-start gap-3">
                         {face(has_avatar, avatar, avatar_shape, picture, on_avatar, !has_header)}
                         <div class="min-w-0 flex-1">
-                            <h1 class="truncate text-lg font-semibold">{name}</h1>
+                            <h1 class="truncate text-lg font-semibold">
+                                <crate::EmojiText text=name emojis=name_emojis/>
+                            </h1>
                             <p class="truncate text-sm opacity-60">{handle}</p>
                             {moved
                                 .map(|target| {
@@ -535,6 +538,7 @@ mod tests {
             fields: Vec::new(),
             also_known_as: Vec::new(),
             moved_to: None,
+            emojis: Vec::new(),
         }
     }
 
@@ -579,6 +583,7 @@ mod tests {
             fields: Vec::new(),
             also_known_as: Vec::new(),
             moved_to: None,
+            emojis: Vec::new(),
         };
         render_profile(account)
     }
@@ -606,6 +611,7 @@ mod tests {
             fields: Vec::new(),
             also_known_as: Vec::new(),
             moved_to: None,
+            emojis: Vec::new(),
         };
         let html = render_profile(account.clone());
         assert_eq!(html.matches("<picture>").count(), 2, "{html}");
@@ -625,6 +631,26 @@ mod tests {
         account.header = String::new();
         let html = render_profile(account);
         assert!(html.contains("loading=\"eager\""), "{html}");
+    }
+
+    #[test]
+    fn profile_page_draws_account_emojis_in_the_name_and_the_bio() {
+        let mut account = account_with_picture();
+        account.display_name = ":blob: <b>Alice</b>".to_owned();
+        account.note = "<p>bio :blob:</p>".to_owned();
+        account.emojis = vec![nodus_client_core::model::CustomEmoji {
+            shortcode: "blob".to_owned(),
+            url: "https://cdn.test/blob.png".to_owned(),
+            static_url: None,
+        }];
+        let html = render_profile(account);
+        assert_eq!(
+            html.matches("src=\"https://cdn.test/blob.png\"").count(),
+            2,
+            "the name and bio each expand the emoji: {html}"
+        );
+        assert!(html.contains("&lt;b&gt;Alice&lt;/b&gt;"), "{html}");
+        assert!(!html.contains("<b>"), "{html}");
     }
 
     #[test]

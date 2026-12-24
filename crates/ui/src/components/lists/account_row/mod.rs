@@ -2,8 +2,9 @@
 //!
 //! The people lists, the mute and block lists and the search results all show the same row:
 //! the avatar, the name, the handle, and the one line the account wrote about itself. The
-//! bio is HTML from the instance and is sanitised through [`crate::html::body`] before it is
-//! injected with `inner_html`, under the same rule status bodies follow.
+//! bio is HTML from the instance and is sanitised through [`crate::html::prepared`], which
+//! also expands the account's custom emoji, before it is injected with `inner_html`, under
+//! the same rule status bodies follow.
 //!
 //! The list-specific verb — unmute, unblock, follow — is not part of the row: which verb
 //! applies depends on the list being read, so a screen that has one passes it in the `after`
@@ -41,6 +42,7 @@ pub fn AccountRow(
     after: Option<ChildrenFn>,
 ) -> impl IntoView {
     let name = display_name(&account.display_name, &account.acct);
+    let emojis = account.emojis.clone();
     let acct = account.acct.clone();
     let handle = format!("@{acct}");
     let avatar = crate::picture::avatar(&account.avatar);
@@ -51,7 +53,7 @@ pub fn AccountRow(
     // value would make the first handler `FnOnce`, and a stored value is `Copy`.
     let target = StoredValue::new(href.clone());
 
-    let note = crate::html::body(&note);
+    let note = crate::html::prepared(&note, &emojis);
 
     view! {
         <li class="card border border-base-300 bg-base-100 shadow-sm">
@@ -85,7 +87,7 @@ pub fn AccountRow(
                         href=href
                         on:click=move |event| open_account(&event, target, on_open)
                     >
-                        {name}
+                        <crate::EmojiText text=name emojis=emojis/>
                     </a>
                     <p class="truncate text-xs opacity-60">{handle}</p>
                     {(!note.is_empty())
@@ -124,7 +126,7 @@ fn open_account(
 #[cfg(test)]
 mod tests {
     use leptos::prelude::{Owner, RenderHtml as _};
-    use nodus_client_core::model::Account;
+    use nodus_client_core::model::{Account, CustomEmoji};
 
     use super::{AccountRow, AccountRowProps};
 
@@ -151,6 +153,7 @@ mod tests {
             fields: Vec::new(),
             also_known_as: Vec::new(),
             moved_to: None,
+            emojis: Vec::new(),
         };
         let rendered = Owner::new().with(|| {
             AccountRow(AccountRowProps {
@@ -170,5 +173,53 @@ mod tests {
             "{rendered}"
         );
         assert!(!rendered.contains("/accounts/"), "{rendered}");
+    }
+
+    #[test]
+    fn account_row_draws_custom_emojis_in_the_name_and_the_bio() {
+        let blob = CustomEmoji {
+            shortcode: "blob".to_owned(),
+            url: "https://cdn.test/blob.png".to_owned(),
+            static_url: None,
+        };
+        let account = Account {
+            id: "1".to_owned(),
+            acct: "alice@example.org".to_owned(),
+            display_name: ":blob: Alice".to_owned(),
+            note: String::new(),
+            avatar: String::new(),
+            avatar_meta: None,
+            header: String::new(),
+            header_meta: None,
+            bot: false,
+            locked: false,
+            followers_count: 0,
+            following_count: 0,
+            statuses_count: 0,
+            last_status_at: None,
+            discoverable: None,
+            indexable: None,
+            noindex: None,
+            fields: Vec::new(),
+            also_known_as: Vec::new(),
+            moved_to: None,
+            emojis: vec![blob],
+        };
+        let rendered = Owner::new().with(|| {
+            AccountRow(AccountRowProps {
+                account,
+                note: "<p>bio :blob:</p>".to_owned(),
+                on_open: None,
+                after: None,
+            })
+            .to_html()
+        });
+        assert_eq!(
+            rendered
+                .matches("src=\"https://cdn.test/blob.png\"")
+                .count(),
+            2,
+            "the name and bio each expand the emoji: {rendered}"
+        );
     }
 }

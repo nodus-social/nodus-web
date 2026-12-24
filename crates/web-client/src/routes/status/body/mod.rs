@@ -25,6 +25,7 @@ pub fn StatusBody(shown: ReadSignal<Status>, set_shown: WriteSignal<Status>) -> 
     let on_open = Callback::new(move |(pictures, position): (Vec<Picture>, usize)| {
         media::expand(pictures, position);
     });
+    let on_open_quote = Callback::new(move |path: String| crate::router::navigate_href(&path));
     let on_vote = Callback::new(move |(poll_id, choices): (String, Vec<usize>)| {
         vote(poll_id, choices, set_shown, set_error, alive);
     });
@@ -48,6 +49,7 @@ pub fn StatusBody(shown: ReadSignal<Status>, set_shown: WriteSignal<Status>) -> 
                 <SharedBody
                     status=status
                     on_open_media=on_open
+                    on_open_quote=on_open_quote
                     on_vote=(polls.get() && !own).then_some(on_vote)
                     revealed_init=revealed
                 />

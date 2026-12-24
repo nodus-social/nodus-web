@@ -22,6 +22,7 @@ pub fn NotificationCard(
 ) -> impl IntoView {
     let who = notification.account.clone();
     let heading = display_name(&who.display_name, &who.acct);
+    let heading_emojis = who.emojis.clone();
     let said = describe_notification(notification.kind);
     let profile = crate::links::account_path(&who.acct);
     let created_at = notification.created_at.clone();
@@ -47,7 +48,7 @@ pub fn NotificationCard(
                     </a>
                     <p class="min-w-0 flex-1 truncate text-sm">
                         <a class="font-semibold hover:underline" href=profile>
-                            {heading}
+                            <crate::EmojiText text=heading emojis=heading_emojis/>
                         </a>
                         <span class="opacity-70">{format!(" {said}")}</span>
                     </p>

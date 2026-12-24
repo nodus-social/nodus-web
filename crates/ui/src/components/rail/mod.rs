@@ -102,6 +102,9 @@ impl std::fmt::Debug for ExtraDoors {
 pub struct ProfileCardData {
     /// What the account calls itself.
     pub display_name: String,
+    /// Custom emoji the account declared for its display name.
+    #[serde(default)]
+    pub emojis: Vec<nodus_client_core::model::CustomEmoji>,
     /// `@user@host`, ready to print.
     pub handle: String,
     /// Avatar URL; empty draws a placeholder.
@@ -1031,6 +1034,7 @@ pub fn ProfileCard(#[prop(into)] profile: Signal<Option<ProfileCardData>>) -> im
                         } else {
                             card.display_name.clone()
                         };
+                        let emojis = card.emojis.clone();
                         let has_avatar = !card.avatar_url.is_empty();
                         let avatar = crate::picture::avatar(&card.avatar_url);
                         let still = crate::picture::avatar_still(&card.avatar_url);
@@ -1065,7 +1069,9 @@ pub fn ProfileCard(#[prop(into)] profile: Signal<Option<ProfileCardData>>) -> im
                                     />
                                 </Show>
                                 <span class="min-w-0">
-                                    <span class="block truncate text-sm font-semibold">{name}</span>
+                                    <span class="block truncate text-sm font-semibold">
+                                        <crate::EmojiText text=name emojis=emojis/>
+                                    </span>
                                     <span class="block truncate text-xs opacity-60">
                                         {card.handle}
                                     </span>

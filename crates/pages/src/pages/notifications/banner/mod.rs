@@ -46,6 +46,7 @@ pub fn RequestBanner(
                         >
                             {
                                 let name = display_name(&account.display_name, &account.acct);
+                                let emojis = account.emojis.clone();
                                 // The handle path keeps the reader on this origin: `/@name`
                                 // for a local account and `/@name@server` for a remote one.
                                 let href = nodus_ui::links::account_path(&account.acct);
@@ -73,7 +74,7 @@ pub fn RequestBanner(
                                                 open_account(&event, open_path.clone(), on_open);
                                             }
                                         >
-                                            {name}
+                                            <crate::EmojiText text=name emojis=emojis/>
                                         </a>
                                         {FollowRequestActions(FollowRequestActionsProps {
                                             account_id: account.id.clone(),

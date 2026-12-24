@@ -8,7 +8,7 @@
 use leptos::prelude::*;
 use nodus_pages::pages::moderation::appeals::{force_sentence, lifted_sentence};
 use nodus_pages::{PageHeader, Screen};
-use nodus_ui::{display_name, relative_age};
+use nodus_ui::{EmojiText, display_name, relative_age};
 
 use crate::platform::clock;
 use crate::state::alive::Alive;
@@ -224,6 +224,7 @@ fn NoticeRow(
     };
     let account = notice.account.clone();
     let who = display_name(&account.display_name, &account.acct);
+    let who_emojis = account.emojis.clone();
     let profile = nodus_ui::links::account_path(&account.acct);
     let avatar = nodus_ui::picture::avatar(&account.avatar);
     let still = nodus_ui::picture::avatar_still(&account.avatar);
@@ -259,7 +260,7 @@ fn NoticeRow(
                     </a>
                     <p class="min-w-0 flex-1 truncate text-sm">
                         <a class="font-semibold hover:underline" href=profile.clone()>
-                            {who}
+                            <EmojiText text=who emojis=who_emojis/>
                         </a>
                         <span class="opacity-70">{format!(" {verb}")}</span>
                     </p>

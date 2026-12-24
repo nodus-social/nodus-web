@@ -186,11 +186,13 @@ fn account_item(account: Account) -> SidebarItem {
     } else {
         account.display_name.clone()
     };
+    let emojis = account.emojis.clone();
     let mut item = SidebarItem::new(
         label,
         format!("@{}", account.acct),
         nodus_ui::links::account_path(&account.acct),
     );
+    item = item.with_emojis(emojis);
     if !account.avatar.is_empty() {
         item = item.with_picture(account.avatar.clone());
     }

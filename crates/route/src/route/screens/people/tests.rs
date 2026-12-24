@@ -84,6 +84,7 @@ fn follower() -> Account {
         fields: Vec::new(),
         also_known_as: Vec::new(),
         moved_to: None,
+        emojis: Vec::new(),
     }
 }
 

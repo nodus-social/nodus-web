@@ -1712,6 +1712,7 @@ mod painting {
             noindex: None,
             also_known_as: Vec::new(),
             moved_to: None,
+            emojis: Vec::new(),
         };
         let status = nodus_client_core::model::Status {
             id: "10".to_owned(),
@@ -1726,6 +1727,7 @@ mod painting {
             reblogged: false,
             bookmarked: false,
             reblog: None,
+            quote: None,
             in_reply_to_id: None,
             emojis: vec![nodus_client_core::model::CustomEmoji {
                 shortcode: "wave".to_owned(),
@@ -1809,6 +1811,7 @@ mod painting {
             noindex: None,
             also_known_as: Vec::new(),
             moved_to: None,
+            emojis: Vec::new(),
         }
     }
 
@@ -1830,6 +1833,7 @@ mod painting {
             reblogged: false,
             bookmarked: false,
             reblog: None,
+            quote: None,
             in_reply_to_id: None,
             emojis: Vec::new(),
             url: None,
@@ -2300,6 +2304,7 @@ mod painting {
             noindex: None,
             also_known_as: Vec::new(),
             moved_to: None,
+            emojis: Vec::new(),
         };
         let status = nodus_client_core::model::Status {
             id: "10".to_owned(),
@@ -2314,6 +2319,7 @@ mod painting {
             reblogged: false,
             bookmarked: false,
             reblog: None,
+            quote: None,
             in_reply_to_id: None,
             emojis: Vec::new(),
             url: None,

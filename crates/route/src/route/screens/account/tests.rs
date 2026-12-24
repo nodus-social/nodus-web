@@ -31,6 +31,7 @@ fn profile_account(fields: Vec<SdkField>, statuses_count: u64) -> Account {
         fields,
         also_known_as: Vec::new(),
         moved_to: None,
+        emojis: Vec::new(),
     }
 }
 

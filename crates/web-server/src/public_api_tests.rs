@@ -1,12 +1,54 @@
 use super::{
     BodyReadError, Read, answers_for, context_from_origin, edges_from_origin, from_origin, host_of,
-    host_valid, image_content_type, names_this_host, read_bounded, read_json, resolve_search_path,
-    row_names_handle, searched_account_id, statuses_from_origin, stored_account_id,
-    stored_lookup_path, valid_image_target,
+    host_valid, hydrated_status, image_content_type, names_this_host, read_bounded, read_json,
+    resolve_search_path, row_names_handle, searched_account_id, statuses_from_origin,
+    stored_account_id, stored_lookup_path, valid_image_target,
 };
 use axum::body::to_bytes;
 use axum::http::StatusCode;
 use serde_json::json;
+
+fn hydrated_post_without_quote() -> serde_json::Value {
+    let account = json!({
+        "id": "1",
+        "acct": "alice@remote.example",
+        "emojis": [{
+            "shortcode": "blob",
+            "url": "https://remote.example/emoji/blob.png",
+            "static_url": null
+        }]
+    });
+    hydrated_status(
+        &json!({
+            "id": "119",
+            "published": "2026-01-01T00:00:00Z",
+            "content": "<p>hello</p>"
+        }),
+        &account,
+    )
+}
+
+#[test]
+fn hydration_forwards_a_quote_or_answers_null_and_forwards_account_emojis() {
+    let without = hydrated_post_without_quote();
+    assert_eq!(without["quote"], serde_json::Value::Null);
+    assert_eq!(
+        without["account"]["emojis"][0]["shortcode"],
+        serde_json::json!("blob")
+    );
+
+    let account = json!({"id": "1", "acct": "alice@remote.example"});
+    let with = hydrated_status(
+        &json!({
+            "id": "120",
+            "published": "2026-01-01T00:00:00Z",
+            "content": "<p>quoting</p>",
+            "quote": {"id": "119", "content": "<p>quoted</p>"}
+        }),
+        &account,
+    );
+    assert_eq!(with["quote"]["id"], serde_json::json!("119"));
+}
 
 /// A post this origin copied from `host`: its own links name the instance that holds it.
 fn copied_post(host: &str) -> serde_json::Value {

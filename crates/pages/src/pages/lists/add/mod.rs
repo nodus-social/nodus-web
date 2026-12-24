@@ -62,10 +62,17 @@ pub fn AddPeople(
             <For each=move || candidates.get() key=|account| account.id.clone() let:account>
                 {
                     let id = account.id.clone();
+                    let name = if account.display_name.trim().is_empty() {
+                        account.acct.clone()
+                    } else {
+                        account.display_name.clone()
+                    };
+                    let emojis = account.emojis.clone();
                     view! {
                         <li class="flex items-center justify-between gap-2 text-sm">
                             <span class="truncate">
-                                {format!("@{} · {}", account.acct, account.display_name)}
+                                {format!("@{} · ", account.acct)}
+                                <crate::EmojiText text=name emojis=emojis/>
                             </span>
                             <button
                                 class="btn btn-ghost btn-sm"

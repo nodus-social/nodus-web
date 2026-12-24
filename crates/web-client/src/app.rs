@@ -421,6 +421,7 @@ fn profile_card(
     };
     nodus_ui::components::rail::ProfileCardData {
         display_name,
+        emojis: account.emojis.clone(),
         handle: format!("@{}@{}", account.acct, host),
         avatar_url: account.avatar.clone(),
         avatar_shape: account.avatar_shape(),

@@ -149,6 +149,7 @@ pub fn StatusCard(
                                     {StatusBody(StatusBodyProps {
                                         status: inner.clone(),
                                         on_open_media,
+                                        on_open_quote: None,
                                         on_vote,
                                         interactive,
                                         revealed_init: false,

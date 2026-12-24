@@ -372,6 +372,19 @@ pub fn prepared(content: &str, emojis: &[CustomEmoji]) -> String {
     with_emojis(&body(content), emojis)
 }
 
+/// Escapes plain text and expands the custom emoji its author declared.
+///
+/// Display names arrive as plain text, never HTML, so the text is escaped before the
+/// `:shortcode:` tokens are expanded. Without emoji the escaped text is the whole answer.
+#[must_use]
+pub fn text_with_emojis(text: &str, emojis: &[CustomEmoji]) -> String {
+    let escaped = escape(text);
+    if emojis.is_empty() || !escaped.contains(':') {
+        return escaped;
+    }
+    with_emojis(&escaped, emojis)
+}
+
 /// Expands `:shortcode:` tokens inside HTML text nodes only, never inside tag attributes.
 ///
 /// `html` must already have been sanitised by [`body`] or an escaping renderer such as
@@ -476,6 +489,9 @@ pub fn sanitize_status(status: &mut Status) {
     sanitize_account(&mut status.account);
     if let Some(reblog) = status.reblog.as_deref_mut() {
         sanitize_status(reblog);
+    }
+    if let Some(quote) = status.quote.as_deref_mut() {
+        sanitize_status(quote);
     }
 }
 
@@ -650,6 +666,32 @@ mod tests {
         let out = prepared("<p>:bad1: :bad2: :bad3: :bad4:</p>", &emojis);
         assert!(!out.contains("<img"), "{out}");
         assert!(out.contains(":bad1: :bad2: :bad3: :bad4:"), "{out}");
+    }
+
+    #[test]
+    fn text_with_emojis_escapes_plain_text_and_expands_tokens() {
+        let out = text_with_emojis(
+            ":blob: <b onerror=\"x\">hi</b>",
+            &[emoji("blob", "https://cdn.test/blob.png")],
+        );
+        assert!(out.contains("src=\"https://cdn.test/blob.png\""), "{out}");
+        assert!(
+            out.contains("&lt;b onerror=&quot;x&quot;&gt;hi&lt;/b&gt;"),
+            "{out}"
+        );
+        assert!(!out.contains("<b"), "{out}");
+    }
+
+    #[test]
+    fn text_with_emojis_keeps_the_plain_escaped_text_without_an_emoji() {
+        assert_eq!(
+            text_with_emojis(
+                ":missing: & <x>",
+                &[emoji("blob", "https://cdn.test/b.png")]
+            ),
+            ":missing: &amp; &lt;x&gt;"
+        );
+        assert_eq!(text_with_emojis("Alice & Bob", &[]), "Alice &amp; Bob");
     }
 
     #[test]

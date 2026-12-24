@@ -1,0 +1,152 @@
+use leptos::prelude::{Owner, RenderHtml as _};
+use nodus_client_core::model::{
+    Account, CustomEmoji, MediaAttachment, MediaKind, Status, Visibility,
+};
+
+use super::{QuoteCard, QuoteCardProps};
+
+fn account(acct: &str, display_name: &str, emojis: Vec<CustomEmoji>) -> Account {
+    Account {
+        id: "2".to_owned(),
+        acct: acct.to_owned(),
+        display_name: display_name.to_owned(),
+        note: String::new(),
+        avatar: "https://remote.example/avatar.png".to_owned(),
+        avatar_meta: None,
+        header: String::new(),
+        header_meta: None,
+        bot: false,
+        locked: false,
+        followers_count: 0,
+        following_count: 0,
+        statuses_count: 0,
+        last_status_at: None,
+        discoverable: None,
+        indexable: None,
+        noindex: None,
+        fields: Vec::new(),
+        also_known_as: Vec::new(),
+        moved_to: None,
+        emojis,
+    }
+}
+
+fn status(id: &str, content: &str, emojis: Vec<CustomEmoji>) -> Status {
+    Status {
+        id: id.to_owned(),
+        created_at: "2026-01-01T00:00:00Z".to_owned(),
+        content: content.to_owned(),
+        visibility: Visibility::Public,
+        account: account("bob@remote.example", ":blob: Bob", Vec::new()),
+        favourites_count: 0,
+        reblogs_count: 0,
+        replies_count: 0,
+        favourited: false,
+        reblogged: false,
+        bookmarked: false,
+        reblog: None,
+        quote: None,
+        in_reply_to_id: None,
+        emojis,
+        url: Some("https://remote.example/@bob/119".to_owned()),
+        sensitive: false,
+        spoiler_text: String::new(),
+        language: None,
+        content_format: None,
+        content_source: None,
+        media_attachments: Vec::new(),
+        mentions: Vec::new(),
+        tags: Vec::new(),
+        poll: None,
+        edited_at: None,
+        pinned: None,
+    }
+}
+
+fn painted(quote: Status) -> String {
+    Owner::new().with(|| {
+        QuoteCard(QuoteCardProps {
+            quote,
+            on_open_media: None,
+            interactive: false,
+            on_open: None,
+        })
+        .to_html()
+    })
+}
+
+#[test]
+fn a_quote_draws_the_author_content_and_a_link_to_the_quoted_post() {
+    let blob = CustomEmoji {
+        shortcode: "blob".to_owned(),
+        url: "https://cdn.test/blob.png".to_owned(),
+        static_url: None,
+    };
+    let mut quoted = status("119", "<p>quoted :blob:</p>", vec![blob]);
+    quoted.account.emojis = vec![CustomEmoji {
+        shortcode: "bob".to_owned(),
+        url: "https://cdn.test/bob.png".to_owned(),
+        static_url: None,
+    }];
+    quoted.account.display_name = ":bob: Bob".to_owned();
+    let html = painted(quoted);
+
+    assert!(html.contains("data-quote"), "{html}");
+    assert!(
+        html.contains("href=\"/status/remote.example/119\""),
+        "{html}"
+    );
+    assert!(html.contains("src=\"https://cdn.test/blob.png\""), "{html}");
+    assert!(html.contains("src=\"https://cdn.test/bob.png\""), "{html}");
+    assert!(html.contains("Bob"), "{html}");
+    assert!(html.contains("@bob@remote.example"), "{html}");
+}
+
+#[test]
+fn a_quote_sanitizes_its_content_and_never_renders_a_nested_quote() {
+    let mut nested = status("118", "<p>deeply nested secret</p>", Vec::new());
+    nested.id = "118".to_owned();
+    let mut quoted = status(
+        "119",
+        "<p>quoted</p><img src=x onerror=\"alert(1)\"><script>steal()</script>",
+        Vec::new(),
+    );
+    quoted.quote = Some(Box::new(nested));
+
+    let html = painted(quoted);
+
+    assert!(!html.contains("onerror"), "{html}");
+    assert!(!html.contains("<script"), "{html}");
+    assert!(!html.contains("deeply nested secret"), "{html}");
+    assert_eq!(
+        html.matches("<aside data-quote").count(),
+        1,
+        "only one quote level is drawn: {html}"
+    );
+}
+
+#[test]
+fn a_quote_draws_its_media_attachment() {
+    let mut quoted = status("119", "<p>with a picture</p>", Vec::new());
+    quoted.media_attachments = vec![MediaAttachment {
+        id: "m1".to_owned(),
+        kind: MediaKind::Image,
+        url: Some("https://remote.example/media/1.png".to_owned()),
+        preview_url: Some("https://remote.example/media/1-preview.png".to_owned()),
+        description: Some("a picture".to_owned()),
+        blurhash: None,
+        meta_width: Some(640),
+        meta_height: Some(480),
+        sensitive: false,
+        processing_state: None,
+        processing_progress: None,
+    }];
+
+    let html = painted(quoted);
+
+    assert!(
+        html.contains("src=\"https://remote.example/media/1-preview.png\""),
+        "{html}"
+    );
+    assert!(html.contains("alt=\"a picture\""), "{html}");
+}

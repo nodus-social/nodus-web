@@ -235,7 +235,7 @@ fn hydrated_account(account: &Value) -> Value {
         "bot": false,
         "locked": false,
         "created_at": "",
-        "emojis": [],
+        "emojis": account.get("emojis").cloned().unwrap_or(Value::Array(Vec::new())),
         "fields": []
     })
 }
@@ -280,6 +280,7 @@ fn hydrated_status(post: &Value, account: &Value) -> Value {
         "reblogged": false,
         "bookmarked": false,
         "reblog": null,
+        "quote": post.get("quote").cloned().unwrap_or(Value::Null),
         "in_reply_to_id": null,
         "media_attachments": media,
         "emojis": post.get("emojis").cloned().unwrap_or(Value::Array(Vec::new())),

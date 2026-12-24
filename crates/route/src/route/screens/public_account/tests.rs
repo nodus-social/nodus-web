@@ -63,6 +63,7 @@ fn visitor_status(id: &str) -> Status {
         reblogged: false,
         bookmarked: false,
         reblog: None,
+        quote: None,
         in_reply_to_id: None,
         emojis: Vec::new(),
         url: None,
@@ -105,6 +106,7 @@ fn visitor_account() -> Account {
         ],
         also_known_as: Vec::new(),
         moved_to: None,
+        emojis: Vec::new(),
     }
 }
 

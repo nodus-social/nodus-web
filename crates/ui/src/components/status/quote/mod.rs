@@ -1,0 +1,159 @@
+//! The quoted post inside a status: a compact card that links to the post it quotes.
+//!
+//! A quote is one level deep on the wire and this card draws only that level: it never
+//! renders `quote.quote`, so a hostile or looping payload cannot recurse through the page.
+//! The quoted content is sanitised and expanded with the quoted status's own emoji, and the
+//! card links to the quoted post's in-app address, which a server paint renders as a working
+//! anchor and the client's router follows.
+//!
+//! Media reuses the shared grid, so a quoted video or picture is the same tile it would be
+//! on a status of its own; the server passes `interactive = false`, as it does for the body.
+
+use leptos::prelude::*;
+use nodus_client_core::model::Status;
+
+use crate::media_grid::{MediaGrid, MediaGridProps, Picture};
+
+/// A quoted status, drawn compactly under the quoting status's body.
+#[component]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a Leptos component receives its props by value"
+)]
+pub fn QuoteCard(
+    /// The quoted status. Its own quote, when it carries one, is deliberately not drawn.
+    quote: Status,
+    /// Opens the viewer on one picture; absent where nothing can be pressed.
+    #[prop(optional_no_strip)]
+    on_open_media: Option<Callback<(Vec<Picture>, usize)>>,
+    /// Whether media offers a player or a gallery; false for the server paint.
+    #[prop(default = true)]
+    interactive: bool,
+    /// Opens the quoted post inside the app when the card is pressed; absent on the server.
+    #[prop(optional_no_strip)]
+    on_open: Option<Callback<String>>,
+) -> impl IntoView {
+    let account = quote.account.clone();
+    let name = crate::display_name(&account.display_name, &account.acct);
+    let emojis = account.emojis.clone();
+    let handle = format!("@{}", account.acct);
+    let avatar = crate::picture::avatar(&account.avatar);
+    let still = crate::picture::avatar_still(&account.avatar);
+    let shape = crate::picture::avatar_box(account.avatar_shape());
+    let has_avatar = !avatar.is_empty();
+    let href = crate::links::status_path(&account.acct, &quote.id, quote.url.as_deref());
+    let open_path = StoredValue::new(href.clone());
+
+    let content = quote.content.clone();
+    let source = quote.content_source.clone().unwrap_or_default();
+    let has_content = !content.trim().is_empty() || !source.trim().is_empty();
+    let content_html = if quote.content_format.as_deref() == Some("mfm") {
+        crate::mfm::render(&source, &quote.emojis)
+    } else {
+        crate::html::prepared(&content, &quote.emojis)
+    };
+    let attachments = quote.media_attachments.clone();
+    let has_media = !attachments.is_empty();
+    let items = Signal::derive(move || attachments.clone());
+
+    view! {
+        <aside
+            class="mt-2 rounded-box border border-base-300 bg-base-200/50 p-3 transition-colors hover:border-primary/40"
+            data-quote=""
+            on:click=move |event| {
+                if from_control(&event) {
+                    return;
+                }
+                let Some(on_open) = on_open else { return };
+                #[cfg(target_arch = "wasm32")]
+                {
+                    event.prevent_default();
+                    event.stop_propagation();
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                let _ = &event;
+                on_open.run(open_path.get_value());
+            }
+        >
+            <a
+                class="flex min-w-0 items-center gap-2 hover:underline"
+                href=href
+                data-quote-author=""
+            >
+                <span class="w-8 shrink-0 rounded-full bg-base-300">
+                    {has_avatar
+                        .then(|| {
+                            view! {
+                                <crate::picture::Picture
+                                    src=avatar
+                                    still=still
+                                    width=32
+                                    height=32
+                                    shape=shape
+                                    class="size-8 rounded-full object-cover"
+                                    alt=String::new()
+                                />
+                            }
+                        })}
+                </span>
+                <span class="min-w-0 flex-1">
+                    <span class="block truncate text-sm font-semibold">
+                        <crate::EmojiText text=name emojis=emojis/>
+                    </span>
+                    <span class="block truncate text-xs opacity-60">{handle}</span>
+                </span>
+            </a>
+            {has_content
+                .then(|| {
+                    view! {
+                        <div class="mt-2 whitespace-pre-line text-sm leading-relaxed">
+                            <span inner_html=content_html></span>
+                        </div>
+                    }
+                })}
+            {has_media
+                .then(|| {
+                    view! {
+                        <div class="mt-2">
+                            {MediaGrid(MediaGridProps {
+                                items,
+                                hidden: false,
+                                interactive,
+                                on_open: on_open_media,
+                            })}
+                        </div>
+                    }
+                })}
+        </aside>
+    }
+}
+
+/// Whether a press landed on something that owns its own click.
+///
+/// The quote card opens the quoted post from anywhere on it, except over a link, a button
+/// or a player inside the quoted content: those already have a destination of their own.
+fn from_control(event: &leptos::ev::MouseEvent) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast as _;
+
+        event
+            .target()
+            .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+            .and_then(|element| {
+                element
+                    .closest("a, button, input, textarea, select, summary, video, audio")
+                    .ok()
+                    .flatten()
+            })
+            .is_some()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = event;
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests;

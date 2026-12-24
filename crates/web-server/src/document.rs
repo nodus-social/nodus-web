@@ -224,6 +224,10 @@ impl Reader {
             } else {
                 self.display_name.clone()
             },
+            // The server's session row carries the reader's name and avatar, not their
+            // custom emoji: the rail draws the plain name until the browser's account read
+            // fills the emoji list.
+            emojis: Vec::new(),
             handle: format!("@{name}@{host}"),
             avatar_url: self.avatar.clone(),
             avatar_shape: None,
@@ -1459,6 +1463,7 @@ mod tests {
                 noindex: None,
                 also_known_as: Vec::new(),
                 moved_to: None,
+                emojis: Vec::new(),
             },
             favourites_count: 0,
             reblogs_count: 0,
@@ -1467,6 +1472,7 @@ mod tests {
             reblogged: false,
             bookmarked: false,
             reblog: None,
+            quote: None,
             in_reply_to_id: None,
             emojis: vec![CustomEmoji {
                 shortcode: "wave".to_owned(),
@@ -1580,6 +1586,7 @@ mod tests {
                 noindex: None,
                 also_known_as: Vec::new(),
                 moved_to: None,
+                emojis: Vec::new(),
             },
             favourites_count: 0,
             reblogs_count: 0,
@@ -1588,6 +1595,7 @@ mod tests {
             reblogged: false,
             bookmarked: false,
             reblog: None,
+            quote: None,
             in_reply_to_id: None,
             emojis: Vec::new(),
             url: None,

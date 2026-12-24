@@ -10,6 +10,7 @@
 //! That is the whole build loop: one list, two rails, one Save.
 
 use leptos::prelude::*;
+use nodus_client_core::model::CustomEmoji;
 
 use crate::drag::start_drag;
 use crate::session_style::{
@@ -22,6 +23,9 @@ use crate::session_style::{
 pub struct SidebarItem {
     /// The row's text, already plain (never HTML from a remote author).
     pub label: String,
+    /// Custom emoji the label's author declared; the label itself stays plain text.
+    #[serde(default)]
+    pub emojis: Vec<CustomEmoji>,
     /// A short qualifier: use counts, a handle, a timestamp, an author.
     pub meta: String,
     /// Where the row goes when clicked.
@@ -36,10 +40,18 @@ impl SidebarItem {
     pub fn new(label: impl Into<String>, meta: impl Into<String>, href: impl Into<String>) -> Self {
         Self {
             label: label.into(),
+            emojis: Vec::new(),
             meta: meta.into(),
             href: href.into(),
             avatar_url: None,
         }
+    }
+
+    /// The same row, with the author's custom emoji.
+    #[must_use]
+    pub fn with_emojis(mut self, emojis: Vec<CustomEmoji>) -> Self {
+        self.emojis = emojis;
+        self
     }
 
     /// The same row, with a picture.
@@ -192,6 +204,7 @@ pub fn SidebarModule(
                         let picture = item.avatar_url.as_deref().map(crate::picture::avatar);
                         let still = item.avatar_url.as_deref().and_then(crate::picture::avatar_still);
                         let label = item.label.clone();
+                        let emojis = item.emojis.clone();
                         let meta = item.meta.clone();
                         let has_meta = !item.meta.is_empty();
                         view! {
@@ -214,7 +227,9 @@ pub fn SidebarModule(
                                         }
                                     })}
                                     <span class="min-w-0 flex-1">
-                                        <span class="block truncate">{label}</span>
+                                        <span class="block truncate">
+                                            <crate::EmojiText text=label.clone() emojis=emojis/>
+                                        </span>
                                         <Show when=move || has_meta>
                                             <span class="block truncate text-xs opacity-60">
                                                 {meta.clone()}
