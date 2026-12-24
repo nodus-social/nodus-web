@@ -22,6 +22,14 @@
   themes: light --default, dark --prefersdark;
 }
 
+/* The desktop shell turns on at 60rem, not Tailwind's default 80rem: a phone browser's
+ * "Request desktop site" lays the page out at about 980 CSS pixels, and the phone shell
+ * must yield to the desktop rail and three-column frame there while real phone widths
+ * (up to 48rem portrait and 52.5rem landscape) keep the phone shell. */
+@theme {
+  --breakpoint-xl: 60rem;
+}
+
 @import "./theme.css";
 
 html {

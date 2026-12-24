@@ -25,7 +25,7 @@ import {
 const STYLE_PUBLIC = `**/api/v1/accounts/${account.id}/style_public`
 
 // The gutter suites pin their own widths: 1440 is above the frame's `xl` breakpoint
-// (1280), where a gutter track exists, and 900 is below it, where none does.
+// (60rem, 960 px), where a gutter track exists, and 900 is below it, where none does.
 
 /** One picture slot in the wire shape `nodus-backend` publishes. */
 function slot(url, alt, sensitive = false) {

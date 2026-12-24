@@ -130,12 +130,12 @@ body {
   --color-error: oklch(70% 0.16 25);
 }
 
-/* The gutters are `display: none` below `xl` (80rem, the same threshold as the
+/* The gutters are `display: none` below `xl` (60rem, the same threshold as the
  * three-column grid and the bottom bar), so they cannot be transitioned into place.
  * A short fade-and-lift when the breakpoint turns them on is what keeps the layout
  * from blinking a column into existence (HIG adaptive A5). There is one threshold,
  * not two: the 68rem `.nodus-shell` grid this replaces was never applied. */
-@media (min-width: 80rem) {
+@media (min-width: 60rem) {
   .nodus-column-in {
     animation: nodus-column-in 140ms ease-out both;
   }

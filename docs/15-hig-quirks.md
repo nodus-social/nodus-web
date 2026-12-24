@@ -20,8 +20,10 @@ extraction method.
   therefore "16 of the sample", not "16 of all headings".
 - **Only one shell threshold was ever live.** The compiled stylesheet carried a `.nodus-shell` grid
   with a `68rem` breakpoint, but no element applied the class; `frame/mod.rs:84` expresses the shell
-  with Tailwind `xl` (`80rem`). The dead grid was removed and the live gutters now animate in at
-  `80rem`.
+  with Tailwind `xl`. At the audit that was Tailwind's default `80rem`, and it is now `60rem`,
+  pinned by `--breakpoint-xl` in `crates/web-shared/style/app.css` so a phone browser's desktop
+  mode (about 980 CSS px, 61.25rem) gets the desktop shell while real phone widths keep the phone
+  one. The dead grid was removed and the live gutters now animate in at `60rem`.
 - **`btn-xs` is 24 px, not "small by accident".** daisyUI computes it as `--size-field * 6` with
   `--size-field: .25rem` in `crates/web-shared/style/theme.css`; the 44 px floor used in the
   conformance doc is an inferred WCAG 2.5.5 threshold, stated as such because the HIG gives no px

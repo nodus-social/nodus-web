@@ -53,6 +53,51 @@ test('the rail groups reading, finding and library, with the feeds under Feed', 
   ])
 })
 
+test('a 980px desktop-mode phone viewport gets the desktop shell', async ({ page }) => {
+  // iOS Safari and Chrome Android "Request desktop site" lay out at roughly 980 CSS px.
+  // The rail is the marker of the desktop shell; before the 60rem threshold it stayed
+  // hidden there and the phone bar remained.
+  await page.setViewportSize({ width: 980, height: 800 })
+  await stubApi(page)
+  await signedIn(page)
+  await page.goto('/')
+  await hydrated(page)
+  // Both halves of the swap, not just the rail: a bottom bar left behind would mean the
+  // phone shell was still partly drawn over the desktop one. `MobileBar` is the only
+  // `nav[aria-label="Primary"]` in the tree — the rail's own nav is `Primary navigation`.
+  const rail = page.locator('[data-nav-rail]').first()
+  const bottomBar = page.locator('nav[aria-label="Primary"]')
+  await expect(rail).toBeVisible()
+  await expect(bottomBar).toBeAttached()
+  await expect(bottomBar).toBeHidden()
+})
+
+test('the shell swaps at 960px, and the phone shell holds below it', async ({ page }) => {
+  // 60rem is 960 CSS px, and one pixel either side is the whole claim: 959 keeps the bottom
+  // bar, 960 draws the rail. 900 is the floor — the width the tablet project lays out at,
+  // and a real narrow layout a phone shell must still reach.
+  await stubApi(page)
+  await signedIn(page)
+  await page.goto('/')
+  await hydrated(page)
+  const rail = page.locator('[data-nav-rail]').first()
+  const bottomBar = page.locator('nav[aria-label="Primary"]')
+  // Both nodes exist before any resize, so the hidden assertions below cannot pass because
+  // the element was never rendered in the first place.
+  await expect(rail).toBeAttached()
+  await expect(bottomBar).toBeAttached()
+
+  for (const width of [900, 959]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(rail, `the rail is not drawn at ${width}px`).toBeHidden()
+    await expect(bottomBar, `the phone bar is drawn at ${width}px`).toBeVisible()
+  }
+
+  await page.setViewportSize({ width: 960, height: 800 })
+  await expect(rail, 'the rail is drawn at 960px').toBeVisible()
+  await expect(bottomBar, 'the phone bar is gone at 960px').toBeHidden()
+})
+
 test('a rail click is a client-side navigation, not a page load', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'the rail is the desktop shell');
   await stubApi(page)

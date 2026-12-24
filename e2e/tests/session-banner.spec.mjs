@@ -159,7 +159,9 @@ test('the side banners fill the gutter at every desktop width', async ({ page })
 test('below xl the side regions are not drawn', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'this test sets its own viewport')
   await bannersOnBothSides(page)
-  await page.setViewportSize({ width: 1200, height: 900 })
+  // 900 is a real narrow layout and stays below `xl`, which is 60rem (960 px) since the
+  // desktop-mode threshold moved off Tailwind's default 80rem.
+  await page.setViewportSize({ width: 900, height: 900 })
 
   // The same `hidden xl:flex` as before the grid: the pictures survive in the style, the
   // region simply has no track to draw into on a narrow window.
@@ -173,8 +175,9 @@ test('the grid holds at both edges of the desktop range', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'this test sets its own viewport')
   await bannersOnBothSides(page)
 
-  // 1280 is the first width with a side region, and the one where a greedy banner would
-  // eat the reading column. The centre track stays 72rem and `main` keeps its width.
+  // 1280 is a narrow desktop width — the gutter is only 59 px a side, and a greedy banner
+  // would eat the reading column there. The centre track stays 72rem and `main` keeps its
+  // width.
   await page.setViewportSize({ width: 1280, height: 900 })
   const narrow = await measured(page)
   expect(narrow.centreTrack).toBe(1152)

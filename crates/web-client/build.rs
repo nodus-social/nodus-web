@@ -36,6 +36,8 @@ fn main() {
         "package.json",
         "package-lock.json",
         "crates/web-shared/style/app.css",
+        // `app.css` imports it, so an edit here changes the compiled stylesheet too.
+        "crates/web-shared/style/theme.css",
         "crates/ui/src",
         "crates/pages/src",
         "crates/route/src",
@@ -88,6 +90,7 @@ fn stale(web: &Path, outputs: &[PathBuf]) -> bool {
         web.join("js/build.mjs"),
         web.join("js/css.mjs"),
         web.join("crates/web-shared/style/app.css"),
+        web.join("crates/web-shared/style/theme.css"),
         web.join("crates/ui/src"),
         web.join("crates/pages/src"),
         web.join("crates/route/src"),
