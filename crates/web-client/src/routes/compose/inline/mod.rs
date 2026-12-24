@@ -819,7 +819,7 @@ impl Snapshot {
 ///
 /// The mounted editor owns the contenteditable, so it is asked directly; before the bundle
 /// arrives the wrapper (`#nodus-composer-body`) is the field and takes the focus.
-fn focus_composer() {
+pub(crate) fn focus_composer() {
     if nodus_editor::focus_active() {
         return;
     }

@@ -137,3 +137,34 @@ pub fn install(
     _panel: NodeRef<leptos::html::Div>,
 ) {
 }
+
+/// Whether the address bar currently names the reply composer fragment.
+#[cfg(target_arch = "wasm32")]
+#[must_use]
+pub fn reply_requested() -> bool {
+    web_sys::window()
+        .and_then(|window| window.location().hash().ok())
+        .is_some_and(|hash| hash.trim_start_matches('#') == crate::links::REPLY_HASH)
+}
+
+/// Brings the fallback reply composer into view and focuses its textarea.
+///
+/// The browser's own composer focuses the rich editor instead; this is for the plain reply
+/// card the thread paints when no browser editor was supplied.
+#[cfg(target_arch = "wasm32")]
+pub fn reveal_reply() {
+    let Some(panel) =
+        document().and_then(|document| document.get_element_by_id(crate::links::REPLY_HASH))
+    else {
+        return;
+    };
+    panel.scroll_into_view();
+    if let Some(field) = panel
+        .query_selector("textarea")
+        .ok()
+        .flatten()
+        .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = field.focus();
+    }
+}

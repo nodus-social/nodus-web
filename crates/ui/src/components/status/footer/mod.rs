@@ -20,8 +20,8 @@ pub use reactions::{PALETTE, ReactionRow, ReactionTally};
 /// Counts and the actions a reader can take on a status.
 ///
 /// The verb callbacks receive the status id; the reply callback receives the post's thread
-/// path, so the router keeps the handle address it was given. On the server every callback
-/// is absent.
+/// path with the `#reply` fragment, so the router can land on the composer instead of the top
+/// of a long thread. On the server every callback is absent.
 #[component]
 #[expect(
     clippy::needless_pass_by_value,
@@ -35,7 +35,7 @@ pub fn StatusFooter(
     /// Where the post's own page lives; defaults to the status's handle path.
     #[prop(optional, into)]
     thread_path: Option<String>,
-    /// Opens the thread, with its thread path.
+    /// Opens the thread at its reply composer, with the thread path.
     #[prop(optional)]
     on_reply: Option<Callback<String>>,
     /// Boosts, or undoes the boost.
@@ -76,7 +76,8 @@ pub fn StatusFooter(
     let thread = thread_path.unwrap_or_else(|| {
         crate::links::status_path(&status.account.acct, &status.id, status.url.as_deref())
     });
-    let reply_path = StoredValue::new(thread.clone());
+    let reply = format!("{thread}#{}", crate::links::REPLY_HASH);
+    let reply_path = StoredValue::new(reply.clone());
     let before = StoredValue::new(before_verbs);
     let after = StoredValue::new(after_verbs);
 
@@ -86,7 +87,7 @@ pub fn StatusFooter(
             <div class="flex w-full min-w-0 flex-wrap items-center justify-between gap-0.5 sm:w-auto sm:justify-end sm:gap-1">
                 <a
                     class="btn btn-ghost btn-sm h-9 min-h-9 px-1 sm:h-8 sm:min-h-8 sm:px-3"
-                    href=thread
+                    href=reply
                     title="Reply to this post"
                     aria-label="Reply to this post"
                     on:click=move |event| follow_reply(&event, reply_path, on_reply)
@@ -152,9 +153,9 @@ pub fn StatusFooter(
 /// Runs the reply callback, or lets the browser follow the anchor when there is none.
 ///
 /// Without a callback the `href` is the whole answer, which is the server's case: it emits
-/// no listener and the anchor is a real link. The non-wasm build keeps a use of `event` so
-/// the listener argument is not reported as unused on the target with no
-/// `prevent_default`.
+/// no listener and the anchor is a real link to the thread's composer fragment. The
+/// non-wasm build keeps a use of `event` so the listener argument is not reported as unused
+/// on the target with no `prevent_default`.
 fn follow_reply(
     event: &leptos::ev::MouseEvent,
     path: StoredValue<String>,

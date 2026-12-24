@@ -1,6 +1,6 @@
 use leptos::prelude::{Callback, Owner, RenderHtml as _, Set as _, Signal, signal};
 use nodus_client_core::model::{
-    Account, CustomEmoji, MediaAttachment, MediaKind, Mention, Status, Visibility,
+    Account, CustomEmoji, MediaAttachment, MediaKind, Mention, Status, Tag, Visibility,
 };
 
 use super::translate::{
@@ -187,39 +187,52 @@ fn status_body_sanitizes_xss_and_prevents_emoji_attribute_breakout() {
 }
 
 #[test]
-fn mention_chips_link_to_the_profile_handle() {
-    let mut status = sample_status("<p>@alice</p>", Vec::new());
-    status.mentions = vec![
-        Mention {
-            id: "1".to_owned(),
-            username: "alice".to_owned(),
-            acct: "alice@example.org".to_owned(),
-            url: "https://example.org/@alice".to_owned(),
-        },
-        Mention {
-            id: "2".to_owned(),
-            username: "bob".to_owned(),
-            acct: "bob".to_owned(),
-            url: String::new(),
-        },
-    ];
+fn mention_and_tag_metadata_are_not_repeated_as_chips_below_the_body() {
+    let mut status = sample_status("<p>@alice filed under #rust</p>", Vec::new());
+    status.mentions = vec![Mention {
+        id: "1".to_owned(),
+        username: "alice".to_owned(),
+        acct: "alice@example.org".to_owned(),
+        url: "https://example.org/@alice".to_owned(),
+    }];
+    status.tags = vec![Tag {
+        id: Some("2".to_owned()),
+        name: "rust".to_owned(),
+        url: "https://example.org/tags/rust".to_owned(),
+        history: Vec::new(),
+        following: false,
+        statuses_count: None,
+        following_count: None,
+    }];
+
     let rendered = painted(status, "en");
+
+    assert!(rendered.contains("@alice filed under #rust"), "{rendered}");
+    assert!(!rendered.contains("Open this profile"), "{rendered}");
+    assert!(!rendered.contains("Open this hashtag"), "{rendered}");
+    assert!(!rendered.contains("badge"), "{rendered}");
+}
+
+#[test]
+fn the_permalink_is_kept_right_aligned_and_dropped_when_unsafe() {
+    let mut status = sample_status("<p>public</p>", Vec::new());
+    status.url = Some("https://example.org/@alice/1".to_owned());
+    let rendered = painted(status, "en");
+    assert!(rendered.contains("justify-end"), "{rendered}");
     assert!(
-        rendered.contains("href=\"/@alice@example.org\""),
+        rendered.contains("href=\"https://example.org/@alice/1\""),
         "{rendered}"
     );
-    assert!(rendered.contains("href=\"/@bob\""), "{rendered}");
-    assert!(!rendered.contains("/search?q="), "{rendered}");
-    // The chip is a glyph plus a bound handle, so the announced name has to carry the
-    // handle the reader sees rather than rely on `title` alone (a11y_guard C1).
-    assert!(
-        rendered.contains("aria-label=\"Open @alice@example.org profile\""),
-        "{rendered}"
-    );
-    assert!(
-        rendered.contains("aria-label=\"Open @bob profile\""),
-        "{rendered}"
-    );
+    assert!(rendered.contains("Original"), "{rendered}");
+
+    let mut unsafe_status = sample_status("<p>public</p>", Vec::new());
+    unsafe_status.url = Some("javascript:alert(1)".to_owned());
+    let rendered = painted(unsafe_status, "en");
+    assert!(!rendered.contains("Original"), "{rendered}");
+    assert!(!rendered.contains("javascript:"), "{rendered}");
+
+    let rendered = painted(sample_status("<p>no permalink</p>", Vec::new()), "en");
+    assert!(!rendered.contains("Original"), "{rendered}");
 }
 
 #[test]

@@ -6,6 +6,9 @@
 //! that form and resolve it to the canonical record, so the link stays on this origin
 //! instead of sending the reader to the account's own server.
 
+/// The fragment that lands a thread on its reply composer.
+pub const REPLY_HASH: &str = "reply";
+
 /// The in-app profile path for an account handle.
 ///
 /// `acct` is what the instance returns: `name` for an account on the reading instance and

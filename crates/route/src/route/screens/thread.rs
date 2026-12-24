@@ -11,6 +11,9 @@ use crate::relative_age;
 
 use super::super::{Action, ActionResult, Runtime};
 
+#[cfg(test)]
+mod tests;
+
 #[component]
 #[expect(
     clippy::too_many_lines,
@@ -213,17 +216,26 @@ fn ReplyComposer(
         );
     });
 
+    #[cfg(target_arch = "wasm32")]
+    Effect::new(move |_| {
+        if nodus_ui::focus::reply_requested() {
+            nodus_ui::focus::reveal_reply();
+        }
+    });
+
     view! {
-        <ReplyCard
-            text=text.get()
-            busy=busy.get()
-            on_input=Callback::new(move |draft: String| text.set(draft))
-            on_submit=submit
-        />
-        <Show when=move || error.get().is_some()>
-            <crate::Note class="text-error text-xs">
-                {move || nodus_ui::capabilities::explain(error.get())}
-            </crate::Note>
-        </Show>
+        <div id=nodus_ui::links::REPLY_HASH>
+            <ReplyCard
+                text=text.get()
+                busy=busy.get()
+                on_input=Callback::new(move |draft: String| text.set(draft))
+                on_submit=submit
+            />
+            <Show when=move || error.get().is_some()>
+                <crate::Note class="text-error text-xs">
+                    {move || nodus_ui::capabilities::explain(error.get())}
+                </crate::Note>
+            </Show>
+        </div>
     }
 }

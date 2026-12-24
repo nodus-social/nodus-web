@@ -75,6 +75,124 @@ pub fn safe_url(url: &str) -> bool {
         || (lower.starts_with('/') && !lower.starts_with("//") && !lower.starts_with("/\\"))
 }
 
+/// The path part of an absolute or root-relative URL, without its query or fragment.
+fn url_path(url: &str) -> &str {
+    let trimmed = url.trim_start();
+    let after_scheme = trimmed.split_once("://").map_or(trimmed, |(_, rest)| rest);
+    let path_start = after_scheme
+        .find(['/', '?', '#'])
+        .unwrap_or(after_scheme.len());
+    if after_scheme.as_bytes().get(path_start) != Some(&b'/') {
+        return "";
+    }
+    let path = &after_scheme[path_start..];
+    let end = path.find(['?', '#']).unwrap_or(path.len());
+    &path[..end]
+}
+
+/// The host part of an absolute HTTP(S) URL, without path, query or fragment.
+fn url_host(url: &str) -> Option<&str> {
+    let trimmed = url.trim_start();
+    let (scheme, rest) = trimmed.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let authority = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+        .trim();
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    (!host.is_empty()).then_some(host)
+}
+
+fn has_class_token(class: &str, token: &str) -> bool {
+    class.split_whitespace().any(|candidate| candidate == token)
+}
+
+/// Whether a safe URL names a path on this app's own origin rather than another site.
+///
+/// Those links are the app's screens, so the client router should follow them in place;
+/// only links that leave the app open in a new tab.
+fn is_internal_path(url: &str) -> bool {
+    let trimmed = url.trim_start();
+    trimmed.starts_with('/') && !trimmed.starts_with("//") && !trimmed.starts_with("/\\")
+}
+
+/// Whether a link names a mention or a hashtag, read from its classes and canonical path.
+///
+/// Remote servers send their own classes on some links and none on others, and a client
+/// that only matched the class would miss a mention in a Mastodon-compatible status that
+/// wrote the handle path without one. Both signals are therefore checked: an existing
+/// `mention`/`hashtag` token is preserved, and the canonical `/@handle` and `/tags/` paths
+/// add the matching token.
+fn link_role(class: &str, href: &str) -> (bool, bool) {
+    let path = url_path(href);
+    (
+        has_class_token(class, "mention") || path.starts_with("/@"),
+        has_class_token(class, "hashtag") || path.starts_with("/tags/"),
+    )
+}
+
+/// Rewrites a remote mention or hashtag link to the app's own handle or tag path.
+///
+/// Mastodon-compatible servers write mentions as `https://host/@name` and hashtags as
+/// `https://host/tags/name`; keeping the reader on this origin lets the app route to the
+/// profile or tag screen, while the handle path still names the instance it belongs to.
+/// Ordinary external links get no rewritten path.
+fn local_role_href(href: &str, mention: bool, hashtag: bool) -> Option<String> {
+    let path = url_path(href);
+    if hashtag && let Some(tag) = path.strip_prefix("/tags/") {
+        let tag = tag.trim_end_matches('/');
+        if !tag.is_empty() {
+            return Some(format!("/tags/{tag}"));
+        }
+    }
+    if mention && let Some(handle) = path.strip_prefix("/@") {
+        let handle = handle.trim_end_matches('/');
+        if !handle.is_empty() && !handle.contains('/') {
+            if handle.contains('@') {
+                return Some(format!("/@{handle}"));
+            }
+            if let Some(host) = url_host(href) {
+                return Some(format!("/@{handle}@{host}"));
+            }
+        }
+    }
+    None
+}
+
+/// Marks a sanitised anchor as a mention or a hashtag so the theme can style it.
+///
+/// The token is appended rather than replacing the server's classes, so an author's other
+/// safe classes survive.
+fn mark_link_role(
+    el: &mut lol_html::html_content::Element,
+    class: &str,
+    mention: bool,
+    hashtag: bool,
+) {
+    if !mention && !hashtag {
+        return;
+    }
+
+    let mut tokens: Vec<&str> = class.split_whitespace().collect();
+    let mut added = false;
+    if mention && !has_class_token(class, "mention") {
+        tokens.push("mention");
+        added = true;
+    }
+    if hashtag && !has_class_token(class, "hashtag") {
+        tokens.push("hashtag");
+        added = true;
+    }
+    if added {
+        let _ = el.set_attribute("class", &tokens.join(" "));
+    }
+}
+
 /// Escapes text for HTML attributes and text nodes.
 #[must_use]
 pub fn escape(text: &str) -> String {
@@ -329,9 +447,24 @@ pub fn body(html: &str) -> String {
                 if decoded.is_empty() || !safe_url(&decoded) {
                     el.remove_attribute("href");
                 } else {
-                    // A link out of this page opens in its own tab, and says so.
+                    let class = el.get_attribute("class").unwrap_or_default();
+                    let (mention, hashtag) = link_role(&class, &decoded);
+                    let rewritten = local_role_href(&decoded, mention, hashtag);
+                    if let Some(local) = rewritten.as_deref()
+                        && local != decoded.as_str()
+                    {
+                        let _ = el.set_attribute("href", &escape(local));
+                    }
+                    let target = rewritten.as_deref().unwrap_or(decoded.as_str());
+                    // A link out of this page opens in its own tab, and says so. Internal
+                    // paths are this app's own screens, so they keep in-app routing.
                     let _ = el.set_attribute("rel", "nofollow noopener noreferrer");
-                    let _ = el.set_attribute("target", "_blank");
+                    if is_internal_path(target) {
+                        el.remove_attribute("target");
+                    } else {
+                        let _ = el.set_attribute("target", "_blank");
+                    }
+                    mark_link_role(el, &class, mention, hashtag);
                 }
             }
             if tag == "img" {
@@ -571,6 +704,103 @@ mod tests {
             "{html}"
         );
         assert!(html.contains("target=\"_blank\""), "{html}");
+    }
+
+    #[test]
+    fn internal_links_stay_in_the_app_while_external_links_open_a_tab() {
+        let internal = body("<p><a href=\"/tags/rust\">#rust</a></p>");
+        assert!(!internal.contains("target=\"_blank\""), "{internal}");
+        assert!(internal.contains("href=\"/tags/rust\""), "{internal}");
+
+        let mention = body("<p><a href=\"/@alice@example.org\">@alice</a></p>");
+        assert!(!mention.contains("target=\"_blank\""), "{mention}");
+
+        let external = body("<p><a href=\"https://example.org/post\">link</a></p>");
+        assert!(external.contains("target=\"_blank\""), "{external}");
+        assert!(
+            external.contains("href=\"https://example.org/post\""),
+            "{external}"
+        );
+    }
+
+    #[test]
+    fn mention_and_hashtag_links_get_their_style_classes() {
+        let mention = body("<p><a href=\"/@alice@example.org\">@alice</a></p>");
+        assert!(mention.contains("class=\"mention\""), "{mention}");
+
+        let remote_mention = body("<p><a href=\"https://example.org/@alice\">@alice</a></p>");
+        assert!(
+            remote_mention.contains("class=\"mention\""),
+            "{remote_mention}"
+        );
+
+        let hashtag = body("<p><a href=\"/tags/rust\">#rust</a></p>");
+        assert!(hashtag.contains("class=\"hashtag\""), "{hashtag}");
+
+        let remote_hashtag = body("<p><a href=\"https://example.org/tags/rust\">#rust</a></p>");
+        assert!(
+            remote_hashtag.contains("class=\"hashtag\""),
+            "{remote_hashtag}"
+        );
+    }
+
+    #[test]
+    fn remote_mentions_and_hashtags_are_rewritten_to_local_paths() {
+        let mention = body("<p><a href=\"https://remote.example/@alice\">@alice</a></p>");
+        assert!(
+            mention.contains("href=\"/@alice@remote.example\""),
+            "{mention}"
+        );
+        assert!(!mention.contains("target=\"_blank\""), "{mention}");
+
+        let hashtag = body("<p><a href=\"https://remote.example/tags/rust\">#rust</a></p>");
+        assert!(hashtag.contains("href=\"/tags/rust\""), "{hashtag}");
+        assert!(!hashtag.contains("target=\"_blank\""), "{hashtag}");
+
+        let qualified =
+            body("<p><a href=\"https://remote.example/@alice@other.example\">@alice</a></p>");
+        assert!(
+            qualified.contains("href=\"/@alice@other.example\""),
+            "{qualified}"
+        );
+    }
+
+    #[test]
+    fn a_plain_link_with_a_role_word_in_its_query_is_left_alone() {
+        let html = body("<p><a href=\"https://example.org?next=/tags/rust\">link</a></p>");
+        assert!(
+            html.contains("href=\"https://example.org?next=/tags/rust\""),
+            "{html}"
+        );
+        assert!(!html.contains("hashtag"), "{html}");
+        assert!(html.contains("target=\"_blank\""), "{html}");
+    }
+
+    #[test]
+    fn existing_mention_and_hashtag_classes_are_kept_without_duplicates() {
+        let html = body(
+            "<p><a class=\"mention hashtag u-url\" href=\"https://example.org/tags/rust\">#rust</a></p>",
+        );
+        assert!(html.contains("class=\"mention hashtag u-url\""), "{html}");
+        assert!(html.contains("href=\"/tags/rust\""), "{html}");
+        assert_eq!(html.matches("mention").count(), 1, "{html}");
+        assert_eq!(html.matches("hashtag").count(), 1, "{html}");
+    }
+
+    #[test]
+    fn a_plain_external_link_gains_no_role_class() {
+        let html = body("<p><a href=\"https://example.org/post\">link</a></p>");
+        assert!(!html.contains("mention"), "{html}");
+        assert!(!html.contains("hashtag"), "{html}");
+    }
+
+    #[test]
+    fn an_unsafe_href_is_not_marked_as_a_mention_or_hashtag() {
+        for href in ["javascript:/@alice", "javascript:/tags/rust"] {
+            let html = body(&format!("<p><a href=\"{href}\">link</a></p>"));
+            assert!(!html.contains("mention"), "{href}: {html}");
+            assert!(!html.contains("hashtag"), "{href}: {html}");
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! The part of a status that is content: warning, text, chips, media and poll.
+//! The part of a status that is content: warning, text, permalink, media and poll.
 //!
 //! Shared by both paints for the reason the media grid is: this markup used to be built
 //! twice, and a class that exists on one paint and not the other is a difference nobody
@@ -18,12 +18,12 @@ use crate::media::{attachments_label, has_sensitive_media};
 use crate::media_grid::Picture;
 use crate::mfm;
 
-use self::chips::StatusChips;
+use self::permalink::StatusPermalink;
 use self::poll::{PollBlock, PollBlockProps};
 use self::translate::Translation;
 use super::quote::{QuoteCard, QuoteCardProps};
 
-mod chips;
+mod permalink;
 mod poll;
 mod translate;
 
@@ -242,11 +242,7 @@ pub fn StatusBody(
             )}
         </Show>
 
-        <StatusChips
-            tags=status.tags.clone()
-            mentions=status.mentions.clone()
-            url=status.url.clone()
-        />
+        <StatusPermalink url=status.url.clone()/>
 
         <Show when=move || opened()>
             <Show when=move || hidden()>

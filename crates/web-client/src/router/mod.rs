@@ -24,9 +24,14 @@ pub use crate::shared::router::{Route, SECTION_DEFAULT};
 /// The click listener's closure type, named once so the `thread_local!` stays readable.
 type LinkHandler = wasm_bindgen::closure::Closure<dyn FnMut(web_sys::MouseEvent)>;
 
+pub use nodus_ui::links::REPLY_HASH;
+
 thread_local! {
     /// The current route; created on first read from the address bar.
     static ROUTE: RefCell<Option<RwSignal<Route>>> = const { RefCell::new(None) };
+    /// Counts Reply actions so a composer already on screen can act again even when the
+    /// route and address bar did not change.
+    static REPLY_INTENT: RefCell<Option<RwSignal<u64>>> = const { RefCell::new(None) };
     /// The `popstate` listener, kept alive for the life of the page.
     static POPSTATE: RefCell<Option<WindowListenerHandle>> = const { RefCell::new(None) };
     /// The delegated link listener, kept alive for the life of the page.
@@ -42,12 +47,20 @@ pub fn route() -> RwSignal<Route> {
 
 /// Starts following the back/forward buttons. Idempotent.
 pub fn install() {
+    REPLY_INTENT.with_borrow_mut(|slot| {
+        if slot.is_none() {
+            *slot = Some(RwSignal::new(0));
+        }
+    });
     POPSTATE.with_borrow_mut(|slot| {
         if slot.is_some() {
             return;
         }
         *slot = Some(window_event_listener_untyped("popstate", |_| {
             route().set(Route::from_path(&current_pathname()));
+            if location_hash_is(REPLY_HASH) {
+                reply_intent().update(|count| *count += 1);
+            }
         }));
     });
     install_links();
@@ -160,6 +173,54 @@ pub fn navigate_href(href: &str) {
     navigate_to(to, &url);
 }
 
+/// Opens `path`'s thread at its reply composer.
+///
+/// The fragment is what a copy, reload or new tab lands on; the intent counter is what
+/// reaches a composer that is already mounted when Reply is clicked again on the same
+/// thread. That case must not push a duplicate history entry or scroll to the top: the
+/// composer is at the bottom, and the reader asked for it, not for the thread header.
+pub fn navigate_reply(path: &str) {
+    let href = reply_href(path);
+    let (to, url) = Route::parse_href(&href);
+    reply_intent().update(|count| *count += 1);
+    let current = route();
+    if current.get_untracked() == to {
+        if current_url().is_some_and(|here| here != url)
+            && let Some(window) = web_sys::window()
+            && let Ok(history) = window.history()
+        {
+            let _ = history.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&url));
+        }
+        return;
+    }
+    navigate_to(to, &url);
+}
+
+/// A reactive count that changes whenever a Reply action asks the composer to focus.
+///
+/// The thread screen holds this signal in an effect beside its composer, so a second click
+/// on the same thread still scrolls and focuses even though the route value is unchanged.
+pub fn reply_focus_intent() -> ReadSignal<u64> {
+    reply_intent().read_only()
+}
+
+/// Whether the address bar's current fragment names `name`, without its leading `#`.
+#[must_use]
+pub fn location_hash_is(name: &str) -> bool {
+    web_sys::window()
+        .and_then(|window| window.location().hash().ok())
+        .is_some_and(|hash| hash.trim_start_matches('#') == name)
+}
+
+fn reply_href(path: &str) -> String {
+    let base = path.split('#').next().unwrap_or(path);
+    format!("{base}#{REPLY_HASH}")
+}
+
+fn reply_intent() -> RwSignal<u64> {
+    REPLY_INTENT.with_borrow_mut(|slot| *slot.get_or_insert_with(|| RwSignal::new(0)))
+}
+
 fn navigate_to(to: Route, url: &str) {
     let current = route();
     let unchanged = current.get_untracked() == to && current_url().is_some_and(|here| here == url);
@@ -238,7 +299,7 @@ pub fn query_param(name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_internal, is_plain_click, should_route};
+    use super::{is_internal, is_plain_click, reply_href, should_route};
 
     #[test]
     fn the_instances_auth_pages_are_left_to_the_browser() {
@@ -285,6 +346,16 @@ mod tests {
         assert!(!should_route("/auth/login#code", false, None));
         assert!(should_route("/search?q=%23rust", false, None));
         assert!(should_route("/settings/two-factor#security", false, None));
+    }
+
+    #[test]
+    fn a_reply_address_targets_the_composer_fragment() {
+        assert_eq!(reply_href("/@ada/100"), "/@ada/100#reply");
+        assert_eq!(reply_href("/@ada/100#reply"), "/@ada/100#reply");
+        assert_eq!(
+            reply_href("/status/100?tab=1#top"),
+            "/status/100?tab=1#reply"
+        );
     }
 
     #[test]

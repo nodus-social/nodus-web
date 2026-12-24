@@ -7,11 +7,12 @@ import { expect, test } from '@playwright/test'
 
 import { hydrated, signedIn, status, stubApi } from '../fixtures.mjs'
 
-test('a hashtag chip in a post opens that tag', async ({ page }) => {
+test('an inline hashtag link in a post opens that tag', async ({ page }) => {
   await stubApi(page, {
     statuses: [
       status({
-        content: '<p>Filed under rust.</p>',
+        content:
+          '<p>Filed under <a href="https://stub.instance/tags/rust">#rust</a>.</p>',
         tags: [{ name: 'rust', url: 'https://stub.instance/tags/rust' }],
       }),
     ],
@@ -20,12 +21,16 @@ test('a hashtag chip in a post opens that tag', async ({ page }) => {
   await page.goto('/')
   await hydrated(page)
 
-  // The chip is the in-app link: a search would ask a different question, and this is a
-  // place with a timeline of its own.
-  await page.getByRole('link', { name: /#rust/ }).first().click()
+  // The inline hashtag is the in-app link: the sanitizer rewrites the remote tag address
+  // to `/tags/rust` and marks it a hashtag, so clicking it lands on the tag screen instead
+  // of a second chip or a new tab.
+  const link = page.getByRole('link', { name: /#rust/ }).first()
+  await expect(link).toHaveClass(/hashtag/)
+  await expect(link).toHaveAttribute('href', '/tags/rust')
+  await link.click()
   await expect(page).toHaveURL(/\/tags\/rust$/)
   await expect(page.getByRole('heading', { name: '#rust' })).toBeVisible()
-  await expect(page.getByText('Filed under rust.')).toBeVisible()
+  await expect(page.getByText('Filed under #rust.')).toBeVisible()
 })
 
 test('following a tag shows the state the instance returned', async ({ page }) => {

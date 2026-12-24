@@ -209,6 +209,58 @@ fn status_body_links_are_styled_by_the_shared_theme() {
     }
 }
 
+/// The sanitised body marks mentions and hashtags so they read as people and topics
+/// rather than as ordinary outbound links; the styles stay under the body wrapper so
+/// UI anchors and rail links are untouched.
+#[test]
+fn status_body_mentions_and_hashtags_are_styled_distinctly() {
+    let theme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../web-shared/style/theme.css");
+    let css = fs::read_to_string(&theme).expect("theme.css is part of the workspace");
+    let role_rule = css
+        .split_once(".nodus-status-body a.mention,")
+        .and_then(|(_, rest)| rest.split_once('}'))
+        .map(|(rule, _)| rule)
+        .expect("a shared scoped rule for mention and hashtag links");
+    for property in [
+        "color: var(--color-primary)",
+        "cursor: pointer",
+        "font-weight: 600",
+        "text-decoration: underline",
+        "text-underline-offset",
+    ] {
+        assert!(
+            role_rule.contains(property),
+            "mention/hashtag links must declare {property}, got: {role_rule}"
+        );
+    }
+    let mention_rule = css
+        .split_once(".nodus-status-body a.mention {")
+        .and_then(|(_, rest)| rest.split_once('}'))
+        .map(|(rule, _)| rule)
+        .expect("a distinct mention rule");
+    assert!(
+        mention_rule.contains("text-decoration-style: dotted"),
+        "mentions need a different underline from ordinary links: {mention_rule}"
+    );
+    let hashtag_rule = css
+        .rsplit_once(".nodus-status-body a.hashtag {")
+        .and_then(|(_, rest)| rest.split_once('}'))
+        .map(|(rule, _)| rule)
+        .expect("a distinct hashtag rule");
+    assert!(
+        hashtag_rule.contains("background-color: color-mix("),
+        "hashtags need a subtle pill so they read as topics: {hashtag_rule}"
+    );
+    assert!(
+        css.contains(".nodus-status-body a.mention:focus-visible"),
+        "mention and hashtag links need a visible focus state"
+    );
+    assert!(
+        css.contains(".nodus-status-body a.mention:hover"),
+        "mention and hashtag links need a hover state"
+    );
+}
+
 fn assert_clean(rule: &str, violations: &[String]) {
     assert!(
         violations.is_empty(),

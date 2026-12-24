@@ -163,6 +163,44 @@ body {
   text-underline-offset: 0.15em;
 }
 
+/* Mentions and hashtags are links the author wrote, not chrome: a weight and underline
+ * difference sets them apart from ordinary external links without turning them into
+ * buttons. A hashtag also gets a quiet pill so it reads as a topic; a mention stays
+ * inline and keeps the dotted underline that marks a handle. */
+.nodus-status-body a.mention,
+.nodus-status-body a.hashtag {
+  color: var(--color-primary);
+  cursor: pointer;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  border-radius: 0.25rem;
+}
+
+.nodus-status-body a.mention {
+  text-decoration-style: dotted;
+}
+
+.nodus-status-body a.hashtag {
+  padding-inline: 0.15em;
+  margin-inline: -0.15em;
+  background-color: color-mix(in oklab, var(--color-primary) 10%, transparent);
+}
+
+.nodus-status-body a.mention:hover,
+.nodus-status-body a.mention:focus-visible,
+.nodus-status-body a.hashtag:hover,
+.nodus-status-body a.hashtag:focus-visible {
+  background-color: color-mix(in oklab, var(--color-primary) 18%, transparent);
+  text-decoration-style: solid;
+}
+
+.nodus-status-body a.mention:focus-visible,
+.nodus-status-body a.hashtag:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
 .nodus-status-body p {
   margin-block: 0 0.5rem;
 }

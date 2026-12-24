@@ -3,7 +3,8 @@
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
-use crate::routes::compose::inline::InlineComposer;
+use crate::router::{self, REPLY_HASH};
+use crate::routes::compose::inline::{InlineComposer, focus_composer};
 
 /// Writes a reply, and hands the posts back to the thread that is already on screen.
 #[component]
@@ -11,11 +12,46 @@ pub(crate) fn ReplyComposer(parent: String, replies: RwSignal<Vec<Status>>) -> i
     let on_posted = Callback::new(move |posted: Vec<Status>| {
         replies.update(|replies| replies.extend(posted));
     });
+    let host = NodeRef::<leptos::html::Div>::new();
+
+    // A Reply click leaves the thread route unchanged when the reader is already in it,
+    // so the route signal cannot be the trigger: every click bumps the router's intent
+    // counter instead, and this effect answers both that and the first mount of a
+    // `#reply` address. The wrapper node is the scroll target; the editor inside owns
+    // the field that takes focus.
+    #[cfg(target_arch = "wasm32")]
+    {
+        let intent = router::reply_focus_intent();
+        Effect::new(move |_| {
+            let _ = intent.get();
+            if !router::location_hash_is(REPLY_HASH) {
+                return;
+            }
+            let Some(element) = host.get() else {
+                return;
+            };
+            element.scroll_into_view();
+            focus_composer();
+            // ProseMirror mounts from its own effect; one frame later the editor, not just
+            // its wrapper, is the element that should own the caret.
+            leptos::task::spawn_local(async move {
+                nodus_ui::script::next_frame().await;
+                if !router::location_hash_is(REPLY_HASH) {
+                    return;
+                }
+                element.scroll_into_view();
+                focus_composer();
+            });
+        });
+    }
+
     view! {
-        <InlineComposer
-            reply_to=Some(parent)
-            on_posted=Some(on_posted)
-            heading="Reply"
-        />
+        <div id=REPLY_HASH node_ref=host>
+            <InlineComposer
+                reply_to=Some(parent)
+                on_posted=Some(on_posted)
+                heading="Reply"
+            />
+        </div>
     }
 }

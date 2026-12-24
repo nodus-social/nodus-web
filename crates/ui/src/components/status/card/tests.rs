@@ -167,6 +167,17 @@ fn a_card_with_on_open_wraps_the_body_as_a_link() {
 }
 
 #[test]
+fn the_reply_action_links_to_the_thread_composer_fragment() {
+    let html = painted(status_with("<p>plain</p>", Vec::new()), false);
+
+    assert!(
+        html.contains("href=\"/@alice@example.org/10#reply\""),
+        "{html}"
+    );
+    assert!(html.contains("aria-label=\"Reply to this post\""), "{html}");
+}
+
+#[test]
 fn the_body_and_quote_content_carry_the_link_styling_class() {
     let mut post = status_with(
         "<p><a href=\"https://example.org/post\">external</a> \
