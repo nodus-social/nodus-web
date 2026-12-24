@@ -286,7 +286,8 @@ fn hydrated_status(post: &Value, account: &Value) -> Value {
         "emojis": post.get("emojis").cloned().unwrap_or(Value::Array(Vec::new())),
         "mentions": [],
         "tags": [],
-        "card": null,
+        "card": post.get("card").cloned().unwrap_or(Value::Null),
+        "reactions": post.get("reactions").cloned().unwrap_or(Value::Array(Vec::new())),
         "poll": null,
         "edited_at": null,
         "account": hydrated_account(account)

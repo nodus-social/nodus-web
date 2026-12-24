@@ -2479,6 +2479,49 @@ mod painting {
     }
 
     #[test]
+    fn a_public_thread_and_profile_render_preview_cards_and_forwarded_reactions() {
+        let alice = test_account("1", "Alice Example", "Writer of things");
+        let mut status = test_status("10", "Public post", &alice);
+        status.card = Some(nodus_client_core::model::PreviewCard {
+            url: "https://example.test/article".to_owned(),
+            title: "A page".to_owned(),
+            description: "Page description".to_owned(),
+            card_type: "link".to_owned(),
+            kind: nodus_client_core::model::PreviewCardKind::Link,
+            ..nodus_client_core::model::PreviewCard::default()
+        });
+        status.reactions = vec![nodus_client_core::model::ReactionCount {
+            reaction: ":blob:".to_owned(),
+            count: 3,
+        }];
+        status.emojis = vec![nodus_client_core::model::CustomEmoji {
+            shortcode: "blob".to_owned(),
+            url: "https://cdn.test/blob.png".to_owned(),
+            static_url: None,
+        }];
+
+        let thread = super::render_public_thread(
+            &test_assets(),
+            "pages.example",
+            "10",
+            status.clone(),
+            nodus_client_core::model::Context::default(),
+        );
+        let profile =
+            super::render_public_account(&test_assets(), "pages.example", "1", alice, vec![status]);
+        for html in [&thread, &profile] {
+            assert!(html.contains("data-preview-card"), "{html}");
+            assert!(html.contains("A page"), "{html}");
+            assert!(
+                html.contains("href=\"https://example.test/article\""),
+                "{html}"
+            );
+            assert!(html.contains("aria-label=\":blob: reaction, 3\""), "{html}");
+            assert!(html.contains("src=\"https://cdn.test/blob.png\""), "{html}");
+        }
+    }
+
+    #[test]
     fn a_server_painted_zero_post_visitor_profile_is_complete_not_loading() {
         let alice = test_account("1", "Alice Example", "Writer of things");
         let html =

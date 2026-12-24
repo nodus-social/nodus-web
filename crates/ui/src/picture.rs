@@ -43,6 +43,17 @@ pub fn banner(url: &str) -> String {
     remote_picture_url(url, local_host().as_deref())
 }
 
+/// A content image drawn through this origin's image proxy when it is on another host.
+///
+/// Link preview thumbnails and favicons arrive from arbitrary sites, which may forbid
+/// cross-origin embedding the same way a remote avatar can, so they follow the avatar's
+/// rule. The caller still checks the URL with [`crate::html::safe_url`] first: this helper
+/// only rewrites a remote picture, it does not decide whether a scheme is linkable.
+#[must_use]
+pub fn remote_image(url: &str) -> String {
+    remote_picture_url(url, local_host().as_deref())
+}
+
 /// The address a picture is drawn from: `url` unchanged when it is same-origin or not an
 /// absolute `https` URL, and the image proxy path for a picture on another host.
 ///

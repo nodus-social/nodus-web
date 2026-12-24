@@ -427,3 +427,30 @@ fn an_opened_status_body_shows_the_whole_gallery_and_keeps_the_sensitive_gate() 
     assert!(!shown.contains("Sensitive content"), "{shown}");
     assert!(!shown.contains("+2"), "{shown}");
 }
+
+#[test]
+fn a_status_body_draws_its_preview_card_once() {
+    let mut status = sample_status("<p>link https://example.test/article</p>", Vec::new());
+    status.card = Some(nodus_client_core::model::PreviewCard {
+        url: "https://example.test/article".to_owned(),
+        title: "A page".to_owned(),
+        description: "Page description".to_owned(),
+        card_type: "link".to_owned(),
+        kind: nodus_client_core::model::PreviewCardKind::Link,
+        ..nodus_client_core::model::PreviewCard::default()
+    });
+
+    let rendered = painted(status, "en");
+
+    assert_eq!(
+        rendered.matches("data-preview-card").count(),
+        1,
+        "{rendered}"
+    );
+    assert!(rendered.contains("A page"), "{rendered}");
+    assert!(
+        rendered.contains("href=\"https://example.test/article\""),
+        "{rendered}"
+    );
+    assert!(rendered.contains("target=\"_blank\""), "{rendered}");
+}

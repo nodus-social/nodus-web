@@ -14,6 +14,9 @@ use nodus_client_core::model::Status;
 
 use crate::media::{attachments_label, has_sensitive_media};
 use crate::media_grid::{GalleryMode, MediaGrid, MediaGridProps, Picture, SensitiveOverlay};
+use crate::status_footer::{ReactionChips, ReactionChipsProps};
+
+use super::preview::{PreviewCard, PreviewCardProps};
 
 /// A quoted status, drawn compactly under the quoting status's body.
 #[component]
@@ -68,6 +71,12 @@ pub fn QuoteCard(
     // with the same cover and the same saved preference.
     let hidden = move || media_sensitive && !revealed.get();
     let reveal_media = Callback::new(move |()| set_revealed.set(true));
+    let preview_card = quote.card.clone();
+    let show_reactions = quote
+        .reactions
+        .iter()
+        .any(|reaction| !reaction.reaction.trim().is_empty());
+    let reaction_status = quote.clone();
 
     view! {
         <aside
@@ -157,6 +166,8 @@ pub fn QuoteCard(
                         </div>
                     }
                 })}
+            {preview_card.map(|card| PreviewCard(PreviewCardProps { card }))}
+            {show_reactions.then(|| ReactionChips(ReactionChipsProps { status: reaction_status }))}
         </aside>
     }
 }

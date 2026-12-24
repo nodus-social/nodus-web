@@ -1605,6 +1605,48 @@ mod tests {
         assert!(!html.contains("<p class=\"whitespace-pre-line"), "{html}");
     }
 
+    #[test]
+    fn status_rows_paint_the_preview_card_and_forwarded_reactions_on_both_ssr_paths() {
+        let mut status = status_by("ada@example.org", "Ada", "<p>one</p>");
+        status.card = Some(nodus_client_core::model::PreviewCard {
+            url: "https://example.test/article".to_owned(),
+            title: "A page".to_owned(),
+            description: "Page description".to_owned(),
+            card_type: "link".to_owned(),
+            kind: nodus_client_core::model::PreviewCardKind::Link,
+            ..nodus_client_core::model::PreviewCard::default()
+        });
+        status.reactions = vec![nodus_client_core::model::ReactionCount {
+            reaction: "👍".to_owned(),
+            count: 4,
+        }];
+
+        let plain = crate::rows::status_card(&status);
+        let public = crate::rows::status_card_public(
+            &status,
+            "example.org",
+            nodus_ui::media_grid::GalleryMode::Compact,
+        );
+        let hydrated = Owner::new().with(|| {
+            crate::rows::status_card_view(
+                &status,
+                Some("9"),
+                nodus_ui::media_grid::GalleryMode::Compact,
+            )
+            .to_html()
+        });
+        for html in [&plain, &public, &hydrated] {
+            assert!(html.contains("data-preview-card"), "{html}");
+            assert!(html.contains("A page"), "{html}");
+            assert!(
+                html.contains("href=\"https://example.test/article\""),
+                "{html}"
+            );
+            assert!(html.contains("aria-label=\"👍 reaction, 4\""), "{html}");
+            assert!(html.contains("data-reactions=\"forwarded\""), "{html}");
+        }
+    }
+
     /// A server paint has no client press target: the body must stay plain instead of
     /// offering a pointer cursor or a link role that opens nothing.
     #[test]

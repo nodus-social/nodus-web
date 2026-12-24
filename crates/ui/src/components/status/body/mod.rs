@@ -21,6 +21,7 @@ use crate::mfm;
 use self::permalink::StatusPermalink;
 use self::poll::{PollBlock, PollBlockProps};
 use self::translate::Translation;
+use super::preview::{PreviewCard, PreviewCardProps};
 use super::quote::{QuoteCard, QuoteCardProps};
 
 mod permalink;
@@ -201,6 +202,7 @@ pub fn StatusBody(
     let veil_label = StoredValue::new(attachments_label(&status));
     let reveal_media = Callback::new(move |()| set_revealed.set(true));
     let poll = StoredValue::new(status.poll.clone());
+    let preview_card = status.card.clone();
 
     view! {
         <Show when=move || warned>
@@ -247,6 +249,8 @@ pub fn StatusBody(
         </Show>
 
         <StatusPermalink url=status.url.clone()/>
+
+        {preview_card.map(|card| PreviewCard(PreviewCardProps { card }))}
 
         <Show when=move || opened()>
             <Show when=move || hidden()>

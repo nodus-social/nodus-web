@@ -14,6 +14,7 @@ use nodus_client_core::model::Status;
 use crate::display_name;
 use crate::media_grid::GalleryMode;
 use crate::status_body::{StatusBody, StatusBodyProps};
+use crate::status_footer::{ReactionChips, ReactionChipsProps};
 
 /// Asks which instance a host-less link should be read from.
 ///
@@ -149,6 +150,11 @@ fn ReadOnly(status: Status, age_of: Callback<String, String>) -> impl IntoView {
     let avatar = nodus_ui::picture::avatar(&account.avatar);
     let still = nodus_ui::picture::avatar_still(&account.avatar);
     let alt = account.acct.clone();
+    let show_reactions = status
+        .reactions
+        .iter()
+        .any(|reaction| !reaction.reaction.trim().is_empty());
+    let reaction_status = status.clone();
 
     view! {
         <div class="card bg-base-100 shadow-sm">
@@ -179,6 +185,7 @@ fn ReadOnly(status: Status, age_of: Callback<String, String>) -> impl IntoView {
                     target_language: "en".to_owned(),
                     gallery: GalleryMode::Full,
                 })}
+                {show_reactions.then(|| ReactionChips(ReactionChipsProps { status: reaction_status }))}
             </div>
         </div>
     }

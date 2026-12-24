@@ -179,3 +179,42 @@ fn a_thread_post_with_a_quote_draws_the_quoted_post_once() {
     assert!(html.contains("nodus-status-body"), "{html}");
     assert!(!html.contains("deeply nested secret"), "{html}");
 }
+
+#[test]
+fn a_thread_row_draws_the_preview_card_and_forwarded_reactions() {
+    let mut focused = status("120", "<p>public post</p>", Vec::new());
+    focused.card = Some(nodus_client_core::model::PreviewCard {
+        url: "https://example.test/article".to_owned(),
+        title: "A page".to_owned(),
+        kind: nodus_client_core::model::PreviewCardKind::Link,
+        ..nodus_client_core::model::PreviewCard::default()
+    });
+    focused.reactions = vec![nodus_client_core::model::ReactionCount {
+        reaction: "👍".to_owned(),
+        count: 2,
+    }];
+
+    let html = render_thread(focused.clone());
+    assert!(html.contains("data-preview-card"), "{html}");
+    assert!(html.contains("A page"), "{html}");
+    assert!(html.contains("aria-label=\"👍 reaction, 2\""), "{html}");
+
+    let public_html = Owner::new().with(|| {
+        PublicThreadPage(PublicThreadPageProps {
+            host: "example.org".to_owned(),
+            status: Signal::derive(move || Some(focused.clone())),
+            ancestors: Signal::derive(Vec::new),
+            replies: Signal::derive(Vec::new),
+            loading: Signal::derive(|| false),
+            error: Signal::derive(|| None),
+            age_of: Callback::new(|created: String| created),
+        })
+        .to_html()
+    });
+    assert!(public_html.contains("data-preview-card"), "{public_html}");
+    assert!(public_html.contains("A page"), "{public_html}");
+    assert!(
+        public_html.contains("aria-label=\"👍 reaction, 2\""),
+        "{public_html}"
+    );
+}

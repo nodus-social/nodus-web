@@ -186,3 +186,33 @@ fn a_sensitive_quote_gates_its_media_until_revealed() {
     assert!(!shown.contains("Sensitive content"), "{shown}");
     assert!(!shown.contains("filter: blur(18px)"), "{shown}");
 }
+
+#[test]
+fn a_quote_draws_its_own_preview_card_and_reactions_but_not_a_nested_card() {
+    let mut nested = status("118", "<p>nested</p>", Vec::new());
+    nested.card = Some(nodus_client_core::model::PreviewCard {
+        title: "Nested hidden card".to_owned(),
+        kind: nodus_client_core::model::PreviewCardKind::Link,
+        ..nodus_client_core::model::PreviewCard::default()
+    });
+    let mut quoted = status("119", "<p>quoted</p>", Vec::new());
+    quoted.quote = Some(Box::new(nested));
+    quoted.card = Some(nodus_client_core::model::PreviewCard {
+        url: "https://example.test/article".to_owned(),
+        title: "Quoted link".to_owned(),
+        kind: nodus_client_core::model::PreviewCardKind::Link,
+        ..nodus_client_core::model::PreviewCard::default()
+    });
+    quoted.reactions = vec![nodus_client_core::model::ReactionCount {
+        reaction: "👍".to_owned(),
+        count: 2,
+    }];
+
+    let html = painted(quoted);
+
+    assert_eq!(html.matches("data-preview-card").count(), 1, "{html}");
+    assert!(html.contains("Quoted link"), "{html}");
+    assert!(!html.contains("Nested hidden card"), "{html}");
+    assert!(html.contains("aria-label=\"👍 reaction, 2\""), "{html}");
+    assert!(html.contains("data-reactions=\"forwarded\""), "{html}");
+}

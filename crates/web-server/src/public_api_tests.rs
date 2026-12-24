@@ -50,6 +50,42 @@ fn hydration_forwards_a_quote_or_answers_null_and_forwards_account_emojis() {
     assert_eq!(with["quote"]["id"], serde_json::json!("119"));
 }
 
+#[test]
+fn hydration_forwards_preview_cards_and_reactions_and_defaults_them_empty() {
+    let account = json!({"id": "1", "acct": "alice@remote.example"});
+    let without = hydrated_status(
+        &json!({
+            "id": "121",
+            "published": "2026-01-01T00:00:00Z",
+            "content": "<p>plain</p>"
+        }),
+        &account,
+    );
+    assert_eq!(without["card"], serde_json::Value::Null);
+    assert_eq!(without["reactions"], serde_json::json!([]));
+
+    let card = json!({
+        "url": "https://example.test/article",
+        "title": "A page",
+        "description": "Description",
+        "type": "link",
+        "kind": "link"
+    });
+    let with = hydrated_status(
+        &json!({
+            "id": "122",
+            "published": "2026-01-01T00:00:00Z",
+            "content": "<p>with card</p>",
+            "card": card,
+            "reactions": [{"reaction": "👍", "count": 2}]
+        }),
+        &account,
+    );
+    assert_eq!(with["card"]["title"], serde_json::json!("A page"));
+    assert_eq!(with["reactions"][0]["reaction"], serde_json::json!("👍"));
+    assert_eq!(with["reactions"][0]["count"], serde_json::json!(2));
+}
+
 /// A post this origin copied from `host`: its own links name the instance that holds it.
 fn copied_post(host: &str) -> serde_json::Value {
     json!({

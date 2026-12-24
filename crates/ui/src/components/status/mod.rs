@@ -10,5 +10,6 @@ pub mod card;
 pub mod footer;
 pub mod header;
 pub mod menu;
+pub mod preview;
 pub mod quote;
 pub mod share_button;

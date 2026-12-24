@@ -13,8 +13,10 @@ use nodus_client_core::model::Status;
 
 use crate::icons::Icon;
 
+mod forwarded;
 mod reactions;
 
+pub use forwarded::{ReactionChips, ReactionChipsProps};
 pub use reactions::{PALETTE, ReactionRow, ReactionTally};
 
 /// Counts and the actions a reader can take on a status.
@@ -80,6 +82,16 @@ pub fn StatusFooter(
     let reply_path = StoredValue::new(reply.clone());
     let before = StoredValue::new(before_verbs);
     let after = StoredValue::new(after_verbs);
+    // The bridge's Misskey tally is the interactive row; a status's own forwarded tally is
+    // read-only chips. When both exist the bridge owns the row, so the same reactions never
+    // paint twice.
+    let bridge_row = reactions.is_some() || reactions_note.is_some();
+    let show_forwarded = !bridge_row
+        && status
+            .reactions
+            .iter()
+            .any(|reaction| !reaction.reaction.trim().is_empty());
+    let chips_status = status.clone();
 
     view! {
         <footer class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-base-200 pt-2">
@@ -146,6 +158,7 @@ pub fn StatusFooter(
                         />
                     }
                 })}
+            {show_forwarded.then(|| ReactionChips(ReactionChipsProps { status: chips_status }))}
         </footer>
     }
 }
