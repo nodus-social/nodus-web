@@ -3480,7 +3480,12 @@ mod painting {
             html.contains(&format!("<dd class=\"truncate\">{host}</dd>")),
             "{html}"
         );
-        assert!(html.contains("<dd class=\"truncate\">user</dd>"), "{html}");
+        assert!(html.contains("<dd class=\"truncate\">@user</dd>"), "{html}");
+        assert_eq!(
+            html.matches(">@user<").count(),
+            2,
+            "the session card and the accounts card print the same handle: {html}"
+        );
     }
 
     /// The signed-in profile paints the forwarded features through the shared components:

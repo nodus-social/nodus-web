@@ -424,11 +424,7 @@ fn profile_card(
     } else {
         format!("{acct}@{host}")
     };
-    let display_name = if account.display_name.trim().is_empty() {
-        nodus_ui::display_handle(&qualified)
-    } else {
-        account.display_name.clone()
-    };
+    let display_name = nodus_ui::display_name(&account.display_name, &qualified);
     nodus_ui::components::rail::ProfileCardData {
         display_name,
         emojis: account.emojis.clone(),

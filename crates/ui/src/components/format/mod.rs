@@ -118,16 +118,38 @@ pub fn describe_notification(kind: nodus_client_core::model::NotificationKind) -
 
 #[cfg(test)]
 mod tests {
-    use super::display_handle;
+    use super::{display_handle, display_name};
 
     #[test]
     fn handles_display_with_exactly_one_leading_at() {
         assert_eq!(display_handle("ada"), "@ada");
         assert_eq!(display_handle("bob@remote.example"), "@bob@remote.example");
         assert_eq!(display_handle("@ada"), "@ada");
+        assert_eq!(display_handle("@@ada"), "@ada");
+        assert_eq!(
+            display_handle("@@bob@remote.example"),
+            "@bob@remote.example"
+        );
         assert_eq!(
             display_handle("  @bob@remote.example  "),
             "@bob@remote.example"
         );
+    }
+
+    #[test]
+    fn blank_handles_display_as_nothing() {
+        for acct in ["", "   ", "@", "  @  "] {
+            assert_eq!(display_handle(acct), "", "{acct:?}");
+        }
+    }
+
+    #[test]
+    fn display_name_falls_back_to_the_handle() {
+        assert_eq!(display_name("   ", "ada"), "@ada");
+        assert_eq!(
+            display_name("", "@bob@remote.example"),
+            "@bob@remote.example"
+        );
+        assert_eq!(display_name("Ada", "ada"), "Ada");
     }
 }

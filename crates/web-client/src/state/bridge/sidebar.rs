@@ -202,11 +202,7 @@ fn notification_item(
 /// One account: the name people will see, the handle that identifies it.
 fn account_item(links: &nodus_ui::links::LinkHosts, account: Account) -> SidebarItem {
     let handle = nodus_ui::display_handle(&account.acct);
-    let label = if account.display_name.trim().is_empty() {
-        handle.clone()
-    } else {
-        account.display_name.clone()
-    };
+    let label = nodus_ui::display_name(&account.display_name, &account.acct);
     let emojis = account.emojis.clone();
     let mut item = SidebarItem::new(label, handle, links.account_path(&account.acct));
     item = item.with_emojis(emojis);

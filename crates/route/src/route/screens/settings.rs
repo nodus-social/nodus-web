@@ -69,7 +69,7 @@ pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> im
             .with_value(|current| {
                 current.as_ref().map(|session| AccountItem {
                     key: session.account_id.clone(),
-                    label: session.acct.clone(),
+                    label: nodus_ui::display_handle(&session.acct),
                     host: session.host.clone(),
                     current: true,
                     thumbnail_url: None,

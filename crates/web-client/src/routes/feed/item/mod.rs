@@ -26,11 +26,7 @@ pub(crate) fn FeedItem(item: AccountItem) -> impl IntoView {
     } = item;
     let account_id = account.id;
     let acct = account.acct;
-    let display_name = if account.display_name.trim().is_empty() {
-        nodus_ui::display_handle(&acct)
-    } else {
-        account.display_name
-    };
+    let display_name = nodus_ui::display_name(&account.display_name, &acct);
     let note = account.note;
     let avatar_url = account.avatar_url;
     let followers = follower_label(account.followers_count);

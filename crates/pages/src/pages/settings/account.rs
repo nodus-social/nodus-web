@@ -33,7 +33,7 @@ pub fn SessionCard(
                 <dt class="opacity-60">"Instance"</dt>
                 <dd class="truncate">{move || host.get()}</dd>
                 <dt class="opacity-60">"Account"</dt>
-                <dd class="truncate">{move || acct.get()}</dd>
+                <dd class="truncate">{move || nodus_ui::display_handle(&acct.get())}</dd>
             </dl>
             <div class="card-actions mt-2 justify-end">
                 <button

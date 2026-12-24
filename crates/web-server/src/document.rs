@@ -237,13 +237,10 @@ impl Reader {
         // the one the client draws instead of doubling the host.
         let host = host_of_acct(&self.acct).unwrap_or(&self.host);
         let name = name_of_acct(&self.acct);
-        let handle = nodus_ui::display_handle(&format!("{name}@{host}"));
+        let qualified = format!("{name}@{host}");
+        let handle = nodus_ui::display_handle(&qualified);
         nodus_ui::components::rail::ProfileCardData {
-            display_name: if self.display_name.trim().is_empty() {
-                handle.clone()
-            } else {
-                self.display_name.clone()
-            },
+            display_name: nodus_ui::display_name(&self.display_name, &qualified),
             // The server's session row carries the reader's name and avatar, not their
             // custom emoji or roles: the rail draws the plain name until the browser's
             // account read fills those lists.

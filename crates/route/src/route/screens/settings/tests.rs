@@ -206,6 +206,33 @@ fn account_settings_draw_no_banner_thumbnail() {
 }
 
 #[test]
+fn account_settings_print_each_handle_once_behind_one_at() {
+    for (acct, expected) in [
+        ("alice", "@alice"),
+        ("alice@remote.example", "@alice@remote.example"),
+        ("@alice@remote.example", "@alice@remote.example"),
+    ] {
+        let runtime = Arc::new(SettingsRuntime::new(Some(SessionView {
+            host: "social.test".to_owned(),
+            account_id: "1".to_owned(),
+            acct: acct.to_owned(),
+        })));
+        let (html, _) = render(SettingsSection::Account, runtime);
+
+        assert!(
+            html.contains(&format!("<dd class=\"truncate\">{expected}</dd>")),
+            "session handle {expected} missing for {acct}: {html}"
+        );
+        assert_eq!(
+            html.matches(&format!(">{expected}<")).count(),
+            2,
+            "session card and accounts card should both print {expected} for {acct}: {html}"
+        );
+        assert!(!html.contains("@@"), "doubled @ for {acct}: {html}");
+    }
+}
+
+#[test]
 fn profile_settings_paint_the_disabled_local_tag_editor_for_a_local_account() {
     let runtime = Arc::new(SettingsRuntime::new(Some(SessionView {
         host: "social.test".to_owned(),
