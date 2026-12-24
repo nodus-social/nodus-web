@@ -150,6 +150,16 @@ pub fn StatusFooter(
     }
 }
 
+/// Whether a reply click is an unmodified primary-button press.
+///
+/// The anchor's `href` is real, so modified and non-primary clicks must keep the browser's
+/// navigation: ctrl/cmd-click, shift-click, alt-click and middle-click open a new tab or
+/// window, and cancelling them would take that away from the reader.
+#[cfg(any(target_arch = "wasm32", test))]
+fn is_plain_click(button: i16, modified: bool) -> bool {
+    button == 0 && !modified
+}
+
 /// Runs the reply callback, or lets the browser follow the anchor when there is none.
 ///
 /// Without a callback the `href` is the whole answer, which is the server's case: it emits
@@ -163,11 +173,18 @@ fn follow_reply(
 ) {
     #[cfg(not(target_arch = "wasm32"))]
     let _ = event;
-    if let Some(on_reply) = on_reply {
-        #[cfg(target_arch = "wasm32")]
+    let Some(on_reply) = on_reply else {
+        return;
+    };
+    #[cfg(target_arch = "wasm32")]
+    {
+        let modified = event.meta_key() || event.ctrl_key() || event.shift_key() || event.alt_key();
+        if !is_plain_click(event.button(), modified) {
+            return;
+        }
         event.prevent_default();
-        on_reply.run(path.get_value());
     }
+    on_reply.run(path.get_value());
 }
 
 /// One verb in the row: a button when the app can run it, the same box as a `span`
@@ -207,3 +224,6 @@ fn verb(
     }
     .into_any()
 }
+
+#[cfg(test)]
+mod tests;

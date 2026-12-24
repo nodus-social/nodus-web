@@ -138,6 +138,16 @@ pub fn install(
 ) {
 }
 
+/// Whether a rich editor that just mounted should take the caret.
+///
+/// The composer focuses its wrapper while the editor bundle loads, so the wrapper (or any
+/// other element inside the reply target) is the reader's focus waiting for the editor. A
+/// focus anywhere else is the reader's own choice and is left alone.
+#[must_use]
+pub fn editor_takes_focus(on_wrapper: bool, inside_reply: bool) -> bool {
+    on_wrapper || inside_reply
+}
+
 /// Whether the address bar currently names the reply composer fragment.
 #[cfg(target_arch = "wasm32")]
 #[must_use]
@@ -166,5 +176,17 @@ pub fn reveal_reply() {
         .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok())
     {
         let _ = field.focus();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::editor_takes_focus;
+
+    #[test]
+    fn a_mounted_editor_takes_focus_only_from_its_wrapper_or_the_reply_target() {
+        assert!(editor_takes_focus(true, false));
+        assert!(editor_takes_focus(false, true));
+        assert!(!editor_takes_focus(false, false));
     }
 }

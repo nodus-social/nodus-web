@@ -161,8 +161,11 @@ pub(crate) fn render_thread_with_style(
     }
     let path =
         nodus_ui::links::status_path(&status.account.acct, &status.id, status.url.as_deref());
-    let runtime = StaticRuntime::thread(status.clone(), context.clone());
-    let inner = painted(|| {
+    let reader = document::Reader::of_handle(acct);
+    // The authenticated page is painted for this reader: a sessionless runtime would make
+    // the thread screen fall back to the host form and omit `#reply` entirely.
+    let runtime = StaticRuntime::thread_for(&reader, status.clone(), context.clone());
+    let inner = painted_shell(&reader, || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime,
             route: Route::Thread {
@@ -181,7 +184,7 @@ pub(crate) fn render_thread_with_style(
     });
     document::page_of_with_style(
         assets,
-        &document::Reader::of_handle(acct),
+        &reader,
         staff,
         &path,
         "Thread",
@@ -2437,6 +2440,59 @@ mod painting {
             !remote_thread.contains("href=\"/status/remote.example/11\""),
             "{remote_thread}"
         );
+    }
+
+    /// The signed-in thread paint must carry the conversation and the reply landing target,
+    /// not the public host form: the thread screen reads the runtime's session to decide.
+    #[test]
+    fn a_signed_in_thread_paint_renders_the_reply_composer_and_its_fragment_target() {
+        let assets = test_assets();
+        let author = test_account("1", "Alice", "Writer");
+        let status = test_status("10", "The post body", &author);
+        let mut reply = test_status("11", "A reply body", &author);
+        reply.in_reply_to_id = Some("10".to_owned());
+        let context = nodus_client_core::model::Context {
+            ancestors: Vec::new(),
+            descendants: vec![reply],
+        };
+
+        let html = super::render_thread_with_style(
+            &assets,
+            "viewer@thread.example",
+            false,
+            &status,
+            &context,
+            None,
+        );
+
+        assert!(!html.contains("Read This Post"), "{html}");
+        assert!(html.contains("<p>The post body</p>"), "{html}");
+        assert!(html.contains("<p>A reply body</p>"), "{html}");
+        assert!(html.contains("id=\"reply\""), "{html}");
+        assert!(html.contains("aria-label=\"Write a reply\""), "{html}");
+        assert!(html.contains("<textarea"), "{html}");
+    }
+
+    /// A shared public thread is read without a session, so it must not draw the reply
+    /// composer the signed-in client would mount.
+    #[test]
+    fn a_public_thread_paint_stays_sessionless() {
+        let assets = test_assets();
+        let author = test_account("1", "Alice", "Writer");
+        let status = test_status("10", "The public body", &author);
+
+        let html = super::render_public_thread(
+            &assets,
+            "public.example",
+            "10",
+            status,
+            nodus_client_core::model::Context::default(),
+        );
+
+        assert!(html.contains("The public body"), "{html}");
+        assert!(!html.contains("id=\"reply\""), "{html}");
+        assert!(!html.contains("Write a reply"), "{html}");
+        assert!(!html.contains("<textarea"), "{html}");
     }
 
     #[test]

@@ -98,13 +98,40 @@ impl StaticRuntime {
         })
     }
 
-    /// One status and its conversation.
+    /// One status and its conversation, without a session.
+    ///
+    /// This is the public/stateless paint: the screen must not draw a reply composer or a
+    /// signed-in chrome on a shared link.
     #[must_use]
     pub fn thread(status: Status, context: Context) -> Arc<dyn Runtime> {
         let id = status.id.clone();
         Arc::new(Self {
             statuses_by_id: HashMap::from([(id.clone(), status)]),
             contexts: HashMap::from([(id, context)]),
+            ..Self::default()
+        })
+    }
+
+    /// One status and its conversation, painted as `reader`.
+    ///
+    /// The thread screen asks the runtime who is signed in: a signed-in paint draws the
+    /// reply composer under the conversation, while the server keeps the plain reply card
+    /// because it has no browser editor.
+    #[must_use]
+    pub fn thread_for(
+        reader: &crate::document::Reader,
+        status: Status,
+        context: Context,
+    ) -> Arc<dyn Runtime> {
+        let id = status.id.clone();
+        Arc::new(Self {
+            statuses_by_id: HashMap::from([(id.clone(), status)]),
+            contexts: HashMap::from([(id, context)]),
+            session: Some(SessionView {
+                host: reader.host.clone(),
+                account_id: reader.account_id.clone(),
+                acct: reader.acct.clone(),
+            }),
             ..Self::default()
         })
     }

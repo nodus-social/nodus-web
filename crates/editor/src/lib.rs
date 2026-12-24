@@ -223,16 +223,24 @@ pub fn RichEditor(
             on_query.as_ref().unchecked_ref(),
         );
 
-        let Some(mounted_handle) = call_method(&editor, "mount", &[target.into(), options.into()])
-            .and_then(|value| value.dyn_into::<js_sys::Object>().ok())
+        let should_focus = focus_was_requested(&target);
+        let Some(mounted_handle) =
+            call_method(&editor, "mount", &[target.clone().into(), options.into()])
+                .and_then(|value| value.dyn_into::<js_sys::Object>().ok())
         else {
             web_sys::console::error_1(&"nodus: mounting the editor failed".into());
             return false;
         };
         ACTIVE.with(|active| *active.borrow_mut() = Some(Handle(mounted_handle.clone())));
-        handle.set_value(Some(Handle(mounted_handle)));
+        handle.set_value(Some(Handle(mounted_handle.clone())));
         closures.set_value(Some((on_text, on_submit, on_query)));
         mounted.set(true);
+        // The composer focused its wrapper while the bundle loaded; now that ProseMirror
+        // owns the field, move the caret into the contenteditable if the reader's focus is
+        // still waiting on the composer.
+        if should_focus {
+            let _ = call_method(&mounted_handle, "focus", &[]);
+        }
         true
     });
 
@@ -305,6 +313,28 @@ pub fn RichEditor(
             }
         ></div>
     }
+}
+
+/// Whether the reader's focus is still on the composer wrapper, or anywhere inside the
+/// reply target, while the editor bundle was loading.
+///
+/// The wrapper is what `focus_composer` focuses before the bundle arrives; once the editor
+/// mounts, the contenteditable is the field that should own the caret. Focus anywhere else
+/// belongs to the reader and must not be stolen on mount.
+fn focus_was_requested(target: &web_sys::Element) -> bool {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return false;
+    };
+    let Some(active) = document.active_element() else {
+        return false;
+    };
+    let on_wrapper = js_sys::Object::is(active.as_ref(), target.as_ref());
+    let inside_reply = active
+        .closest(&format!("#{}", nodus_ui::links::REPLY_HASH))
+        .ok()
+        .flatten()
+        .is_some();
+    nodus_ui::focus::editor_takes_focus(on_wrapper, inside_reply)
 }
 
 fn unmount_editor(

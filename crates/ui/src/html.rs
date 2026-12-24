@@ -75,19 +75,29 @@ pub fn safe_url(url: &str) -> bool {
         || (lower.starts_with('/') && !lower.starts_with("//") && !lower.starts_with("/\\"))
 }
 
-/// The path part of an absolute or root-relative URL, without its query or fragment.
-fn url_path(url: &str) -> &str {
+/// The path part of an absolute or root-relative URL and the query/fragment that follows it.
+///
+/// The suffix is returned separately so a rewritten local path can keep the query or
+/// fragment the original link carried instead of silently dropping it.
+fn url_path_and_suffix(url: &str) -> (&str, &str) {
     let trimmed = url.trim_start();
     let after_scheme = trimmed.split_once("://").map_or(trimmed, |(_, rest)| rest);
     let path_start = after_scheme
         .find(['/', '?', '#'])
         .unwrap_or(after_scheme.len());
     if after_scheme.as_bytes().get(path_start) != Some(&b'/') {
-        return "";
+        return ("", "");
     }
-    let path = &after_scheme[path_start..];
-    let end = path.find(['?', '#']).unwrap_or(path.len());
-    &path[..end]
+    let path_and_rest = &after_scheme[path_start..];
+    let end = path_and_rest
+        .find(['?', '#'])
+        .unwrap_or(path_and_rest.len());
+    (&path_and_rest[..end], &path_and_rest[end..])
+}
+
+/// The path part of an absolute or root-relative URL, without its query or fragment.
+fn url_path(url: &str) -> &str {
+    url_path_and_suffix(url).0
 }
 
 /// The host part of an absolute HTTP(S) URL, without path, query or fragment.
@@ -121,18 +131,27 @@ fn is_internal_path(url: &str) -> bool {
     trimmed.starts_with('/') && !trimmed.starts_with("//") && !trimmed.starts_with("/\\")
 }
 
+/// The single tag segment on a canonical `/tags/<tag>` path, if the path is exactly that.
+///
+/// A deeper path such as `/tags/rust/extra` is not a tag address; rewriting it to a local
+/// tag path would merge an unrelated page into the tag screen.
+fn hashtag_path(path: &str) -> Option<&str> {
+    let tag = path.strip_prefix("/tags/")?.trim_end_matches('/');
+    (!tag.is_empty() && !tag.contains('/')).then_some(tag)
+}
+
 /// Whether a link names a mention or a hashtag, read from its classes and canonical path.
 ///
 /// Remote servers send their own classes on some links and none on others, and a client
 /// that only matched the class would miss a mention in a Mastodon-compatible status that
 /// wrote the handle path without one. Both signals are therefore checked: an existing
-/// `mention`/`hashtag` token is preserved, and the canonical `/@handle` and `/tags/` paths
-/// add the matching token.
+/// `mention`/`hashtag` token is preserved, and the canonical `/@handle` and single-segment
+/// `/tags/<tag>` paths add the matching token.
 fn link_role(class: &str, href: &str) -> (bool, bool) {
     let path = url_path(href);
     (
         has_class_token(class, "mention") || path.starts_with("/@"),
-        has_class_token(class, "hashtag") || path.starts_with("/tags/"),
+        has_class_token(class, "hashtag") || hashtag_path(path).is_some(),
     )
 }
 
@@ -141,23 +160,21 @@ fn link_role(class: &str, href: &str) -> (bool, bool) {
 /// Mastodon-compatible servers write mentions as `https://host/@name` and hashtags as
 /// `https://host/tags/name`; keeping the reader on this origin lets the app route to the
 /// profile or tag screen, while the handle path still names the instance it belongs to.
-/// Ordinary external links get no rewritten path.
+/// Query strings and fragments stay attached to the rewritten path. Ordinary external
+/// links, and tag paths with extra segments, get no rewritten path.
 fn local_role_href(href: &str, mention: bool, hashtag: bool) -> Option<String> {
-    let path = url_path(href);
-    if hashtag && let Some(tag) = path.strip_prefix("/tags/") {
-        let tag = tag.trim_end_matches('/');
-        if !tag.is_empty() {
-            return Some(format!("/tags/{tag}"));
-        }
+    let (path, suffix) = url_path_and_suffix(href);
+    if hashtag && let Some(tag) = hashtag_path(path) {
+        return Some(format!("/tags/{tag}{suffix}"));
     }
     if mention && let Some(handle) = path.strip_prefix("/@") {
         let handle = handle.trim_end_matches('/');
         if !handle.is_empty() && !handle.contains('/') {
             if handle.contains('@') {
-                return Some(format!("/@{handle}"));
+                return Some(format!("/@{handle}{suffix}"));
             }
             if let Some(host) = url_host(href) {
-                return Some(format!("/@{handle}@{host}"));
+                return Some(format!("/@{handle}@{host}{suffix}"));
             }
         }
     }
@@ -763,6 +780,27 @@ mod tests {
             qualified.contains("href=\"/@alice@other.example\""),
             "{qualified}"
         );
+    }
+
+    #[test]
+    fn a_hashtag_path_needs_one_segment_and_keeps_its_query_and_fragment() {
+        let extra = body("<p><a href=\"https://remote.example/tags/rust/extra\">#rust</a></p>");
+        assert!(
+            extra.contains("href=\"https://remote.example/tags/rust/extra\""),
+            "{extra}"
+        );
+        assert!(!extra.contains("href=\"/tags/rust/extra\""), "{extra}");
+        assert!(!extra.contains("hashtag"), "{extra}");
+        assert!(extra.contains("target=\"_blank\""), "{extra}");
+
+        let query = body("<p><a href=\"https://remote.example/tags/rust?ref=1\">#rust</a></p>");
+        assert!(query.contains("href=\"/tags/rust?ref=1\""), "{query}");
+        assert!(!query.contains("target=\"_blank\""), "{query}");
+        assert!(query.contains("class=\"hashtag\""), "{query}");
+
+        let fragment = body("<p><a href=\"https://remote.example/tags/rust#posts\">#rust</a></p>");
+        assert!(fragment.contains("href=\"/tags/rust#posts\""), "{fragment}");
+        assert!(!fragment.contains("target=\"_blank\""), "{fragment}");
     }
 
     #[test]
