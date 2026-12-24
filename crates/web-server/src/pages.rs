@@ -1281,8 +1281,34 @@ pub(crate) fn render_public_thread_with_web(
     web_host: Option<&str>,
     host: &str,
     id: &str,
+    status: nodus_client_core::model::Status,
+    context: nodus_client_core::model::Context,
+) -> String {
+    render_public_thread_with_options(assets, web_host, host, id, status, context, false)
+}
+
+/// The public thread paint with an explicit shared-with-sensitive-media switch.
+pub(crate) fn render_public_thread_explicit(
+    assets: &document::Assets,
+    web_host: Option<&str>,
+    host: &str,
+    id: &str,
+    status: nodus_client_core::model::Status,
+    context: nodus_client_core::model::Context,
+) -> String {
+    render_public_thread_with_options(assets, web_host, host, id, status, context, true)
+}
+
+/// The public thread paint; `show_sensitive` lets an explicit share link advertise a
+/// sensitive post's text and media to link unfurlers.
+pub(crate) fn render_public_thread_with_options(
+    assets: &document::Assets,
+    web_host: Option<&str>,
+    host: &str,
+    id: &str,
     mut status: nodus_client_core::model::Status,
     mut context: nodus_client_core::model::Context,
+    show_sensitive: bool,
 ) -> String {
     nodus_ui::html::sanitize_status(&mut status);
     for ancestor in &mut context.ancestors {
@@ -1309,7 +1335,8 @@ pub(crate) fn render_public_thread_with_web(
     } else {
         truncate_summary(&summary, 90)
     };
-    let meta_description = if status.sensitive {
+    let sensitive_hidden = status.sensitive && !show_sensitive;
+    let meta_description = if sensitive_hidden {
         if spoiler.is_empty() {
             "Sensitive content".to_owned()
         } else {
@@ -1322,7 +1349,7 @@ pub(crate) fn render_public_thread_with_web(
     } else {
         format!("Post by {author} on Nodus")
     };
-    let meta_images: Vec<String> = if status.sensitive {
+    let meta_images: Vec<String> = if sensitive_hidden {
         Vec::new()
     } else {
         let mut images: Vec<String> = status
@@ -1347,7 +1374,7 @@ pub(crate) fn render_public_thread_with_web(
         .clone()
         .filter(|url| !url.trim().is_empty())
         .or_else(|| web_host.map(|host| format!("https://{}{path}", host.trim_end_matches('/'))));
-    let gallery_urls: Vec<String> = if status.sensitive {
+    let gallery_urls: Vec<String> = if sensitive_hidden {
         Vec::new()
     } else {
         status
@@ -2837,6 +2864,55 @@ mod painting {
             assert!(profile.contains(needle), "missing {needle}: {profile}");
         }
         assert!(!profile.contains("&amp;amp;"), "{profile}");
+    }
+
+    #[test]
+    fn a_sensitive_post_hides_its_media_until_shared_explicitly() {
+        let mut alice = test_account("1", "Alice Example", "bio");
+        alice.acct = "alice@pages.example".to_owned();
+        let mut status = test_status("10", "Sensitive body text", &alice);
+        status.sensitive = true;
+        status.media_attachments = vec![nodus_client_core::model::MediaAttachment {
+            id: "m1".to_owned(),
+            kind: nodus_client_core::model::MediaKind::Image,
+            url: Some("https://files.test/full.png".to_owned()),
+            preview_url: Some("https://files.test/thumb.png".to_owned()),
+            description: None,
+            blurhash: None,
+            meta_width: None,
+            meta_height: None,
+            sensitive: true,
+            processing_state: None,
+            processing_progress: None,
+        }];
+        let hidden = super::render_public_thread_with_web(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "10",
+            status.clone(),
+            nodus_client_core::model::Context::default(),
+        );
+        assert!(
+            !hidden.contains("og:image\" content=\"https://files.test/full.png"),
+            "{hidden}"
+        );
+        assert!(!hidden.contains("discord:component-embed"), "{hidden}");
+
+        let explicit = super::render_public_thread_explicit(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "10",
+            status,
+            nodus_client_core::model::Context::default(),
+        );
+        assert!(
+            explicit.contains("og:image\" content=\"https://files.test/full.png"),
+            "{explicit}"
+        );
+        assert!(explicit.contains("discord:component-embed"), "{explicit}");
+        assert!(explicit.contains("Sensitive body text"), "{explicit}");
     }
 
     #[test]

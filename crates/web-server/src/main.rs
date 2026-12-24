@@ -565,7 +565,7 @@ async fn index(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
 /// read fails. `Caddy` answers assets from disk, so anything with a file extension reaching
 /// here is genuinely missing.
 /// A shared link without a cookie: read the post and its thread from its own host.
-async fn public_thread(app: &Arc<App>, path: &str) -> Option<String> {
+async fn public_thread(app: &Arc<App>, path: &str, explicit: bool) -> Option<String> {
     let Route::Thread { host, id } = Route::from_path(path) else {
         return None;
     };
@@ -576,6 +576,16 @@ async fn public_thread(app: &Arc<App>, path: &str) -> Option<String> {
         Some(pair) => pair,
         None => relayed_thread(app, &host, &id).await?,
     };
+    if explicit {
+        return Some(pages::render_public_thread_explicit(
+            &app.bundle(),
+            None,
+            &host,
+            &id,
+            status,
+            context,
+        ));
+    }
     Some(pages::render_public_thread(
         &app.bundle(),
         &host,
@@ -1003,7 +1013,12 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
                 }
             }
         }
-        if let Some(html) = public_thread(&app, path).await {
+        let explicit = uri.query().is_some_and(|query| {
+            query
+                .split('&')
+                .any(|pair| pair.eq_ignore_ascii_case("share=explicit") || pair == "explicit=1")
+        });
+        if let Some(html) = public_thread(&app, path, explicit).await {
             return Html(html).into_response();
         }
         if let Some(html) = public_account(&app, path).await {
@@ -1691,12 +1706,12 @@ mod tests {
 
         // SSR public_thread / public_account must reject SSRF hosts and traversal IDs without connecting.
         assert!(
-            public_thread(&app, &format!("/status/127.0.0.1:{canary_port}/1"))
+            public_thread(&app, &format!("/status/127.0.0.1:{canary_port}/1"), false)
                 .await
                 .is_none()
         );
         assert!(
-            public_thread(&app, "/status/mastodon.social/1/../../admin")
+            public_thread(&app, "/status/mastodon.social/1/../../admin", false)
                 .await
                 .is_none()
         );

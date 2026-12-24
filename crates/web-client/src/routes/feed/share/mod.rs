@@ -46,6 +46,7 @@ pub(crate) async fn copy_post_link(
     acct: &str,
     id: &str,
     url: Option<&str>,
+    explicit: bool,
 ) -> Result<(), String> {
     let origin = web_sys::window()
         .ok_or_else(|| "This browser has no window.".to_owned())?
@@ -53,7 +54,8 @@ pub(crate) async fn copy_post_link(
         .origin()
         .map_err(|_| "This browser cannot build a link.".to_owned())?;
     let path = links.status_path(acct, id, url);
-    write_clipboard(&format!("{origin}{path}")).await
+    let query = if explicit { "?share=explicit" } else { "" };
+    write_clipboard(&format!("{origin}{path}{query}")).await
 }
 
 /// The one place that touches the clipboard.

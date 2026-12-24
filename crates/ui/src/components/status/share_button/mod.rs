@@ -37,3 +37,35 @@ pub fn ShareButton(
         </button>
     }
 }
+
+/// Copies a post link that tells link unfurlers to include a sensitive post's text and
+/// media (the SSR page reads `?share=explicit` for its Open Graph and Discord metadata).
+///
+/// Shown only for posts marked sensitive, so the ordinary link stays the safe default.
+#[component]
+pub fn ExplicitShareButton(
+    /// Whether the last copy succeeded, and the label should read "Copied".
+    #[prop(into)]
+    copied: Signal<bool>,
+    /// Writes the explicit link. Absent where there is no clipboard.
+    #[prop(optional)]
+    on_copy: Option<Callback<()>>,
+) -> impl IntoView {
+    let disabled = on_copy.is_none();
+
+    view! {
+        <button
+            class="btn btn-ghost btn-sm h-9 min-h-9 px-3 sm:h-8 sm:min-h-8"
+            disabled=disabled
+            title=move || if copied.get() { "Copied explicit link" } else { "Copy explicit-content link" }
+            aria-label=move || if copied.get() { "Copied explicit link" } else { "Copy explicit-content link" }
+            on:click=move |_| {
+                if let Some(on_copy) = on_copy {
+                    on_copy.run(());
+                }
+            }
+        >
+            <span>{move || if copied.get() { "Copied" } else { "Explicit link" }}</span>
+        </button>
+    }
+}
