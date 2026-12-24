@@ -17,12 +17,13 @@ use nodus_client_core::model::Status;
 
 use crate::Screen;
 use crate::components::CardRenderer;
+use crate::media_grid::GalleryMode;
 use crate::status_card::StatusCard;
 
 pub mod public;
 
 /// The card a row is painted with, for as long as the page is choosing it.
-type Paint = dyn Fn(Status) -> AnyView + Send + Sync;
+type Paint = dyn Fn(Status, GalleryMode) -> AnyView + Send + Sync;
 
 /// One row of the thread: the caller's card when it supplied one, else the read-only card.
 ///
@@ -34,7 +35,7 @@ fn painted_row(
     age_of: Option<Callback<String, String>>,
 ) -> AnyView {
     if let Some(card) = card {
-        return card(status);
+        return card(status, GalleryMode::Full);
     }
     // A boost's age belongs to the boosted post, which is the line the card draws.
     let created_at = status
@@ -58,6 +59,7 @@ fn painted_row(
             author_path=author_path
             thread_path=thread_path
             interactive=false
+            gallery=GalleryMode::Full
         />
     }
     .into_any()

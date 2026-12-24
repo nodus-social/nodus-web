@@ -3,7 +3,7 @@
 use leptos::prelude::*;
 use nodus_client_core::model::{MediaAttachment, MediaKind};
 
-use super::{MAX_ATTACHMENTS, Picture, gallery_for, veil};
+use super::{GalleryMode, MAX_ATTACHMENTS, Picture, gallery_for, veil};
 
 /// One attachment.
 ///
@@ -22,6 +22,7 @@ pub(super) fn MediaTile(
     interactive: bool,
     hidden: bool,
     revealed: bool,
+    gallery: GalleryMode,
     on_open: Option<Callback<(Vec<Picture>, usize)>>,
 ) -> impl IntoView {
     let is_image = media.kind == MediaKind::Image;
@@ -53,7 +54,7 @@ pub(super) fn MediaTile(
     // The last painted tile carries the count of attachments the grid did not paint. The
     // total includes every kind, so a mixed set still reports the number it holds.
     let overflow = Signal::derive(move || {
-        if index.saturating_add(1) == MAX_ATTACHMENTS {
+        if gallery == GalleryMode::Compact && index.saturating_add(1) == MAX_ATTACHMENTS {
             items.get().len().saturating_sub(MAX_ATTACHMENTS)
         } else {
             0

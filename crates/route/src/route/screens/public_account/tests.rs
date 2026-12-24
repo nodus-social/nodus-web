@@ -173,7 +173,8 @@ impl Runtime for VisitorRuntime {
 }
 
 fn render_visitor_profile(runtime: VisitorRuntime) -> (String, Arc<AtomicBool>) {
-    let card: CardRenderer = Arc::new(|_status: Status| ().into_any());
+    let card: CardRenderer =
+        Arc::new(|_status: Status, _gallery: nodus_ui::media_grid::GalleryMode| ().into_any());
     let banners_asked = Arc::clone(&runtime.banners_asked);
     let html = Owner::new().with(|| {
         PublicAccountScreen(PublicAccountScreenProps {

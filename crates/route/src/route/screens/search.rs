@@ -81,7 +81,9 @@ pub fn SearchScreen(runtime: Arc<dyn Runtime>, card: CardRenderer) -> impl IntoV
         let runtime = Arc::clone(&runtime);
         move |created: String| relative_age(&created, runtime.now_millis())
     });
-    let card = Callback::new(move |status: Status| card(status));
+    let card = Callback::new(move |status: Status| {
+        card(status, nodus_ui::media_grid::GalleryMode::Compact)
+    });
 
     view! {
         <SearchPage
@@ -169,7 +171,8 @@ mod tests {
 
     #[test]
     fn prefetched_search_does_not_fail_on_ssr() {
-        let card: CardRenderer = Arc::new(|_status: Status| ().into_any());
+        let card: CardRenderer =
+            Arc::new(|_status: Status, _gallery: nodus_ui::media_grid::GalleryMode| ().into_any());
         let html = Owner::new().with(|| {
             SearchScreen(SearchScreenProps {
                 runtime: Arc::new(PrefetchedSearchRuntime),

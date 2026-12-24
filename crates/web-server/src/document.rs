@@ -107,13 +107,21 @@ fn asset_file(dist: &std::path::Path, url_path: &str) -> std::path::PathBuf {
 ///
 /// Status bodies are not escaped here any more: they are rewritten by [`crate::html`],
 /// which keeps the parts of Mastodon's markup that a post is made of.
+/// The Nodus host instance this deployment serves, when configured.
+pub(crate) fn instance_host() -> Option<String> {
+    std::env::var("NODUS_INSTANCE_HOST")
+        .ok()
+        .map(|host| host.trim().to_owned())
+        .filter(|host| !host.is_empty())
+}
+
 fn instance_meta() -> String {
-    match std::env::var("NODUS_INSTANCE_HOST") {
-        Ok(host) if !host.trim().is_empty() => format!(
+    match instance_host() {
+        Some(host) => format!(
             r#"<meta name="nodus-instance-host" content="{}">"#,
-            escape(host.trim())
+            escape(&host)
         ),
-        _ => String::new(),
+        None => String::new(),
     }
 }
 
@@ -232,8 +240,10 @@ impl Reader {
             avatar_url: self.avatar.clone(),
             avatar_shape: None,
             // The rail outlives a session switch, so it names the account by handle instead
-            // of by whichever instance happens to be open now.
-            href: nodus_ui::links::account_path(&self.acct),
+            // of by whichever instance happens to be open now. The account belongs to the
+            // session host; only the Nodus web host itself may be written bare.
+            href: link_hosts_for(instance_host().as_deref(), Some(self), None)
+                .account_path(&self.acct),
         }
     }
 }
@@ -309,6 +319,48 @@ fn staff_doors(
     )
 }
 
+/// The link hosts for one paint, with the Nodus host taken explicitly.
+///
+/// `reader` is the signed-in reader when the paint has one; `source_host` overrides the
+/// source instance for a public page read from another instance. A signed-out paint
+/// without an explicit source keeps the deployment host as its source, matching the
+/// browser's `LinkHosts::for_session`.
+pub(crate) fn link_hosts_for(
+    web_host: Option<&str>,
+    reader: Option<&Reader>,
+    source_host: Option<&str>,
+) -> nodus_ui::links::LinkHosts {
+    match source_host {
+        Some(source) => nodus_ui::links::LinkHosts::new(web_host, Some(source)),
+        None => nodus_ui::links::LinkHosts::for_session(
+            web_host,
+            reader.map(|reader| reader.host.as_str()),
+        ),
+    }
+}
+
+/// The link hosts for one paint, using this deployment's configured host.
+pub(crate) fn link_hosts(
+    reader: Option<&Reader>,
+    source_host: Option<&str>,
+) -> nodus_ui::links::LinkHosts {
+    link_hosts_for(instance_host().as_deref(), reader, source_host)
+}
+
+/// Put the link hosts in scope for the component tree painted under `reader`.
+pub(crate) fn provide_links(reader: Option<&Reader>, source_host: Option<&str>) {
+    nodus_ui::links::provide_links(link_hosts(reader, source_host));
+}
+
+/// Put the link hosts in scope for a tree painted with an explicit web host (tests).
+pub(crate) fn provide_links_for_web(
+    web_host: Option<&str>,
+    reader: Option<&Reader>,
+    source_host: Option<&str>,
+) {
+    nodus_ui::links::provide_links(link_hosts_for(web_host, reader, source_host));
+}
+
 /// Runs a paint inside an owner carrying the capability answer for `reader`.
 ///
 /// The hand-painted chrome and every shell paint draw the same `Frame` and `RouteView`,
@@ -316,6 +368,15 @@ fn staff_doors(
 /// one host lookup, keeps a shell paint from drawing the permissive `None` doors the
 /// browser's first frame will not when the island carries this reader's answer.
 pub(crate) fn with_serves<R>(
+    reader: Option<&Reader>,
+    draw: impl FnOnce(Option<&nodus_ui::capabilities::Capabilities>) -> R,
+) -> R {
+    with_serves_for_web(instance_host().as_deref(), reader, draw)
+}
+
+/// [`with_serves`] with the Nodus host supplied explicitly for a test paint.
+pub(crate) fn with_serves_for_web<R>(
+    web_host: Option<&str>,
     reader: Option<&Reader>,
     draw: impl FnOnce(Option<&nodus_ui::capabilities::Capabilities>) -> R,
 ) -> R {
@@ -331,6 +392,8 @@ pub(crate) fn with_serves<R>(
         // to ask about and the browser's first frame (no answer yet) must paint the same,
         // because the browser hydrates this tree.
         nodus_ui::capabilities::provide_serves(Signal::stored(at.clone()));
+        // The same hosts the browser's root provides, from the session this paint has.
+        provide_links_for_web(web_host, reader, None);
         draw(at.as_ref())
     })
 }
@@ -574,8 +637,8 @@ fn shell_feed_with_style(
 
         let viewer = reader.account_id.clone();
         let card: nodus_ui::components::card_renderer::CardRenderer =
-            std::sync::Arc::new(move |status| {
-                crate::rows::status_card_view(&status, Some(&viewer))
+            std::sync::Arc::new(move |status, gallery| {
+                crate::rows::status_card_view(&status, Some(&viewer), gallery)
             });
         let header_path = path.to_owned();
         let header: ChildrenFn = std::sync::Arc::new(move || {
@@ -700,11 +763,12 @@ pub fn feed_with_style(
     })
     .unwrap_or_else(|_| format!("{{\"which\":\"{which}\",\"statuses\":[],\"cursor\":null}}"));
     let body = Owner::new().with(|| {
+        provide_links(Some(reader), None);
         let route = timeline_route(which);
         let card: nodus_ui::components::card_renderer::CardRenderer =
-            std::sync::Arc::new(|status| {
+            std::sync::Arc::new(|status, gallery| {
                 leptos::html::div()
-                    .inner_html(status_card(&status))
+                    .inner_html(status_card_with_gallery(&status, gallery))
                     .into_any()
             });
         let header: leptos::prelude::ChildrenFn = {
@@ -1545,8 +1609,19 @@ mod tests {
 
         for html in [
             crate::rows::status_card(&status),
-            crate::rows::status_card_public(&status, "example.org"),
-            Owner::new().with(|| crate::rows::status_card_view(&status, None).to_html()),
+            crate::rows::status_card_public(
+                &status,
+                "example.org",
+                nodus_ui::media_grid::GalleryMode::Compact,
+            ),
+            Owner::new().with(|| {
+                crate::rows::status_card_view(
+                    &status,
+                    None,
+                    nodus_ui::media_grid::GalleryMode::Compact,
+                )
+                .to_html()
+            }),
         ] {
             assert!(!html.contains("cursor-pointer"), "{html}");
             assert!(!html.contains("role=\"link\""), "{html}");
@@ -1562,13 +1637,25 @@ mod tests {
     #[test]
     fn a_hydrated_card_carries_the_client_controls() {
         let status = status_by("ada@example.org", "Ada", "<p>one</p>");
-        let mine =
-            Owner::new().with(|| crate::rows::status_card_view(&status, Some("9")).to_html());
+        let mine = Owner::new().with(|| {
+            crate::rows::status_card_view(
+                &status,
+                Some("9"),
+                nodus_ui::media_grid::GalleryMode::Compact,
+            )
+            .to_html()
+        });
         assert!(mine.contains("<details class=\"dropdown\">"), "{mine}");
         assert!(mine.contains("aria-label=\"Copy link\""), "{mine}");
 
-        let theirs = Owner::new()
-            .with(|| crate::rows::status_card_view(&status, Some("someone-else")).to_html());
+        let theirs = Owner::new().with(|| {
+            crate::rows::status_card_view(
+                &status,
+                Some("someone-else"),
+                nodus_ui::media_grid::GalleryMode::Compact,
+            )
+            .to_html()
+        });
         assert!(!theirs.contains("<details class=\"dropdown\">"), "{theirs}");
         assert!(theirs.contains("aria-label=\"Copy link\""), "{theirs}");
 

@@ -95,7 +95,7 @@ fn public_attachment(id: &str, sensitive: bool) -> MediaAttachment {
 }
 
 #[test]
-fn a_public_thread_gates_sensitive_media_and_caps_its_tiles() {
+fn an_opened_public_thread_shows_its_whole_media_gallery_under_the_sensitive_gate() {
     let mut focused = status("120", "<p>public media</p>", Vec::new());
     focused.sensitive = true;
     focused.media_attachments = (0..5)
@@ -120,10 +120,11 @@ fn a_public_thread_gates_sensitive_media_and_caps_its_tiles() {
     assert!(html.contains("filter: blur(18px)"), "{html}");
     assert_eq!(
         html.matches("<li class=\"relative self-start").count(),
-        4,
-        "{html}"
+        5,
+        "an opened thread page shows every attachment with no +N cap: {html}"
     );
-    assert!(html.contains("+1"), "{html}");
+    assert!(!html.contains("+1"), "{html}");
+    assert!(!html.contains("more attachments"), "{html}");
 }
 
 #[test]

@@ -24,8 +24,9 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     crate::state::bridge::init();
     router::install();
 
-    let card: CardRenderer =
-        Arc::new(|status| view! { <crate::routes::status::StatusCard status/> }.into_any());
+    let card: CardRenderer = Arc::new(|status, gallery| {
+        view! { <crate::routes::status::StatusCard status gallery/> }.into_any()
+    });
     // `on_home` changes no markup: it is an action the host cannot have, so passing it is
     // not a divergence — hydration only compares nodes.
     let on_home = Some(Callback::new(|()| router::navigate(Route::Home)));

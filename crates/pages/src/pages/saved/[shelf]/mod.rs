@@ -81,7 +81,7 @@ pub fn SavedPage(
 
             <ul class="flex flex-col gap-3">
                 <For each=move || items.get() key=|status| status.id.clone() let:status>
-                    {card.with_value(|card| card(status))}
+                    {card.with_value(|card| card(status, nodus_ui::media_grid::GalleryMode::Compact))}
                 </For>
             </ul>
 

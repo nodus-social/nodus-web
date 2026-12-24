@@ -108,6 +108,7 @@ fn painted_with(status: Status, revealed_init: bool, on_open: Option<Callback<St
             on_react: None,
             on_unreact: None,
             reactions_note: None,
+            gallery: crate::media_grid::GalleryMode::Compact,
         })
         .to_html()
     })
@@ -201,4 +202,45 @@ fn the_body_and_quote_content_carry_the_link_styling_class() {
         html.contains("href=\"https://example.org/quote\""),
         "{html}"
     );
+}
+
+#[test]
+fn an_opened_card_shows_every_attachment_without_the_plus_count() {
+    let media = (0..6)
+        .map(|index| attachment(&format!("m{index}"), false))
+        .collect();
+    let html = Owner::new().with(|| {
+        StatusCard(StatusCardProps {
+            status: status(media),
+            age: "1h".to_owned(),
+            author_path: "/@alice@example.org".to_owned(),
+            thread_path: "/@alice@example.org/10".to_owned(),
+            on_navigate: None,
+            on_open: None,
+            on_boost: None,
+            on_favourite: None,
+            on_bookmark: None,
+            on_reply: None,
+            before_verbs: None,
+            after_verbs: None,
+            on_open_media: None,
+            on_vote: None,
+            interactive: false,
+            revealed_init: false,
+            body: None,
+            extra: None,
+            reactions: None,
+            on_react: None,
+            on_unreact: None,
+            reactions_note: None,
+            gallery: crate::media_grid::GalleryMode::Full,
+        })
+        .to_html()
+    });
+    assert_eq!(
+        html.matches("<li class=\"relative self-start").count(),
+        6,
+        "{html}"
+    );
+    assert!(!html.contains("+2"), "{html}");
 }

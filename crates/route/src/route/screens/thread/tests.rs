@@ -110,7 +110,8 @@ impl Runtime for ThreadRuntime {
 }
 
 fn render(runtime: ThreadRuntime, host: &str) -> String {
-    let card: CardRenderer = Arc::new(|_status: Status| ().into_any());
+    let card: CardRenderer =
+        Arc::new(|_status: Status, _gallery: nodus_ui::media_grid::GalleryMode| ().into_any());
     Owner::new().with(|| {
         ThreadScreen(ThreadScreenProps {
             runtime: Arc::new(runtime),
@@ -146,4 +147,30 @@ fn a_stateless_thread_paints_no_reply_composer_or_fragment_target() {
 
     assert!(!html.contains("id=\"reply\""), "{html}");
     assert!(!html.contains("Write a reply"), "{html}");
+}
+
+#[test]
+fn an_opened_thread_asks_its_card_renderer_for_the_full_gallery() {
+    let card: CardRenderer = Arc::new(|_status: Status, gallery| {
+        view! { <p data-gallery=format!("{gallery:?}")>"card"</p> }.into_any()
+    });
+    let html = Owner::new().with(|| {
+        ThreadScreen(ThreadScreenProps {
+            runtime: Arc::new(ThreadRuntime {
+                session: Some(SessionView {
+                    host: "example.org".to_owned(),
+                    account_id: "1".to_owned(),
+                    acct: "ada@example.org".to_owned(),
+                }),
+            }),
+            host: String::new(),
+            id: "10".to_owned(),
+            card,
+        })
+        .to_html()
+    });
+    assert!(
+        html.contains("data-gallery=\"Full\""),
+        "an opened thread page paints its status cards with the full gallery: {html}"
+    );
 }

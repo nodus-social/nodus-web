@@ -3,7 +3,7 @@
 use leptos::prelude::{Callback, Owner, RenderHtml as _, Signal};
 use nodus_client_core::model::{MediaAttachment, MediaKind};
 
-use super::{MediaGrid, MediaGridProps, gallery_for, pictures};
+use super::{GalleryMode, MediaGrid, MediaGridProps, gallery_for, pictures};
 
 fn attachment(id: &str, kind: MediaKind, sensitive: bool) -> MediaAttachment {
     MediaAttachment {
@@ -28,6 +28,16 @@ fn images(count: usize) -> Vec<MediaAttachment> {
 }
 
 fn render(items: Vec<MediaAttachment>, hidden: bool, interactive: bool, revealed: bool) -> String {
+    render_with_gallery(items, hidden, interactive, revealed, GalleryMode::Compact)
+}
+
+fn render_with_gallery(
+    items: Vec<MediaAttachment>,
+    hidden: bool,
+    interactive: bool,
+    revealed: bool,
+    gallery: GalleryMode,
+) -> String {
     Owner::new().with(|| {
         MediaGrid(MediaGridProps {
             items: Signal::derive(move || items.clone()),
@@ -35,6 +45,7 @@ fn render(items: Vec<MediaAttachment>, hidden: bool, interactive: bool, revealed
             interactive,
             on_open: Some(Callback::new(move |_| ())),
             revealed,
+            gallery,
         })
         .to_html()
     })
@@ -124,4 +135,12 @@ fn hidden_media_is_veiled_and_a_revealed_attachment_stops_blurring() {
 
     let revealed = render(flagged, false, false, true);
     assert!(!revealed.contains("filter: blur(18px)"), "{revealed}");
+}
+
+#[test]
+fn a_full_gallery_paints_every_attachment_without_an_overflow_badge() {
+    let html = render_with_gallery(images(7), false, false, false, GalleryMode::Full);
+    assert_eq!(tile_count(&html), 7, "{html}");
+    assert!(!html.contains("more attachments"), "{html}");
+    assert!(!html.contains("+3"), "{html}");
 }

@@ -7,6 +7,7 @@ use super::translate::{
     self, Translation, TranslationProgress, auto_wanted, can_translate, same_language,
 };
 use super::{StatusBody, StatusBodyProps};
+use crate::media_grid::GalleryMode;
 
 fn sample_status(content: &str, emojis: Vec<CustomEmoji>) -> Status {
     Status {
@@ -67,6 +68,15 @@ fn painted(status: Status, target_language: &str) -> String {
 }
 
 fn painted_with_reveal(status: Status, target_language: &str, revealed_init: bool) -> String {
+    painted_with_gallery(status, target_language, revealed_init, GalleryMode::Compact)
+}
+
+fn painted_with_gallery(
+    status: Status,
+    target_language: &str,
+    revealed_init: bool,
+    gallery: GalleryMode,
+) -> String {
     Owner::new().with(|| {
         StatusBody(StatusBodyProps {
             status,
@@ -76,6 +86,7 @@ fn painted_with_reveal(status: Status, target_language: &str, revealed_init: boo
             interactive: false,
             revealed_init,
             target_language: target_language.to_owned(),
+            gallery,
         })
         .to_html()
     })
@@ -383,4 +394,33 @@ fn the_prop_target_language_is_the_fallback_without_a_browser_preference() {
 
     let rendered = painted(status, "de");
     assert!(rendered.contains("Translate"), "{rendered}");
+}
+
+#[test]
+fn an_opened_status_body_shows_the_whole_gallery_and_keeps_the_sensitive_gate() {
+    let mut status = sample_status("<p>many</p>", Vec::new());
+    status.sensitive = true;
+    status.media_attachments = (0..6)
+        .map(|index| attachment(&format!("m{index}"), index == 0))
+        .collect();
+
+    let hidden = painted_with_gallery(status.clone(), "en", false, GalleryMode::Full);
+    assert_eq!(
+        hidden.matches("<li class=\"relative self-start").count(),
+        6,
+        "{hidden}"
+    );
+    assert!(hidden.contains("Sensitive content"), "{hidden}");
+    assert!(hidden.contains("Show 6 attachments"), "{hidden}");
+    assert!(!hidden.contains("more attachments"), "{hidden}");
+    assert!(!hidden.contains("+2"), "{hidden}");
+
+    let shown = painted_with_gallery(status, "en", true, GalleryMode::Full);
+    assert_eq!(
+        shown.matches("<li class=\"relative self-start").count(),
+        6,
+        "{shown}"
+    );
+    assert!(!shown.contains("Sensitive content"), "{shown}");
+    assert!(!shown.contains("+2"), "{shown}");
 }

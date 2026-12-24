@@ -33,48 +33,18 @@ fn is_open_status(route: &Route, id: &str) -> bool {
     matches!(route, Route::Thread { id: thread_id, .. } if thread_id == id)
 }
 
-/// The instance a public page's address names, if it names one.
-///
-/// The handle forms `/@name@host` and `/@name@host/{id}` (as well as the legacy
-/// `/status/{host}/{id}` and `/accounts/{host}/{name}` addresses) parse to a route carrying
-/// the host, so the router decides what this page was read from rather than a second prefix
-/// check here.
-fn host_of_public_path(path: &str) -> Option<String> {
-    match Route::from_path(path) {
-        Route::Thread { host, .. } => {
-            let host = host.trim();
-            (!host.is_empty()).then(|| host.to_owned())
-        }
-        Route::Account(rest) => rest
-            .split_once('/')
-            .map(|(host, _)| host.trim())
-            .filter(|host| !host.is_empty())
-            .map(str::to_owned),
-        _ => None,
-    }
-}
-
-/// The instance this public page was read from: the address bar already names it.
-fn public_host() -> Option<String> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        web_sys::window()
-            .and_then(|window| window.location().pathname().ok())
-            .and_then(|path| host_of_public_path(&path))
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        None
-    }
-}
-
 /// A status card: who wrote it, what it says, and what can be done with it.
 ///
 /// The box, the header, the body and the action row come from `nodus-view`, the component
 /// the server paints with. What stays here is what that crate may not know: the router, the
 /// transport, and the press target around the body.
 #[component]
-pub fn StatusCard(status: Status) -> impl IntoView {
+pub fn StatusCard(
+    status: Status,
+    /// Whether the card is compact on a timeline or open on its thread page.
+    #[prop(default = nodus_ui::media_grid::GalleryMode::Compact)]
+    gallery: nodus_ui::media_grid::GalleryMode,
+) -> impl IntoView {
     // A boost is shown as the boosted status with a line saying who boosted it: the wrapper
     // carries the booster's account and an empty body, so rendering the wrapper would show
     // a nameless post with no text.
@@ -92,27 +62,13 @@ pub fn StatusCard(status: Status) -> impl IntoView {
     let alive = Alive::new();
 
     // One copy for the link targets: a signal read inside `href` would rebuild the
-    // anchor on every action, and the browser would lose focus on the link.
-    let signed_in = crate::state::bridge::with_sdk(|sdk| sdk.state().session.get()).is_some();
+    // anchor on every action, and the browser would lose focus on the link. The shared
+    // link hosts are in scope from the route root, so host and session rules agree with
+    // the server paint and with every other card.
     let age = super::format::relative_time(&header.created_at);
-    let public_host = (!signed_in).then(public_host).flatten();
-    let (author_path, thread_path) = match public_host.as_deref() {
-        // A public page keeps links on the instance the address named.
-        Some(host) => (
-            nodus_ui::links::account_path_for(&header.account.acct, Some(host)),
-            nodus_ui::links::status_path_for(
-                &header.account.acct,
-                &header.id,
-                Some(host),
-                header.url.as_deref(),
-            ),
-        ),
-        // A profile and status link stays on this origin as a handle path.
-        None => (
-            nodus_ui::links::account_path(&header.account.acct),
-            nodus_ui::links::status_path(&header.account.acct, &header.id, header.url.as_deref()),
-        ),
-    };
+    let author_path = nodus_ui::links::account_path(&header.account.acct);
+    let thread_path =
+        nodus_ui::links::status_path(&header.account.acct, &header.id, header.url.as_deref());
     let thread_path = StoredValue::new(thread_path);
     // `navigate_href` keeps a handle address (`/@name@server`, `/@name@server/{id}`) in the
     // bar instead of rewriting it to the canonical `/accounts/...` or `/status/...` spelling.
@@ -157,7 +113,7 @@ pub fn StatusCard(status: Status) -> impl IntoView {
         if is_open_status(&router::route().get(), &open_id) {
             view! {
                 <div>
-                    <StatusBody shown=shown set_shown=set_shown/>
+                    <StatusBody shown=shown set_shown=set_shown gallery=gallery/>
                 </div>
             }
             .into_any()
@@ -190,7 +146,7 @@ pub fn StatusCard(status: Status) -> impl IntoView {
                         }
                     }
                 >
-                    <StatusBody shown=shown set_shown=set_shown/>
+                    <StatusBody shown=shown set_shown=set_shown gallery=gallery/>
                 </div>
             }
             .into_any()
@@ -245,6 +201,7 @@ pub fn StatusCard(status: Status) -> impl IntoView {
                     .then(|| "This instance does not serve reactions.".to_owned())
                 body=body.clone()
                 extra=extra.clone()
+                gallery=gallery
             />
         }}
     }
@@ -271,7 +228,7 @@ fn inside_control(target: Option<web_sys::EventTarget>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{host_of_public_path, is_open_status};
+    use super::is_open_status;
     use crate::router::Route;
 
     #[test]
@@ -291,28 +248,5 @@ mod tests {
         ));
         assert!(!is_open_status(&Route::Home, "100"));
         assert!(!is_open_status(&Route::Account("ada".to_owned()), "100"));
-    }
-
-    #[test]
-    fn a_public_page_names_its_host_in_every_address_form() {
-        for path in [
-            "/@ada@stub.instance",
-            "/@ada@stub.instance/100",
-            "/accounts/stub.instance/ada",
-            "/status/stub.instance/100",
-        ] {
-            assert_eq!(
-                host_of_public_path(path),
-                Some("stub.instance".to_owned()),
-                "{path}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_bare_or_hostless_public_path_names_no_instance() {
-        for path in ["/@ada", "/accounts/123", "/status/100", "/home"] {
-            assert_eq!(host_of_public_path(path), None, "{path}");
-        }
     }
 }

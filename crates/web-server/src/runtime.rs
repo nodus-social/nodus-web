@@ -215,6 +215,14 @@ impl Runtime for StaticRuntime {
         self.session.clone()
     }
 
+    fn public_host(&self) -> Option<String> {
+        crate::document::instance_host()
+    }
+
+    fn session_host(&self) -> Option<String> {
+        self.session.as_ref().map(|session| session.host.clone())
+    }
+
     fn session_style(&self) -> SessionStyle {
         self.style.clone()
     }

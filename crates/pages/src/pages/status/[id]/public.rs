@@ -12,6 +12,7 @@ use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
 use crate::display_name;
+use crate::media_grid::GalleryMode;
 use crate::status_body::{StatusBody, StatusBodyProps};
 
 /// Asks which instance a host-less link should be read from.
@@ -176,6 +177,7 @@ fn ReadOnly(status: Status, age_of: Callback<String, String>) -> impl IntoView {
                     interactive: false,
                     revealed_init: false,
                     target_language: "en".to_owned(),
+                    gallery: GalleryMode::Full,
                 })}
             </div>
         </div>

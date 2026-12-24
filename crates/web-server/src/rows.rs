@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
+use nodus_ui::media_grid::GalleryMode;
 
 /// One status as markup: who, what, and what can be done with it.
 ///
@@ -15,9 +16,24 @@ use nodus_client_core::model::Status;
 /// paint and the one after the wasm boots cannot drift. The body is rewritten here rather
 /// than in the component: the emoji shortcodes are a read of the instance's emoji list, and
 /// `inner_html` already carries the HTML both paints show.
+#[cfg(test)]
 pub fn status_card(status: &Status) -> String {
-    let (author_path, thread_path) = paths(status);
-    painted(status, &author_path, &thread_path)
+    status_card_with_gallery(status, GalleryMode::Compact)
+}
+
+/// The same card with the media gallery variant the calling surface asked for.
+pub fn status_card_with_gallery(status: &Status, gallery: GalleryMode) -> String {
+    let hosts = nodus_ui::links::hosts();
+    status_card_in(status, &hosts, gallery)
+}
+
+fn status_card_in(
+    status: &Status,
+    hosts: &nodus_ui::links::LinkHosts,
+    gallery: GalleryMode,
+) -> String {
+    let (author_path, thread_path) = paths(status, hosts);
+    painted(status, hosts, &author_path, &thread_path, gallery)
 }
 
 /// The same card as a node, for a document the client adopts.
@@ -30,41 +46,54 @@ pub fn status_card(status: &Status) -> String {
 /// the client's own controls — the author's menu and the share button — because the client
 /// mounts them and hydration walks into them; a card painted with no viewer is the plain
 /// row a document with no wasm to adopt it needs.
-pub fn status_card_view(status: &Status, viewer: Option<&str>) -> AnyView {
-    let (author_path, thread_path) = paths(status);
+pub fn status_card_view(status: &Status, viewer: Option<&str>, gallery: GalleryMode) -> AnyView {
+    let hosts = nodus_ui::links::hosts();
+    let (author_path, thread_path) = paths(status, &hosts);
     // A hydrated card paints the client's own body wrapper, so the server's shared card must
     // carry the same press-target attributes for hydration to adopt them. The client itself
     // drops the target when this status is the one its thread route already has open.
     let on_open = viewer.map(|_| nodus_route::route::noop());
-    card(status, &author_path, &thread_path, viewer, on_open).into_any()
+    card(status, &author_path, &thread_path, viewer, on_open, gallery).into_any()
 }
 
 /// Where a card's author and thread live, on this origin's handle addresses.
-fn paths(status: &Status) -> (String, String) {
+fn paths(status: &Status, hosts: &nodus_ui::links::LinkHosts) -> (String, String) {
     let inner = status.reblog.as_deref().unwrap_or(status);
     (
-        nodus_ui::links::account_path(&inner.account.acct),
-        nodus_ui::links::status_path(&inner.account.acct, &inner.id, inner.url.as_deref()),
+        hosts.account_path(&inner.account.acct),
+        hosts.status_path(&inner.account.acct, &inner.id, inner.url.as_deref()),
     )
 }
 
 /// The same card for a visitor: its links stay on the instance that hosts the post.
-pub fn status_card_public(status: &Status, host: &str) -> String {
-    let inner = status.reblog.as_deref().unwrap_or(status);
-    painted(
-        status,
-        &nodus_ui::links::account_path_for(&inner.account.acct, Some(host)),
-        &nodus_ui::links::status_path_for(
-            &inner.account.acct,
-            &inner.id,
-            Some(host),
-            inner.url.as_deref(),
-        ),
-    )
+#[cfg(test)]
+pub fn status_card_public(status: &Status, host: &str, gallery: GalleryMode) -> String {
+    let hosts = crate::document::link_hosts(None, Some(host));
+    status_card_public_for(status, &hosts, gallery)
 }
 
-fn painted(status: &Status, author_path: &str, thread_path: &str) -> String {
-    Owner::new().with(|| card(status, author_path, thread_path, None, None).to_html())
+/// The visitor card with the full link hosts already resolved by the paint.
+pub fn status_card_public_for(
+    status: &Status,
+    hosts: &nodus_ui::links::LinkHosts,
+    gallery: GalleryMode,
+) -> String {
+    let (author_path, thread_path) = paths(status, hosts);
+    painted(status, hosts, &author_path, &thread_path, gallery)
+}
+
+fn painted(
+    status: &Status,
+    hosts: &nodus_ui::links::LinkHosts,
+    author_path: &str,
+    thread_path: &str,
+    gallery: GalleryMode,
+) -> String {
+    let hosts = hosts.clone();
+    Owner::new().with(move || {
+        nodus_ui::links::provide_links(hosts);
+        card(status, author_path, thread_path, None, None, gallery).to_html()
+    })
 }
 
 fn card(
@@ -73,6 +102,7 @@ fn card(
     thread_path: &str,
     viewer: Option<&str>,
     on_open: Option<Callback<String>>,
+    gallery: GalleryMode,
 ) -> impl IntoView {
     let mut painted = status.clone();
     // A boost renders the boosted post under the booster's name, exactly as the client
@@ -142,6 +172,7 @@ fn card(
         on_react: None,
         on_unreact: None,
         reactions_note: None,
+        gallery,
     })
 }
 

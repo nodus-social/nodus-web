@@ -97,9 +97,18 @@ pub fn refresh() {
 /// Read every card from the stores and the instance.
 async fn read() -> SidebarData {
     let mut data = SidebarData::default();
+    let public_host = crate::state::runtime::runtime().public_host();
+    let links = nodus_ui::links::LinkHosts::for_session(
+        public_host.as_deref(),
+        super::session_host().as_deref(),
+    );
 
     let (local, _) = timeline::read(Timeline::Local, None);
-    data.live_feed = local.into_iter().take(ROWS).map(status_item).collect();
+    data.live_feed = local
+        .into_iter()
+        .take(ROWS)
+        .map(|status| status_item(&links, status))
+        .collect();
 
     let (notifications, _) = pages::read(&PageKind::Notifications).map_or_else(
         || (Vec::new(), None),
@@ -111,7 +120,7 @@ async fn read() -> SidebarData {
     data.notifications = notifications
         .into_iter()
         .take(ROWS)
-        .map(notification_item)
+        .map(|notification| notification_item(&links, notification))
         .collect();
 
     let (accounts, _) = pages::read(&PageKind::Directory(true)).map_or_else(
@@ -121,20 +130,27 @@ async fn read() -> SidebarData {
             _ => (Vec::new(), None),
         },
     );
-    data.trending_users = accounts.into_iter().take(ROWS).map(account_item).collect();
+    data.trending_users = accounts
+        .into_iter()
+        .take(ROWS)
+        .map(|account| account_item(&links, account))
+        .collect();
 
     if let Ok(tags) = actions::trending_tags(ROWS).await {
         data.trending_tags = tags.into_iter().map(tag_item).collect();
     }
     if let Ok(statuses) = actions::trending_statuses(ROWS).await {
-        data.trending_posts = statuses.into_iter().map(status_item).collect();
+        data.trending_posts = statuses
+            .into_iter()
+            .map(|status| status_item(&links, status))
+            .collect();
     }
 
     data
 }
 
 /// One post, as the rail shows it: a preview line, the author, and a link.
-fn status_item(status: Status) -> SidebarItem {
+fn status_item(links: &nodus_ui::links::LinkHosts, status: Status) -> SidebarItem {
     let preview = preview_text(&status.content);
     let label = if preview.is_empty() {
         format!("@{}", status.account.acct)
@@ -142,8 +158,7 @@ fn status_item(status: Status) -> SidebarItem {
         preview
     };
     // A post is read at its handle address on this origin, keeping its author's instance.
-    let href =
-        nodus_ui::links::status_path(&status.account.acct, &status.id, status.url.as_deref());
+    let href = links.status_path(&status.account.acct, &status.id, status.url.as_deref());
     let mut item = SidebarItem::new(label, format!("@{}", status.account.acct), href);
     if !status.account.avatar.is_empty() {
         item = item.with_picture(status.account.avatar.clone());
@@ -152,7 +167,10 @@ fn status_item(status: Status) -> SidebarItem {
 }
 
 /// One notification, phrased as what happened rather than as its type name.
-fn notification_item(notification: Notification) -> SidebarItem {
+fn notification_item(
+    links: &nodus_ui::links::LinkHosts,
+    notification: Notification,
+) -> SidebarItem {
     let who = format!("@{}", notification.account.acct);
     let verb = match notification.kind {
         nodus_client_core::model::NotificationKind::Follow => "followed you",
@@ -171,9 +189,7 @@ fn notification_item(notification: Notification) -> SidebarItem {
         .unwrap_or_else(|| verb.to_owned());
     let href = notification.status.as_ref().map_or_else(
         || "/notifications".to_owned(),
-        |status| {
-            nodus_ui::links::status_path(&status.account.acct, &status.id, status.url.as_deref())
-        },
+        |status| links.status_path(&status.account.acct, &status.id, status.url.as_deref()),
     );
     let mut item = SidebarItem::new(label, format!("{who} {verb}"), href);
     if !notification.account.avatar.is_empty() {
@@ -183,7 +199,7 @@ fn notification_item(notification: Notification) -> SidebarItem {
 }
 
 /// One account: the name people will see, the handle that identifies it.
-fn account_item(account: Account) -> SidebarItem {
+fn account_item(links: &nodus_ui::links::LinkHosts, account: Account) -> SidebarItem {
     let label = if account.display_name.trim().is_empty() {
         format!("@{}", account.acct)
     } else {
@@ -193,7 +209,7 @@ fn account_item(account: Account) -> SidebarItem {
     let mut item = SidebarItem::new(
         label,
         format!("@{}", account.acct),
-        nodus_ui::links::account_path(&account.acct),
+        links.account_path(&account.acct),
     );
     item = item.with_emojis(emojis);
     if !account.avatar.is_empty() {

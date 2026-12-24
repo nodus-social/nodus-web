@@ -21,8 +21,23 @@ mod tile;
 pub use overlay::SensitiveOverlay;
 use tile::MediaTile;
 
-/// The most tiles one grid paints. Anything beyond this is counted on the fourth tile.
+/// The most tiles a compact grid paints. Anything beyond this is counted on the fourth tile.
 pub(super) const MAX_ATTACHMENTS: usize = 4;
+
+/// How much of a status's media gallery a surface draws.
+///
+/// Timelines, profile cards and quoted posts keep the compact four-tile grid with its `+N`
+/// overflow. A status opened on its own thread page shows the whole gallery: a reader who
+/// followed the post has already chosen to read it, so hiding attachments behind a tile
+/// count would make them open the viewer just to see what they are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GalleryMode {
+    /// At most [`MAX_ATTACHMENTS`] tiles, with the rest counted on the last tile.
+    #[default]
+    Compact,
+    /// Every attachment in order, with no overflow tile.
+    Full,
+}
 
 /// One picture, in the shape a viewer needs it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,13 +103,21 @@ pub fn MediaGrid(
     /// Whether the outer status/quote reveal has already been opened.
     #[prop(default = false)]
     revealed: bool,
+    /// Whether this surface shows the whole gallery or the compact four-tile grid.
+    #[prop(default = GalleryMode::Compact)]
+    gallery: GalleryMode,
 ) -> impl IntoView {
     // Collected outside the macro: a turbofish inside `view!` ends the tag early.
     let rows = move || {
+        let limit = if gallery == GalleryMode::Full {
+            usize::MAX
+        } else {
+            MAX_ATTACHMENTS
+        };
         items
             .get()
             .into_iter()
-            .take(MAX_ATTACHMENTS)
+            .take(limit)
             .enumerate()
             .collect::<Vec<_>>()
     };
@@ -118,6 +141,7 @@ pub fn MediaGrid(
                     interactive=interactive
                     hidden=hidden
                     revealed=revealed
+                    gallery=gallery
                     on_open=on_open
                 />
             </For>

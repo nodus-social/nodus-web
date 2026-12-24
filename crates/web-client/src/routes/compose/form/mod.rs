@@ -91,7 +91,9 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
         start_from_preferences(set_visibility, set_sensitive, alive);
     }
 
+    let links = nodus_ui::links::hosts();
     let submit = Callback::new(move |()| {
+        let links = links.clone();
         let body = text.get_untracked();
         let thread = thread_mode.get_untracked();
         let layouts = if thread {
@@ -168,11 +170,8 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
                 None => None,
             };
             if let Some(status) = target {
-                let path = nodus_ui::links::status_path(
-                    &status.account.acct,
-                    &status.id,
-                    status.url.as_deref(),
-                );
+                let path =
+                    links.status_path(&status.account.acct, &status.id, status.url.as_deref());
                 router::navigate_href(&path);
             } else {
                 router::navigate(Route::Home);

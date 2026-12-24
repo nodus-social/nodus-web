@@ -15,7 +15,7 @@
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
-use crate::media_grid::Picture;
+use crate::media_grid::{GalleryMode, Picture};
 use crate::status_body::{StatusBody, StatusBodyProps};
 use crate::status_footer::{ReactionTally, StatusFooter, StatusFooterProps};
 use crate::status_header::{StatusHeader, StatusHeaderProps};
@@ -97,6 +97,9 @@ pub fn StatusCard(
     /// Why the reaction row offers no control, when the instance serves none.
     #[prop(optional_no_strip)]
     reactions_note: Option<String>,
+    /// Whether the card keeps the compact four-tile media grid or shows its whole gallery.
+    #[prop(default = GalleryMode::Compact)]
+    gallery: GalleryMode,
 ) -> impl IntoView {
     // The line and the unwrapping are one decision: a boost shows the boosted status, so the
     // wrapper contributes its author's name and nothing else.
@@ -141,6 +144,7 @@ pub fn StatusCard(
                                 interactive,
                                 revealed_init,
                                 target_language: "en".to_owned(),
+                                gallery,
                             });
                             if let Some(on_open) = on_open {
                                 view! {

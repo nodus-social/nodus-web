@@ -15,7 +15,7 @@ use leptos::prelude::*;
 use nodus_client_core::model::{MediaAttachment, Status};
 
 use crate::media::{attachments_label, has_sensitive_media};
-use crate::media_grid::Picture;
+use crate::media_grid::{GalleryMode, Picture};
 use crate::mfm;
 
 use self::permalink::StatusPermalink;
@@ -65,6 +65,9 @@ pub fn StatusBody(
     /// The language the reader wants translations in, when this browser has no preference.
     #[prop(default = "en".to_owned())]
     target_language: String,
+    /// Whether this status is compact on a feed card or opened on its own page.
+    #[prop(default = GalleryMode::Compact)]
+    gallery: GalleryMode,
 ) -> impl IntoView {
     // Per status, not global: a reader who opens one post's warning has not consented to the
     // next one, and the flag is a claim about this attachment set only.
@@ -92,15 +95,16 @@ pub fn StatusBody(
     let source = status.content_source.clone();
     let format = status.content_format.clone();
     let emojis = status.emojis.clone();
+    let links = crate::links::hosts();
     let translated_for_body = translated;
     let body_html = StoredValue::new(move || {
         if let Some(translation) = translated_for_body.get() {
-            return crate::html::prepared(&translation.content, &emojis);
+            return crate::html::prepared_with_hosts(&translation.content, &emojis, &links);
         }
         if format.as_deref() == Some("mfm") {
             mfm::render(source.as_deref().unwrap_or(&content), &emojis)
         } else {
-            crate::html::prepared(&content, &emojis)
+            crate::html::prepared_with_hosts(&content, &emojis, &links)
         }
     });
     let spoiler_text = StoredValue::new(move || {
@@ -249,7 +253,7 @@ pub fn StatusBody(
                 // Blurred *and* labelled: a blur alone leaves the reader guessing whether the
                 // hidden thing is a photo, a chart or a joke, which is worse than a warning.
                 <div class="relative overflow-hidden rounded-box">
-                    {grid(items, true, interactive, on_open_media, false)}
+                    {grid(items, true, interactive, on_open_media, false, gallery)}
                     <crate::media_grid::SensitiveOverlay
                         label=veil_label.get_value()
                         on_reveal=reveal_media
@@ -258,7 +262,7 @@ pub fn StatusBody(
             </Show>
 
             <Show when=move || has_media && !hidden()>
-                {grid(items, false, interactive, on_open_media, revealed.get())}
+                {grid(items, false, interactive, on_open_media, revealed.get(), gallery)}
             </Show>
 
             {move || {
@@ -298,6 +302,7 @@ fn grid(
     interactive: bool,
     on_open: Option<Callback<(Vec<Picture>, usize)>>,
     revealed: bool,
+    gallery: GalleryMode,
 ) -> AnyView {
     crate::media_grid::MediaGrid(crate::media_grid::MediaGridProps {
         items,
@@ -305,6 +310,7 @@ fn grid(
         interactive,
         on_open,
         revealed,
+        gallery,
     })
     .into_any()
 }

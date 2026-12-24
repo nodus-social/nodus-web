@@ -88,11 +88,8 @@ pub fn ListTimeline(
 /// forward it would have to invent one.
 fn read_only_card(status: Status, age: String) -> AnyView {
     let author_path = nodus_ui::links::account_path(&status.account.acct);
-    let thread_path = nodus_web::shared::handles::status_path(
-        &status.account.acct,
-        &status.id,
-        status.url.as_deref(),
-    );
+    let thread_path =
+        nodus_ui::links::status_path(&status.account.acct, &status.id, status.url.as_deref());
 
     StatusCard(StatusCardProps {
         status,
@@ -117,6 +114,7 @@ fn read_only_card(status: Status, age: String) -> AnyView {
         on_react: None,
         on_unreact: None,
         reactions_note: None,
+        gallery: nodus_ui::media_grid::GalleryMode::Compact,
     })
     .into_any()
 }

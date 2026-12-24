@@ -13,7 +13,7 @@ use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
 use crate::media::{attachments_label, has_sensitive_media};
-use crate::media_grid::{MediaGrid, MediaGridProps, Picture, SensitiveOverlay};
+use crate::media_grid::{GalleryMode, MediaGrid, MediaGridProps, Picture, SensitiveOverlay};
 
 /// A quoted status, drawn compactly under the quoting status's body.
 #[component]
@@ -52,10 +52,11 @@ pub fn QuoteCard(
     let content = quote.content.clone();
     let source = quote.content_source.clone().unwrap_or_default();
     let has_content = !content.trim().is_empty() || !source.trim().is_empty();
+    let links = crate::links::hosts();
     let content_html = if quote.content_format.as_deref() == Some("mfm") {
         crate::mfm::render(&source, &quote.emojis)
     } else {
-        crate::html::prepared(&content, &quote.emojis)
+        crate::html::prepared_with_hosts(&content, &quote.emojis, &links)
     };
     let attachments = quote.media_attachments.clone();
     let has_media = !attachments.is_empty();
@@ -135,6 +136,7 @@ pub fn QuoteCard(
                                         interactive,
                                         on_open: on_open_media,
                                         revealed: false,
+                                        gallery: GalleryMode::Compact,
                                     })}
                                     <SensitiveOverlay
                                         label=veil_label.get_value()
@@ -149,6 +151,7 @@ pub fn QuoteCard(
                                     interactive,
                                     on_open: on_open_media,
                                     revealed: revealed.get(),
+                                    gallery: GalleryMode::Compact,
                                 })}
                             </Show>
                         </div>

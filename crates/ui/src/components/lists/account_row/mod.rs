@@ -53,7 +53,8 @@ pub fn AccountRow(
     // value would make the first handler `FnOnce`, and a stored value is `Copy`.
     let target = StoredValue::new(href.clone());
 
-    let note = crate::html::prepared(&note, &emojis);
+    let links = crate::links::hosts();
+    let note = crate::html::prepared_with_hosts(&note, &emojis, &links);
 
     view! {
         <li class="card border border-base-300 bg-base-100 shadow-sm">

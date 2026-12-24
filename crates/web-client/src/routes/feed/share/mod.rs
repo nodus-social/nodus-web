@@ -41,13 +41,18 @@ pub(crate) async fn copy_profile_link(host: &str, acct: &str) -> Result<(), Stri
 /// `/@name/{id}` for a local author), built by [`nodus_ui::links::status_path`] from the
 /// status author and id. It opens the same thread the cards link to, and keeps the handle
 /// form in the address bar instead of sending the reader to a canonical spelling.
-pub(crate) async fn copy_post_link(acct: &str, id: &str, url: Option<&str>) -> Result<(), String> {
+pub(crate) async fn copy_post_link(
+    links: &nodus_ui::links::LinkHosts,
+    acct: &str,
+    id: &str,
+    url: Option<&str>,
+) -> Result<(), String> {
     let origin = web_sys::window()
         .ok_or_else(|| "This browser has no window.".to_owned())?
         .location()
         .origin()
         .map_err(|_| "This browser cannot build a link.".to_owned())?;
-    let path = nodus_ui::links::status_path(acct, id, url);
+    let path = links.status_path(acct, id, url);
     write_clipboard(&format!("{origin}{path}")).await
 }
 
@@ -79,6 +84,10 @@ fn profile_url(host: &str, acct: &str) -> Option<String> {
     } else {
         host
     };
-    let path = nodus_ui::links::account_path(acct);
+    let links = nodus_ui::links::LinkHosts::for_session(
+        crate::state::runtime::runtime().public_host().as_deref(),
+        Some(host),
+    );
+    let path = links.account_path(acct);
     Some(format!("https://{host}{path}"))
 }

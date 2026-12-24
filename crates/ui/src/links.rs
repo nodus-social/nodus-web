@@ -1,107 +1,243 @@
 //! In-app addresses for other people's pages.
 //!
 //! Profile and status links use the handle form readers already know from Mastodon:
-//! `/@name` and `/@name/{id}` for an account on this instance, and `/@name@server` and
-//! `/@name@server/{id}` for one anywhere else. The browser router and the server both read
-//! that form and resolve it to the canonical record, so the link stays on this origin
-//! instead of sending the reader to the account's own server.
+//! `/@name` and `/@name/{id}` for an account on the Nodus host instance, and
+//! `/@name@server` and `/@name@server/{id}` for one anywhere else. The browser router and
+//! the server both read that form and resolve it to the canonical record, so the link stays
+//! on this origin instead of sending the reader to the account's own server.
+//!
+//! A bare handle is only safe for an account that belongs to the Nodus host itself: the
+//! reader's browser resolves `/@name` through the host's own page table. An account served by
+//! another instance (the session host when signed in on a different instance, or the source
+//! instance a public page was read from) therefore needs that instance in the path. The same
+//! rule applies to an explicit `name@host` handle: a host equal to the Nodus host can be
+//! written bare, any other host must stay on the handle.
+//!
+//! [`LinkHosts`] is the one implementation of that rule. The browser and server paints put
+//! it in scope with [`provide_links`], so components such as cards, quote links and account
+//! rows cannot disagree about an address. Hand-painted server code that has no component
+//! context calls the methods on the explicit value instead.
+
+use leptos::prelude::*;
 
 /// The fragment that lands a thread on its reply composer.
 pub const REPLY_HASH: &str = "reply";
 
-/// The in-app profile path for an account handle.
+/// The two hosts that decide whether a handle link can be bare.
+///
+/// `web_host` is the Nodus instance serving this web app (the `public_host` meta value on
+/// the browser or `NODUS_INSTANCE_HOST` on the server). `source_host` is the instance the
+/// account data came from: the signed-in session's host when there is one, otherwise the
+/// public/host instance. A bare `acct` belongs to `source_host`; an explicit `acct` host is
+/// the owner unless it equals `web_host`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkHosts {
+    web_host: Option<String>,
+    source_host: Option<String>,
+}
+
+impl LinkHosts {
+    /// Builds the rule inputs from explicit hosts, trimming blanks.
+    #[must_use]
+    pub fn new(web_host: Option<&str>, source_host: Option<&str>) -> Self {
+        Self {
+            web_host: clean_host(web_host),
+            source_host: clean_host(source_host),
+        }
+    }
+
+    /// The inputs for a paint whose traffic goes through `session_host` when signed in,
+    /// and through the deployment host otherwise.
+    #[must_use]
+    pub fn for_session(web_host: Option<&str>, session_host: Option<&str>) -> Self {
+        let web_host = clean_host(web_host);
+        let source_host = clean_host(session_host).or_else(|| web_host.clone());
+        Self {
+            web_host,
+            source_host,
+        }
+    }
+
+    /// The Nodus host instance that serves the app, when known.
+    #[must_use]
+    pub fn web_host(&self) -> Option<&str> {
+        self.web_host.as_deref()
+    }
+
+    /// The instance the account data came from, when known.
+    #[must_use]
+    pub fn source_host(&self) -> Option<&str> {
+        self.source_host.as_deref()
+    }
+
+    /// The in-app profile path for an account handle.
+    ///
+    /// `acct` is what the instance returns: a bare `name` for an account local to the
+    /// source instance and `name@server` for one elsewhere. A leading `@` is decoration,
+    /// not part of the handle.
+    #[must_use]
+    pub fn account_path(&self, acct: &str) -> String {
+        let (name, host) = self.split_handle(acct);
+        let mut path = String::from("/@");
+        path.push_str(&encode_segment(name));
+        if let Some(host) = host {
+            path.push('@');
+            path.push_str(&encode_segment(&host));
+        }
+        path
+    }
+
+    /// The in-app path for a status: `/@name@host/{id}` for a remote author and
+    /// `/@name/{id}` for one owning the Nodus host.
+    ///
+    /// When `acct` is empty or names no usable account, the status's own permalink `url`
+    /// supplies the instance for the legacy `/status/{host}/{id}` fallback, or
+    /// `/status/{id}` when that is unknown too.
+    #[must_use]
+    pub fn status_path(&self, acct: &str, id: &str, url: Option<&str>) -> String {
+        let id = encode_segment(id.trim());
+        let acct = acct.trim().trim_start_matches('@');
+        let raw_name = acct
+            .split_once('@')
+            .map_or(acct.trim(), |(name, _)| name.trim());
+        if !raw_name.is_empty() {
+            let (name, host) = self.split_handle(acct);
+            let mut path = String::from("/@");
+            path.push_str(&encode_segment(name));
+            if let Some(host) = host {
+                path.push('@');
+                path.push_str(&encode_segment(&host));
+            }
+            path.push('/');
+            path.push_str(&id);
+            return path;
+        }
+        match url.and_then(host_of_url).or(self.source_host.as_deref()) {
+            Some(host) => format!("/status/{}/{id}", encode_segment(host)),
+            None => format!("/status/{id}"),
+        }
+    }
+
+    /// The name and the host that must appear in the path, if any.
+    fn split_handle<'a>(&self, acct: &'a str) -> (&'a str, Option<String>) {
+        let acct = acct.trim().trim_start_matches('@');
+        let (name, explicit_host) = match acct.split_once('@') {
+            Some((name, host)) => (name.trim(), clean_host(Some(host))),
+            None => (acct.trim(), None),
+        };
+        let owner = explicit_host
+            .as_deref()
+            .map(str::to_owned)
+            .or_else(|| self.source_host.clone());
+        let host = owner.filter(|host| {
+            !self
+                .web_host
+                .as_deref()
+                .is_some_and(|web| same_host(web, host))
+        });
+        (name, host)
+    }
+}
+
+/// The link hosts in scope, or the empty legacy rule when no paint provided any.
+#[must_use]
+pub fn hosts() -> LinkHosts {
+    use_context::<LinkHosts>().unwrap_or_default()
+}
+
+/// Put the link hosts in scope for the component tree below.
+///
+/// A context rather than a prop because cards, quotes, body mentions and account rows are
+/// nested many levels deep and both paints must resolve the same address from the same
+/// values. The server provides it from the request's session and deployment host; the
+/// browser provides the same host and its live session.
+pub fn provide_links(hosts: LinkHosts) {
+    provide_context(hosts);
+}
+
+/// The in-app profile path for an account handle, using the hosts in scope.
 ///
 /// `acct` is what the instance returns: `name` for an account on the reading instance and
 /// `name@server` for one elsewhere. A leading `@` is decoration, not part of the handle.
 #[must_use]
 pub fn account_path(acct: &str) -> String {
-    account_path_for(acct, None)
+    hosts().account_path(acct)
 }
 
-/// The in-app profile path for `acct`, qualifying a bare name with `local_host`.
+/// The in-app profile path for `acct`, qualifying a bare name with the explicit source
+/// host unless that host is the Nodus host instance.
 ///
-/// The host is used only when `acct` does not already name its own server. A local account
-/// has no host in its `acct`, so a caller that knows which instance the page belongs to can
-/// hand that in and get `/@name@server`; without it the path is the bare `/@name`.
+/// The explicit host is used only when `acct` does not already name its own server. A local
+/// account has no host in its `acct`, so a caller that knows which instance the page came
+/// from can hand that in; the Nodus host still decides whether the link can be bare.
 #[must_use]
-pub fn account_path_for(acct: &str, local_host: Option<&str>) -> String {
-    let acct = acct.trim().trim_start_matches('@');
-    let (name, host) = match acct.split_once('@') {
-        Some((name, host)) => (name.trim(), Some(host.trim())),
-        None => (acct.trim(), None),
-    };
-    let host = host
-        .map(|host| host.trim_start_matches('@'))
-        .filter(|host| !host.is_empty())
-        .or_else(|| {
-            local_host
-                .map(|host| host.trim().trim_start_matches('@'))
-                .filter(|host| !host.is_empty())
-        });
-
-    let mut path = String::from("/@");
-    path.push_str(&encode_segment(name));
-    if let Some(host) = host {
-        path.push('@');
-        path.push_str(&encode_segment(host));
+pub fn account_path_for(acct: &str, source_host: Option<&str>) -> String {
+    let mut hosts = hosts();
+    if let Some(host) = clean_host(source_host) {
+        hosts.source_host = Some(host);
     }
-    path
+    hosts.account_path(acct)
 }
 
-/// The in-app path for a status: `/@name@host/{id}` for a remote author and `/@name/{id}`
-/// for a local one.
+/// The in-app path for a status, using the hosts in scope.
 ///
 /// `acct` is the author's handle as the instance returns it: a bare `name` for an account
-/// on this instance and `name@server` for one elsewhere. A leading `@` is decoration, not
-/// part of the handle. When `acct` is empty or names no usable account, the status's own
-/// permalink `url` supplies the instance for the legacy `/status/{host}/{id}` fallback, or
-/// `/status/{id}` when that is unknown too.
+/// on the reading instance and `name@server` for one elsewhere. A leading `@` is decoration,
+/// not part of the handle.
 #[must_use]
 pub fn status_path(acct: &str, id: &str, url: Option<&str>) -> String {
-    status_path_for(acct, id, None, url)
+    hosts().status_path(acct, id, url)
 }
 
-/// The in-app status path for `acct`, qualifying a bare local name with `local_host`.
-///
-/// A public page read from `local_host` names that instance so a bare account there keeps
-/// its link on the instance the page came from (`/@name@host/{id}`). Status links on the
-/// reader's own instance pass no host, leaving a local account at `/@name/{id}`.
+/// The in-app status path for `acct`, qualifying a bare name with `source_host` unless it
+/// is the Nodus host instance.
 #[must_use]
 pub fn status_path_for(
     acct: &str,
     id: &str,
-    local_host: Option<&str>,
+    source_host: Option<&str>,
     url: Option<&str>,
 ) -> String {
-    let id = encode_segment(id.trim());
-    let acct = acct.trim().trim_start_matches('@');
-    let (name, host) = match acct.split_once('@') {
-        Some((name, host)) => (name.trim(), Some(host.trim())),
-        None => (acct.trim(), None),
-    };
-    let host = host
-        .map(|host| host.trim_start_matches('@'))
-        .filter(|host| !host.is_empty())
-        .or_else(|| {
-            local_host
-                .map(|host| host.trim().trim_start_matches('@'))
-                .filter(|host| !host.is_empty())
-        });
-    if !name.is_empty() {
-        let mut path = String::from("/@");
-        path.push_str(&encode_segment(name));
-        if let Some(host) = host {
-            path.push('@');
-            path.push_str(&encode_segment(host));
+    let mut hosts = hosts();
+    if let Some(host) = clean_host(source_host) {
+        hosts.source_host = Some(host);
+    }
+    hosts.status_path(acct, id, url)
+}
+
+/// Whether two instance spellings name the same host, ignoring case, a scheme, a path and a
+/// transport port.
+#[must_use]
+pub fn same_host(left: &str, right: &str) -> bool {
+    match (host_key(left), host_key(right)) {
+        (Some(left), Some(right)) => left == right,
+        _ => false,
+    }
+}
+
+fn clean_host(host: Option<&str>) -> Option<String> {
+    let host = host?.trim();
+    let host = host.trim_start_matches('@');
+    let host = host.split_once("://").map_or(host, |(_, rest)| rest);
+    let host = host.split(['/', '?', '#']).next().unwrap_or(host);
+    let host = host.trim().trim_end_matches('/');
+    (!host.is_empty()).then(|| host.to_owned())
+}
+
+fn host_key(host: &str) -> Option<String> {
+    let host = clean_host(Some(host))?;
+    let host = match host.rsplit_once(':') {
+        Some((name, port))
+            if !name.is_empty()
+                && !name.contains(':')
+                && !port.is_empty()
+                && port.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            name.to_owned()
         }
-        path.push('/');
-        path.push_str(&id);
-        return path;
-    }
-    match url.and_then(host_of_url).or(host) {
-        Some(host) => format!("/status/{}/{id}", encode_segment(host)),
-        None => format!("/status/{id}"),
-    }
+        _ => host,
+    };
+    Some(host.to_ascii_lowercase())
 }
 
 /// The instance an absolute `url` names: `https://example.social/@ada/1` -> `example.social`.
@@ -155,7 +291,11 @@ fn encode_segment(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{account_path, account_path_for, status_path, status_path_for};
+    use leptos::prelude::Owner;
+
+    use super::{
+        LinkHosts, account_path, account_path_for, provide_links, status_path, status_path_for,
+    };
 
     #[test]
     fn local_and_remote_handles_become_mastodon_paths() {
@@ -244,5 +384,59 @@ mod tests {
         );
         assert_eq!(account_path_for("ada", Some("  ")), "/@ada");
         assert_eq!(account_path_for("ada", None), "/@ada");
+    }
+
+    #[test]
+    fn host_accounts_stay_bare_when_the_session_is_on_the_web_host() {
+        let hosts = LinkHosts::for_session(Some("nodus.test"), Some("nodus.test"));
+        assert_eq!(hosts.account_path("ada"), "/@ada");
+        assert_eq!(hosts.account_path("ada@NODUS.test"), "/@ada");
+        assert_eq!(hosts.account_path("bob@remote.test"), "/@bob@remote.test");
+        assert_eq!(hosts.status_path("ada", "10", None), "/@ada/10");
+        assert_eq!(hosts.status_path("ada@nodus.test", "10", None), "/@ada/10");
+        assert_eq!(
+            hosts.status_path("bob@remote.test", "10", None),
+            "/@bob@remote.test/10"
+        );
+    }
+
+    #[test]
+    fn signed_out_links_use_the_host_instance_for_bare_accounts() {
+        let hosts = LinkHosts::for_session(Some("nodus.test"), None);
+        assert_eq!(hosts.account_path("ada"), "/@ada");
+        assert_eq!(hosts.account_path("ada@nodus.test"), "/@ada");
+        assert_eq!(hosts.account_path("bob@remote.test"), "/@bob@remote.test");
+        assert_eq!(hosts.status_path("ada", "10", None), "/@ada/10");
+    }
+
+    #[test]
+    fn a_remote_session_qualifies_its_local_accounts_but_not_the_web_host() {
+        let hosts = LinkHosts::for_session(Some("nodus.test"), Some("remote.test"));
+        assert_eq!(hosts.account_path("ada"), "/@ada@remote.test");
+        assert_eq!(hosts.status_path("ada", "10", None), "/@ada@remote.test/10");
+        assert_eq!(hosts.account_path("ada@remote.test"), "/@ada@remote.test");
+        assert_eq!(hosts.account_path("ada@nodus.test"), "/@ada");
+        assert_eq!(hosts.status_path("ada@nodus.test", "10", None), "/@ada/10");
+        assert_eq!(hosts.account_path("bob@other.test"), "/@bob@other.test");
+    }
+
+    #[test]
+    fn host_comparison_ignores_port_case_and_scheme() {
+        let hosts = LinkHosts::for_session(Some("https://Nodus.test:18443/"), Some("nodus.test"));
+        assert_eq!(hosts.account_path("ada"), "/@ada");
+        let remote = LinkHosts::for_session(Some("nodus.test"), Some("remote.test:8443"));
+        assert_eq!(remote.account_path("ada"), "/@ada@remote.test:8443");
+    }
+
+    #[test]
+    fn the_provided_context_drives_the_free_functions() {
+        Owner::new().with(|| {
+            provide_links(LinkHosts::for_session(
+                Some("nodus.test"),
+                Some("remote.test"),
+            ));
+            assert_eq!(account_path("ada"), "/@ada@remote.test");
+            assert_eq!(status_path("ada", "7", None), "/@ada@remote.test/7");
+        });
     }
 }

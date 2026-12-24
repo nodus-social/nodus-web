@@ -15,7 +15,7 @@
 use crate::pages::settings::form::{ProfileField, is_link};
 use crate::pages::settings::migration::MovedTarget;
 use leptos::prelude::*;
-use nodus_client_core::model::{Account, Relationship, Status};
+use nodus_client_core::model::{Account, CustomEmoji, Relationship, Status};
 use nodus_ui::session_style::PublishedStyle;
 
 use crate::components::CardRenderer;
@@ -142,7 +142,9 @@ pub fn ProfilePage(
     // text would show a reader the tags instead of the links, and `inner_html` is safe once
     // filtered through the shared allowlist. The account's custom emoji expand in the bio's
     // text nodes. An empty note draws no paragraph rather than an empty one.
-    let bio = nodus_ui::html::prepared(&account.note, &account.emojis);
+    let links = nodus_ui::links::hosts();
+    let bio = nodus_ui::html::prepared_with_hosts(&account.note, &account.emojis, &links);
+    let field_emojis = account.emojis.clone();
     let has_bio = !bio.is_empty();
     let header = nodus_ui::picture::banner(&account.header);
     let header_still = nodus_ui::picture::banner_still(&account.header);
@@ -193,7 +195,7 @@ pub fn ProfilePage(
     let rows = move || statuses.get();
     let custom = card;
     let render = move |status: Status| match custom.as_ref() {
-        Some(card) => card(status),
+        Some(card) => card(status, nodus_ui::media_grid::GalleryMode::Compact),
         None => default_card(status, age_of),
     };
     let list = show_statuses.then(|| {
@@ -268,7 +270,7 @@ pub fn ProfilePage(
                                 ></p>
                             }
                         })}
-                    {fields.map(metadata)}
+                    {fields.map(|fields| metadata(fields, field_emojis))}
                     <Show when=move || show_verbs>
                         <div class="flex flex-wrap items-center gap-2">
                             {verb(follow, "btn btn-primary btn-sm", follow_on, target, on_follow, ready)}
@@ -360,11 +362,20 @@ fn face(
 /// The block is absent when there are no rows, and each value is a `rel="me"` link only
 /// when it is one: the mark says the instance verified a link, so a tick beside a sentence
 /// would be a claim about something the instance never checked.
-fn metadata(fields: Signal<Vec<ProfileField>>) -> AnyView {
+fn metadata(fields: Signal<Vec<ProfileField>>, emojis: Vec<CustomEmoji>) -> AnyView {
+    let emojis = StoredValue::new(emojis);
     view! {
         <Show when=move || !fields.get().is_empty()>
             <dl class="mt-2 flex flex-col gap-1 text-sm">
-                {move || fields.get().into_iter().map(metadata_row).collect_view()}
+                {move || {
+                    fields
+                        .get()
+                        .into_iter()
+                        .map(|field| {
+                            emojis.with_value(|emojis| metadata_row(field, emojis))
+                        })
+                        .collect_view()
+                }}
             </dl>
         </Show>
     }
@@ -372,13 +383,26 @@ fn metadata(fields: Signal<Vec<ProfileField>>) -> AnyView {
 }
 
 /// One metadata row: the label, then the value and the instance's verdict on it.
-fn metadata_row(field: ProfileField) -> AnyView {
+///
+/// Both halves are plain text from the account, so they go through [`crate::EmojiText`]:
+/// known shortcodes expand to the account's own emoji image, unknown shortcodes stay text,
+/// and markup in either half is escaped rather than becoming element structure. A linked
+/// value keeps the safe anchor and puts the expanded text inside it.
+fn metadata_row(field: ProfileField, emojis: &[CustomEmoji]) -> AnyView {
     let value = field.value.trim().to_owned();
     let linked = is_link(&value);
+    let name = field.name;
+    let value_emojis = emojis.to_vec();
+    let name_emojis = emojis.to_vec();
     let shown = if linked {
-        view! { <a class="link" rel="me" href=value.clone()>{value.clone()}</a> }.into_any()
+        view! {
+            <a class="link" rel="me" href=value.clone()>
+                <crate::EmojiText text=value.clone() emojis=value_emojis/>
+            </a>
+        }
+        .into_any()
     } else {
-        view! { <span>{value.clone()}</span> }.into_any()
+        view! { <crate::EmojiText text=value.clone() emojis=value_emojis/> }.into_any()
     };
     let mark = field.verified_at.is_some().then(|| {
         view! {
@@ -389,7 +413,9 @@ fn metadata_row(field: ProfileField) -> AnyView {
     });
     view! {
         <div class="flex gap-2">
-            <dt class="shrink-0 font-semibold">{field.name}</dt>
+            <dt class="shrink-0 font-semibold">
+                <crate::EmojiText text=name emojis=name_emojis/>
+            </dt>
             <dd class="min-w-0 break-all">{shown}{mark}</dd>
         </div>
     }
@@ -626,6 +652,86 @@ mod tests {
         account.header = String::new();
         let html = render_profile(account);
         assert!(html.contains("loading=\"eager\""), "{html}");
+    }
+
+    fn render_profile_with_fields(
+        account: Account,
+        fields: Vec<crate::pages::settings::form::ProfileField>,
+    ) -> String {
+        Owner::new().with(|| {
+            let statuses = Signal::derive(Vec::new);
+            ProfilePage(ProfilePageProps {
+                account,
+                relationship: None,
+                statuses,
+                show_statuses: false,
+                tabs: None,
+                after: None,
+                card: None,
+                age_of: None,
+                on_follow: None,
+                on_mute: None,
+                on_block: None,
+                on_avatar: None,
+                show_verbs: false,
+                fields: Some(Signal::derive(move || fields.clone())),
+                owner: false,
+                banners: None,
+            })
+            .to_html()
+        })
+    }
+
+    #[test]
+    fn profile_fields_draw_account_emojis_and_keep_unknown_shortcodes_as_text() {
+        let mut account = account_with_picture();
+        account.acct = "ayanepuna@misskey.io".to_owned();
+        account.emojis = vec![
+            nodus_client_core::model::CustomEmoji {
+                shortcode: "pixiv".to_owned(),
+                url: "https://cdn.test/pixiv.png".to_owned(),
+                static_url: None,
+            },
+            nodus_client_core::model::CustomEmoji {
+                shortcode: "booth_logo".to_owned(),
+                url: "https://cdn.test/booth.png".to_owned(),
+                static_url: None,
+            },
+        ];
+        let fields = vec![
+            crate::pages::settings::form::ProfileField {
+                name: ":pixiv:".to_owned(),
+                value: "https://pixiv.net/users/1".to_owned(),
+                verified_at: None,
+            },
+            crate::pages::settings::form::ProfileField {
+                name: ":booth_logo:".to_owned(),
+                value: ":unicode_1d54f_bg_black:".to_owned(),
+                verified_at: None,
+            },
+            crate::pages::settings::form::ProfileField {
+                name: "<b>Not markup</b>".to_owned(),
+                value: "plain :missing:".to_owned(),
+                verified_at: None,
+            },
+        ];
+        let html = render_profile_with_fields(account, fields);
+        assert!(
+            html.contains("src=\"https://cdn.test/pixiv.png\""),
+            "{html}"
+        );
+        assert!(
+            html.contains("src=\"https://cdn.test/booth.png\""),
+            "{html}"
+        );
+        assert!(
+            html.contains("href=\"https://pixiv.net/users/1\""),
+            "{html}"
+        );
+        assert!(html.contains(":unicode_1d54f_bg_black:"), "{html}");
+        assert!(html.contains(":missing:"), "{html}");
+        assert!(!html.contains("<b>Not markup</b>"), "{html}");
+        assert!(html.contains("&lt;b&gt;Not markup&lt;/b&gt;"), "{html}");
     }
 
     #[test]

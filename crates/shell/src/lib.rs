@@ -404,7 +404,7 @@ mod tests {
     }
 
     fn card() -> CardRenderer {
-        Arc::new(|_status| view! { <p>"card"</p> }.into_any())
+        Arc::new(|_status, _gallery| view! { <p>"card"</p> }.into_any())
     }
 
     fn seed() -> ShellSeed {

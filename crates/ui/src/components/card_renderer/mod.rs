@@ -3,6 +3,8 @@
 use leptos::prelude::AnyView;
 use nodus_client_core::model::Status;
 
+use crate::media_grid::GalleryMode;
+
 /// Paints one status inside a list the page owns.
 ///
 /// The seam exists because the two paints disagree about what a post *is*, and only about that:
@@ -11,5 +13,7 @@ use nodus_client_core::model::Status;
 /// Load more; this decides the body of each `<li>`.
 ///
 /// `Fn`, not `FnOnce`: a list repaints. Take the status by value — a card that borrowed would
-/// make every caller's signal read outlive the row.
-pub type CardRenderer = std::sync::Arc<dyn Fn(Status) -> AnyView + Send + Sync>;
+/// make every caller's signal read outlive the row. The [`GalleryMode`] is the surface's
+/// media variant: lists keep compact cards, while an opened thread passes [`GalleryMode::Full`]
+/// so the focused post and its conversation show every attachment.
+pub type CardRenderer = std::sync::Arc<dyn Fn(Status, GalleryMode) -> AnyView + Send + Sync>;

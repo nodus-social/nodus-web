@@ -7,7 +7,7 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nodus_client_core::model::Status;
-use nodus_ui::media_grid::Picture;
+use nodus_ui::media_grid::{GalleryMode, Picture};
 use nodus_ui::status_body::StatusBody as SharedBody;
 
 use super::sensitive;
@@ -17,7 +17,13 @@ use crate::state::bridge::{actions, feature};
 
 /// Content, media and poll of one status.
 #[component]
-pub fn StatusBody(shown: ReadSignal<Status>, set_shown: WriteSignal<Status>) -> impl IntoView {
+pub fn StatusBody(
+    shown: ReadSignal<Status>,
+    set_shown: WriteSignal<Status>,
+    /// Whether the gallery is the compact grid or the opened thread's full gallery.
+    #[prop(default = GalleryMode::Compact)]
+    gallery: GalleryMode,
+) -> impl IntoView {
     let (error, set_error) = signal(None::<String>);
     let alive = Alive::new();
     // The gallery position is the driver's business, so the shared grid only reports the
@@ -52,6 +58,7 @@ pub fn StatusBody(shown: ReadSignal<Status>, set_shown: WriteSignal<Status>) -> 
                     on_open_quote=on_open_quote
                     on_vote=(polls.get() && !own).then_some(on_vote)
                     revealed_init=revealed
+                    gallery=gallery
                 />
             }
         }}

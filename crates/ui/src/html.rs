@@ -14,6 +14,8 @@
 
 use lol_html::html_content::ContentType;
 use lol_html::{RewriteStrSettings, doc_comments, doc_text, doctype, element, rewrite_str};
+
+use crate::links::LinkHosts;
 use nodus_client_core::model::{
     Account, Conversation, CustomEmoji, Notification, SearchResults, Status,
 };
@@ -179,6 +181,23 @@ fn local_role_href(href: &str, mention: bool, hashtag: bool) -> Option<String> {
         }
     }
     None
+}
+
+/// Writes a mention path with the link hosts in scope, preserving query and fragment.
+///
+/// The path may already carry an explicit host (from a remote `https://server/@name`
+/// link), or be a bare in-origin `/@name` that belongs to the source instance the body
+/// came from. Anything that is not a single-segment mention handle is left untouched.
+fn rewrite_mention_href(href: &str, hosts: &LinkHosts) -> String {
+    let (path, suffix) = url_path_and_suffix(href);
+    let Some(handle) = path.strip_prefix("/@") else {
+        return href.to_owned();
+    };
+    let handle = handle.trim_end_matches('/');
+    if handle.is_empty() || handle.contains('/') {
+        return href.to_owned();
+    }
+    format!("{}{suffix}", hosts.account_path(handle))
 }
 
 /// Marks a sanitised anchor as a mention or a hashtag so the theme can style it.
@@ -422,6 +441,16 @@ fn find_unclosed_tag_start(html: &str) -> Option<usize> {
 /// still readable, and reading beats a blank card.
 #[must_use]
 pub fn body(html: &str) -> String {
+    body_with_hosts(html, &LinkHosts::default())
+}
+
+/// Sanitises a body and writes its mention links with the host rule in scope.
+///
+/// The sanitiser keeps the handle form on this origin. This pass then applies the same
+/// `LinkHosts` rule the cards use: a bare `/@name` from a different source instance is
+/// qualified with that instance, while a mention of the Nodus host itself can stay bare.
+#[must_use]
+pub fn body_with_hosts(html: &str, hosts: &LinkHosts) -> String {
     let settings = RewriteStrSettings {
         document_content_handlers: vec![
             doctype!(|doctype| {
@@ -467,16 +496,19 @@ pub fn body(html: &str) -> String {
                     let class = el.get_attribute("class").unwrap_or_default();
                     let (mention, hashtag) = link_role(&class, &decoded);
                     let rewritten = local_role_href(&decoded, mention, hashtag);
-                    if let Some(local) = rewritten.as_deref()
-                        && local != decoded.as_str()
-                    {
-                        let _ = el.set_attribute("href", &escape(local));
+                    let candidate = rewritten.as_deref().unwrap_or(decoded.as_str());
+                    let target = if mention && is_internal_path(candidate) {
+                        rewrite_mention_href(candidate, hosts)
+                    } else {
+                        candidate.to_owned()
+                    };
+                    if target != decoded {
+                        let _ = el.set_attribute("href", &escape(&target));
                     }
-                    let target = rewritten.as_deref().unwrap_or(decoded.as_str());
                     // A link out of this page opens in its own tab, and says so. Internal
                     // paths are this app's own screens, so they keep in-app routing.
                     let _ = el.set_attribute("rel", "nofollow noopener noreferrer");
-                    if is_internal_path(target) {
+                    if is_internal_path(&target) {
                         el.remove_attribute("target");
                     } else {
                         let _ = el.set_attribute("target", "_blank");
@@ -519,7 +551,13 @@ pub fn body(html: &str) -> String {
 /// Sanitises a status body and expands the custom emoji the status declares in text nodes.
 #[must_use]
 pub fn prepared(content: &str, emojis: &[CustomEmoji]) -> String {
-    with_emojis(&body(content), emojis)
+    prepared_with_hosts(content, emojis, &LinkHosts::default())
+}
+
+/// Sanitises a body, writes mention links with the hosts in scope, and expands custom emoji.
+#[must_use]
+pub fn prepared_with_hosts(content: &str, emojis: &[CustomEmoji], hosts: &LinkHosts) -> String {
+    with_emojis(&body_with_hosts(content, hosts), emojis)
 }
 
 /// Escapes plain text and expands the custom emoji its author declared.
@@ -1045,6 +1083,30 @@ mod tests {
             safe.contains("href=\"https://example.com/search?a=1&amp;b=2\""),
             "{safe}"
         );
+    }
+
+    #[test]
+    fn mention_links_follow_the_host_rule() {
+        let remote_session = LinkHosts::for_session(Some("nodus.test"), Some("remote.test"));
+        let local = body_with_hosts(
+            "<p><a class=\"mention\" href=\"/@ada\">@ada</a> <a href=\"https://remote.test/@bob\">@bob</a></p>",
+            &remote_session,
+        );
+        assert!(local.contains("href=\"/@ada@remote.test\""), "{local}");
+        assert!(local.contains("href=\"/@bob@remote.test\""), "{local}");
+
+        let host = body_with_hosts(
+            "<p><a href=\"https://nodus.test/@ada\">@ada</a></p>",
+            &remote_session,
+        );
+        assert!(host.contains("href=\"/@ada\""), "{host}");
+        assert!(!host.contains("href=\"/@ada@nodus.test\""), "{host}");
+
+        let remote = body_with_hosts(
+            "<p><a href=\"https://other.test/@bob\">@bob</a></p>",
+            &remote_session,
+        );
+        assert!(remote.contains("href=\"/@bob@other.test\""), "{remote}");
     }
 
     #[test]

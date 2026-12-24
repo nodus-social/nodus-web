@@ -25,14 +25,16 @@ pub(super) fn ShareButton(
 ) -> impl IntoView {
     let alive = Alive::new();
     let (copied, set_copied) = signal(false);
+    let links = nodus_ui::links::hosts();
 
     let copy = move || {
         let status = shown.get_untracked();
         let acct = status.account.acct;
         let id = status.id;
         let url = status.url;
+        let links = links.clone();
         spawn_local(async move {
-            match share::copy_post_link(&acct, &id, url.as_deref()).await {
+            match share::copy_post_link(&links, &acct, &id, url.as_deref()).await {
                 Ok(()) => {
                     set_error.set(None);
                     alive.if_alive(|| set_copied.set(true));

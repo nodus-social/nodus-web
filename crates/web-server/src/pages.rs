@@ -17,15 +17,22 @@ use crate::{PAGE, document, runtime::StaticRuntime};
 
 /// The server's card painter: it has a status and needs the component's HTML.
 fn card() -> nodus_ui::components::card_renderer::CardRenderer {
-    std::sync::Arc::new(|status: nodus_client_core::model::Status| card_view_for(&status))
+    std::sync::Arc::new(
+        |status: nodus_client_core::model::Status, gallery: nodus_ui::media_grid::GalleryMode| {
+            card_view_for(&status, gallery)
+        },
+    )
 }
 
-fn card_view_for(status: &nodus_client_core::model::Status) -> leptos::prelude::AnyView {
+fn card_view_for(
+    status: &nodus_client_core::model::Status,
+    gallery: nodus_ui::media_grid::GalleryMode,
+) -> leptos::prelude::AnyView {
     use leptos::prelude::IntoAny;
     use leptos::tachys::html::element::InnerHtmlAttribute as _;
 
     leptos::html::div()
-        .inner_html(crate::rows::status_card(status))
+        .inner_html(crate::rows::status_card_with_gallery(status, gallery))
         .into_any()
 }
 
@@ -36,9 +43,49 @@ fn card_view_for(status: &nodus_client_core::model::Status) -> leptos::prelude::
 /// the component inside `Owner::new().with(..)` is what keeps that answer non-empty —
 /// `painted(Page(props))` would build the page before the owner exists and panic with
 /// "no reactive owner" the first time a list had a row in it.
+#[cfg(test)]
 fn painted<V: leptos::IntoView>(view: impl FnOnce() -> V) -> String {
+    painted_with_web(document::instance_host().as_deref(), None, None, view)
+}
+
+/// Paints with the deployment host and source instance supplied explicitly.
+///
+/// `source_host` is the instance the account data was read from: the session host for a
+/// signed-in paint or the public page's host for an unsigned one. `reader` supplies the
+/// signed-in session host when there is one.
+fn painted_for<R: leptos::IntoView>(
+    reader: Option<&document::Reader>,
+    source_host: Option<&str>,
+    view: impl FnOnce() -> R,
+) -> String {
+    painted_with_web(
+        document::instance_host().as_deref(),
+        reader,
+        source_host,
+        view,
+    )
+}
+
+fn painted_with_web<V: leptos::IntoView>(
+    web_host: Option<&str>,
+    reader: Option<&document::Reader>,
+    source_host: Option<&str>,
+    view: impl FnOnce() -> V,
+) -> String {
     crate::prepare_render();
-    Owner::new().with(|| view().to_html())
+    Owner::new().with(|| {
+        document::provide_links_for_web(web_host, reader, source_host);
+        view().to_html()
+    })
+}
+
+/// Paints with an explicit Nodus host so a test can pin the link rule without env.
+fn painted_with_web_host<V: leptos::IntoView>(
+    web_host: Option<&str>,
+    source_host: Option<&str>,
+    view: impl FnOnce() -> V,
+) -> String {
+    painted_with_web(web_host, None, source_host, view)
 }
 
 /// Renders a shell paint with `reader`'s capability answer in scope.
@@ -92,7 +139,9 @@ fn render_shell_pages_with_style(
     let viewer = reader.account_id.clone();
     let body = painted_shell(&reader, || {
         let card: nodus_ui::components::card_renderer::CardRenderer =
-            Arc::new(move |status| crate::rows::status_card_view(&status, Some(&viewer)));
+            Arc::new(move |status, gallery| {
+                crate::rows::status_card_view(&status, Some(&viewer), gallery)
+            });
         nodus_shell::ShellPage(nodus_shell::ShellPageProps {
             seed: seed.clone(),
             runtime,
@@ -159,24 +208,72 @@ pub(crate) fn render_thread_with_style(
     for descendant in &mut context.descendants {
         nodus_ui::html::sanitize_status(descendant);
     }
-    let path =
-        nodus_ui::links::status_path(&status.account.acct, &status.id, status.url.as_deref());
     let reader = document::Reader::of_handle(acct);
+    render_thread_for_reader(assets, staff, &reader, &status, &context, style, None)
+}
+
+/// The signed-in thread paint with an explicit Nodus host for a test.
+#[cfg(test)]
+fn render_thread_for_web(
+    assets: &document::Assets,
+    web_host: Option<&str>,
+    acct: &str,
+    staff: bool,
+    status: &nodus_client_core::model::Status,
+    context: &nodus_client_core::model::Context,
+    style: Option<&SessionStyle>,
+) -> String {
+    let reader = document::Reader::of_handle(acct);
+    render_thread_for_reader(assets, staff, &reader, status, context, style, web_host)
+}
+
+fn render_thread_for_reader(
+    assets: &document::Assets,
+    staff: bool,
+    reader: &document::Reader,
+    status: &nodus_client_core::model::Status,
+    context: &nodus_client_core::model::Context,
+    style: Option<&SessionStyle>,
+    web_host: Option<&str>,
+) -> String {
+    let web_host = web_host.map(str::to_owned).or_else(document::instance_host);
+    let hosts = document::link_hosts_for(web_host.as_deref(), Some(reader), None);
+    let path = hosts.status_path(&status.account.acct, &status.id, status.url.as_deref());
+    let reader = reader.clone();
     // The authenticated page is painted for this reader: a sessionless runtime would make
     // the thread screen fall back to the host form and omit `#reply` entirely.
     let runtime = StaticRuntime::thread_for(&reader, status.clone(), context.clone());
-    let inner = painted_shell(&reader, || {
-        nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
-            runtime,
-            route: Route::Thread {
-                host: String::new(),
-                id: status.id.clone(),
-            },
-            card: card(),
-            header: None,
-            banner: None,
+    let inner = if web_host.is_none() {
+        painted_shell(&reader, || {
+            nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
+                runtime,
+                route: Route::Thread {
+                    host: String::new(),
+                    id: status.id.clone(),
+                },
+                card: card(),
+                header: None,
+                banner: None,
+            })
         })
-    });
+    } else {
+        use leptos::prelude::RenderHtml as _;
+
+        crate::prepare_render();
+        document::with_serves_for_web(web_host.as_deref(), Some(&reader), |_| {
+            nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
+                runtime,
+                route: Route::Thread {
+                    host: String::new(),
+                    id: status.id.clone(),
+                },
+                card: card(),
+                header: None,
+                banner: None,
+            })
+            .to_html()
+        })
+    };
     let island = serde_json::json!({
         "kind": "thread",
         "status": status,
@@ -455,7 +552,8 @@ pub fn render_account_with_style(
         statuses.clone(),
         cursor.map(std::borrow::ToOwned::to_owned),
     );
-    let painted = painted(|| {
+    let source_host = nodus_web::shared::handles::host_of_acct(acct).map(str::to_owned);
+    let painted = painted_for(None, source_host.as_deref(), || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime,
             route: Route::Account(account.id.clone()),
@@ -542,7 +640,9 @@ fn render_notifications_with_style(
     let viewer = reader.account_id.clone();
     let body = painted_shell(&reader, || {
         let card: nodus_ui::components::card_renderer::CardRenderer =
-            Arc::new(move |status| crate::rows::status_card_view(&status, Some(&viewer)));
+            Arc::new(move |status, gallery| {
+                crate::rows::status_card_view(&status, Some(&viewer), gallery)
+            });
         nodus_shell::ShellPage(nodus_shell::ShellPageProps {
             seed: seed.clone(),
             runtime,
@@ -1068,7 +1168,8 @@ pub(crate) async fn read_search(
         )],
         [("q".to_owned(), query.clone())],
     );
-    let inner = painted(|| {
+    let source_host = nodus_web::shared::handles::host_of_acct(acct).map(str::to_owned);
+    let inner = painted_for(None, source_host.as_deref(), || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime,
             route: Route::Search,
@@ -1132,6 +1233,25 @@ pub fn render_public_thread(
     assets: &document::Assets,
     host: &str,
     id: &str,
+    status: nodus_client_core::model::Status,
+    context: nodus_client_core::model::Context,
+) -> String {
+    render_public_thread_with_web(
+        assets,
+        document::instance_host().as_deref(),
+        host,
+        id,
+        status,
+        context,
+    )
+}
+
+/// The public thread paint with an explicit Nodus host for a test.
+pub(crate) fn render_public_thread_with_web(
+    assets: &document::Assets,
+    web_host: Option<&str>,
+    host: &str,
+    id: &str,
     mut status: nodus_client_core::model::Status,
     mut context: nodus_client_core::model::Context,
 ) -> String {
@@ -1142,20 +1262,19 @@ pub fn render_public_thread(
     for descendant in &mut context.descendants {
         nodus_ui::html::sanitize_status(descendant);
     }
-    let path = nodus_ui::links::status_path_for(
+    let path = document::link_hosts_for(web_host, None, Some(host)).status_path(
         &status.account.acct,
         id,
-        Some(host),
         status.url.as_deref(),
     );
-    let inner = painted(|| {
+    let inner = painted_with_web_host(web_host, Some(host), || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime: StaticRuntime::thread(status, context),
             route: Route::Thread {
                 host: host.to_owned(),
                 id: id.to_owned(),
             },
-            card: public_card(host),
+            card: public_card_with_web(web_host, host),
             header: None,
             banner: None,
         })
@@ -1163,14 +1282,21 @@ pub fn render_public_thread(
     document::page_of_public(assets, &path, "Post", &inner, false)
 }
 
-fn public_card(host: &str) -> nodus_ui::components::card_renderer::CardRenderer {
+fn public_card_with_web(
+    web_host: Option<&str>,
+    host: &str,
+) -> nodus_ui::components::card_renderer::CardRenderer {
+    let web_host = web_host.map(str::to_owned);
     let host = host.to_owned();
-    Arc::new(move |status| {
+    Arc::new(move |status, gallery| {
         use leptos::prelude::IntoAny;
         use leptos::tachys::html::element::InnerHtmlAttribute as _;
 
+        let hosts = nodus_ui::links::LinkHosts::new(web_host.as_deref(), Some(&host));
         leptos::html::div()
-            .inner_html(crate::rows::status_card_public(&status, &host))
+            .inner_html(crate::rows::status_card_public_for(
+                &status, &hosts, gallery,
+            ))
             .into_any()
     })
 }
@@ -1178,6 +1304,25 @@ fn public_card(host: &str) -> nodus_ui::components::card_renderer::CardRenderer 
 /// An account reached from a public post, with its public metadata fields and posts.
 pub fn render_public_account(
     assets: &document::Assets,
+    host: &str,
+    id: &str,
+    account: nodus_client_core::model::Account,
+    statuses: Vec<nodus_client_core::model::Status>,
+) -> String {
+    render_public_account_with_web(
+        assets,
+        document::instance_host().as_deref(),
+        host,
+        id,
+        account,
+        statuses,
+    )
+}
+
+/// The public account paint with an explicit Nodus host for a test.
+pub(crate) fn render_public_account_with_web(
+    assets: &document::Assets,
+    web_host: Option<&str>,
     host: &str,
     id: &str,
     mut account: nodus_client_core::model::Account,
@@ -1188,11 +1333,11 @@ pub fn render_public_account(
         nodus_ui::html::sanitize_status(status);
     }
     let path = format!("/accounts/{host}/{id}");
-    let inner = painted(|| {
+    let inner = painted_with_web_host(web_host, Some(host), || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime: StaticRuntime::profile(account.clone(), None, statuses, None),
             route: Route::Account(format!("{host}/{id}")),
-            card: public_card(host),
+            card: public_card_with_web(web_host, host),
             header: None,
             banner: None,
         })
@@ -2370,10 +2515,11 @@ mod painting {
         assert!(thread.contains("filter: blur(18px)"), "{thread}");
         assert_eq!(
             thread.matches("<li class=\"relative self-start").count(),
-            4,
-            "{thread}"
+            5,
+            "the opened public thread shows every attachment: {thread}"
         );
-        assert!(thread.contains("+1"), "{thread}");
+        assert!(!thread.contains("+1"), "{thread}");
+        assert!(!thread.contains("more attachments"), "{thread}");
 
         let profile =
             super::render_public_account(&test_assets(), "pages.example", "1", alice, vec![status]);
@@ -2764,5 +2910,264 @@ mod painting {
         assert_eq!(reads.page_reads.get(), 1, "the handle's host serves pages");
         assert_eq!(reads.lookups.get(), 0, "the session's host did not gate it");
         assert!(html.contains("Alice"), "{html}");
+    }
+
+    #[test]
+    fn public_pages_apply_the_host_rule_to_bare_and_explicit_handles() {
+        let mut ada = test_account("1", "Ada", "Writer of things");
+        ada.acct = "ada".to_owned();
+        let local = test_status("10", "Public post", &ada);
+
+        let same_host = super::render_public_thread_with_web(
+            &test_assets(),
+            Some("pages.example"),
+            "pages.example",
+            "10",
+            local.clone(),
+            nodus_client_core::model::Context::default(),
+        );
+        assert!(
+            same_host.contains("href=\"/@ada\""),
+            "a host account is bare: {same_host}"
+        );
+        assert!(same_host.contains("href=\"/@ada/10\""), "{same_host}");
+        assert!(
+            !same_host.contains("/@ada@pages.example"),
+            "the Nodus host itself is never repeated: {same_host}"
+        );
+
+        let other_host = super::render_public_thread_with_web(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "10",
+            local.clone(),
+            nodus_client_core::model::Context::default(),
+        );
+        assert!(
+            other_host.contains("href=\"/@ada@pages.example\""),
+            "a source instance different from the Nodus host qualifies its local account: {other_host}"
+        );
+        assert!(
+            other_host.contains("href=\"/@ada@pages.example/10\""),
+            "{other_host}"
+        );
+
+        let mut bob = test_account("2", "Bob", "Remote");
+        bob.acct = "bob@nodus.test".to_owned();
+        let remote_host_account = test_status("11", "Host account", &bob);
+        let host_account = super::render_public_thread_with_web(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "11",
+            remote_host_account,
+            nodus_client_core::model::Context::default(),
+        );
+        assert!(
+            host_account.contains("href=\"/@bob\""),
+            "an explicit host equal to the Nodus host is written bare: {host_account}"
+        );
+        assert!(host_account.contains("href=\"/@bob/11\""), "{host_account}");
+
+        let same_host_profile = super::render_public_account_with_web(
+            &test_assets(),
+            Some("pages.example"),
+            "pages.example",
+            "1",
+            ada.clone(),
+            vec![local.clone()],
+        );
+        assert!(
+            same_host_profile.contains("href=\"/@ada/10\""),
+            "an unsigned host profile keeps host accounts bare: {same_host_profile}"
+        );
+        assert!(
+            !same_host_profile.contains("/@ada@pages.example"),
+            "{same_host_profile}"
+        );
+
+        let other_host_profile = super::render_public_account_with_web(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "1",
+            ada,
+            vec![local],
+        );
+        assert!(
+            other_host_profile.contains("href=\"/@ada@pages.example/10\""),
+            "an unsigned profile from another source qualifies its local accounts: {other_host_profile}"
+        );
+
+        let mut carol = test_account("3", "Carol", "Remote");
+        carol.acct = "carol@other.test".to_owned();
+        let remote = test_status("12", "Remote account", &carol);
+        let remote_account = super::render_public_thread_with_web(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "12",
+            remote,
+            nodus_client_core::model::Context::default(),
+        );
+        assert!(
+            remote_account.contains("href=\"/@carol@other.test\""),
+            "{remote_account}"
+        );
+        assert!(
+            remote_account.contains("href=\"/@carol@other.test/12\""),
+            "{remote_account}"
+        );
+    }
+
+    #[test]
+    fn a_remote_session_thread_qualifies_its_local_accounts_and_keeps_host_accounts_bare() {
+        let mut ada = test_account("1", "Ada", "Local to the session");
+        ada.acct = "ada".to_owned();
+        let local = test_status("10", "Session post", &ada);
+        let html = super::render_thread_for_web(
+            &test_assets(),
+            Some("nodus.test"),
+            "viewer@remote.test",
+            false,
+            &local,
+            &nodus_client_core::model::Context::default(),
+            None,
+        );
+        assert!(
+            html.contains("href=\"/@ada@remote.test\""),
+            "a bare account from a remote session backend is qualified with the session host: {html}"
+        );
+        assert!(html.contains("href=\"/@ada@remote.test/10\""), "{html}");
+
+        let mut bob = test_account("2", "Bob", "On the web host");
+        bob.acct = "bob@nodus.test".to_owned();
+        let host_account = test_status("11", "Host post", &bob);
+        let html = super::render_thread_for_web(
+            &test_assets(),
+            Some("nodus.test"),
+            "viewer@remote.test",
+            false,
+            &host_account,
+            &nodus_client_core::model::Context::default(),
+            None,
+        );
+        assert!(
+            html.contains("href=\"/@bob\""),
+            "an explicit host equal to the Nodus host stays bare even from a remote session: {html}"
+        );
+        assert!(html.contains("href=\"/@bob/11\""), "{html}");
+        assert!(!html.contains("@bob@nodus.test"), "{html}");
+    }
+
+    #[test]
+    fn a_host_session_thread_keeps_host_accounts_bare() {
+        let mut ada = test_account("1", "Ada", "Local");
+        ada.acct = "ada".to_owned();
+        let local = test_status("10", "Host post", &ada);
+        let html = super::render_thread_for_web(
+            &test_assets(),
+            Some("nodus.test"),
+            "viewer@nodus.test",
+            false,
+            &local,
+            &nodus_client_core::model::Context::default(),
+            None,
+        );
+        assert!(html.contains("href=\"/@ada\""), "{html}");
+        assert!(html.contains("href=\"/@ada/10\""), "{html}");
+        assert!(!html.contains("@ada@nodus.test"), "{html}");
+    }
+
+    #[test]
+    fn an_opened_signed_in_thread_shows_every_attachment() {
+        let alice = test_account("1", "Alice", "Writer");
+        let mut status = test_status("10", "Many attachments", &alice);
+        status.media_attachments = (0..6)
+            .map(|index| nodus_client_core::model::MediaAttachment {
+                id: format!("m{index}"),
+                kind: nodus_client_core::model::MediaKind::Image,
+                url: Some(format!("https://files.test/m{index}.png")),
+                preview_url: Some(format!("https://files.test/m{index}-preview.png")),
+                description: Some(format!("attachment {index}")),
+                blurhash: None,
+                meta_width: Some(640),
+                meta_height: Some(480),
+                sensitive: false,
+                processing_state: None,
+                processing_progress: None,
+            })
+            .collect();
+
+        let html = super::render_thread_for_web(
+            &test_assets(),
+            Some("pages.example"),
+            "viewer@pages.example",
+            false,
+            &status,
+            &nodus_client_core::model::Context::default(),
+            None,
+        );
+        assert_eq!(
+            html.matches("<li class=\"relative self-start").count(),
+            6,
+            "the opened status page shows the whole gallery: {html}"
+        );
+        assert!(!html.contains("+2"), "{html}");
+        assert!(!html.contains("more attachments"), "{html}");
+    }
+
+    #[test]
+    fn public_account_fields_render_account_custom_emojis_without_breaking_escapes() {
+        let mut alice = test_account("1", "Ayanepuna", "Writer");
+        alice.acct = "ayanepuna@misskey.io".to_owned();
+        alice.emojis = vec![
+            nodus_client_core::model::CustomEmoji {
+                shortcode: "pixiv".to_owned(),
+                url: "https://cdn.test/pixiv.png".to_owned(),
+                static_url: None,
+            },
+            nodus_client_core::model::CustomEmoji {
+                shortcode: "booth_logo".to_owned(),
+                url: "https://cdn.test/booth.png".to_owned(),
+                static_url: None,
+            },
+        ];
+        alice.fields = vec![
+            nodus_client_core::model::ProfileField::new(":pixiv:", "https://pixiv.net/users/1"),
+            nodus_client_core::model::ProfileField::new(":booth_logo:", ":unicode_1d54f_bg_black:"),
+            nodus_client_core::model::ProfileField::new("<b>Not markup</b>", "plain :missing:"),
+        ];
+        let status = test_status("10", "Post", &alice);
+        let html = super::render_public_account_with_web(
+            &test_assets(),
+            Some("nodus.test"),
+            "misskey.io",
+            "1",
+            alice,
+            vec![status],
+        );
+        assert!(
+            html.contains("src=\"https://cdn.test/pixiv.png\""),
+            "{html}"
+        );
+        assert!(
+            html.contains("src=\"https://cdn.test/booth.png\""),
+            "{html}"
+        );
+        assert!(
+            html.contains("href=\"https://pixiv.net/users/1\""),
+            "{html}"
+        );
+        assert!(
+            html.contains(":unicode_1d54f_bg_black:"),
+            "an unknown shortcode stays as text: {html}"
+        );
+        assert!(
+            !html.contains("<b>Not markup</b>"),
+            "field text is escaped, not interpreted as markup: {html}"
+        );
+        assert!(html.contains("&lt;b&gt;Not markup&lt;/b&gt;"), "{html}");
     }
 }

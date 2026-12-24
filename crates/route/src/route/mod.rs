@@ -544,6 +544,20 @@ pub fn looks_like_id(segment: &str) -> bool {
     digits || ulid
 }
 
+/// The source instance an address names for an unsigned paint, when it names one.
+///
+/// A public `/@name@host` or `/@name@host/{id}` page was read from `host`, so a bare
+/// account inside it belongs to that instance unless the Nodus host owns it. A signed-in
+/// paint's session host takes precedence over this.
+fn route_source_host(route: &Route) -> Option<String> {
+    let host = match route {
+        Route::Thread { host, .. } => host.trim(),
+        Route::Account(rest) => rest.split_once('/').map_or("", |(host, _)| host.trim()),
+        _ => "",
+    };
+    (!host.is_empty()).then(|| host.to_owned())
+}
+
 /// The route renderer both paints call.
 #[component]
 #[expect(
@@ -557,6 +571,23 @@ pub fn RouteView(
     #[prop(optional_no_strip)] header: Option<ChildrenFn>,
     #[prop(optional_no_strip)] banner: Option<ChildrenFn>,
 ) -> impl IntoView {
+    // The one link rule both paints read for every account and status address below.
+    // The route's public host refines an unsigned paint (a shared `/@name@remote` page was
+    // read from `remote`), while a signed-in session keeps all traffic on its own instance.
+    let inherited = nodus_ui::links::hosts();
+    let web_host = runtime
+        .public_host()
+        .or_else(|| inherited.web_host().map(str::to_owned));
+    let source_host = runtime
+        .session_host()
+        .or_else(|| route_source_host(&route))
+        .or_else(|| inherited.source_host().map(str::to_owned))
+        .or_else(|| web_host.clone());
+    nodus_ui::links::provide_links(nodus_ui::links::LinkHosts::new(
+        web_host.as_deref(),
+        source_host.as_deref(),
+    ));
+
     // A surface this instance does not serve explains itself here, before a screen starts
     // reading something that 404s. `None` (no probe yet, or a stateless paint that carried no
     // list) draws the screen as it always did: the answer is missing, not negative.
@@ -981,6 +1012,182 @@ mod tests {
             let route = Route::from_path(href);
             assert_eq!(route.path(), href, "{href} does not parse to itself");
         }
+    }
+
+    struct LinkRuntime {
+        web: Option<&'static str>,
+        session: Option<&'static str>,
+        status: Status,
+    }
+
+    impl Runtime for LinkRuntime {
+        fn revision(&self) -> Signal<u64> {
+            Signal::derive(|| 0)
+        }
+
+        fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
+            TimelineReply::default()
+        }
+
+        fn load_timeline(
+            &self,
+            _kind: TimelineKind,
+            _cursor: Option<String>,
+            _done: Callback<Result<(), String>>,
+        ) {
+        }
+
+        fn now_millis(&self) -> f64 {
+            0.0
+        }
+
+        fn public_host(&self) -> Option<String> {
+            self.web.map(str::to_owned)
+        }
+
+        fn session(&self) -> Option<SessionView> {
+            self.session.map(|host| SessionView {
+                host: host.to_owned(),
+                account_id: "1".to_owned(),
+                acct: "viewer@remote.test".to_owned(),
+            })
+        }
+
+        fn session_host(&self) -> Option<String> {
+            self.session.map(str::to_owned)
+        }
+
+        fn status(&self, id: &str) -> Option<Status> {
+            (id == self.status.id).then(|| self.status.clone())
+        }
+
+        fn context(&self, id: &str) -> Option<Context> {
+            (id == self.status.id).then(Context::default)
+        }
+    }
+
+    fn status_by(acct: &str) -> Status {
+        use nodus_client_core::model::{Account, Visibility};
+        Status {
+            id: "10".to_owned(),
+            created_at: "2026-01-01T00:00:00Z".to_owned(),
+            content: "<p>hello</p>".to_owned(),
+            visibility: Visibility::Public,
+            account: Account {
+                id: "1".to_owned(),
+                acct: acct.to_owned(),
+                display_name: "Ada".to_owned(),
+                note: String::new(),
+                avatar: String::new(),
+                avatar_meta: None,
+                header: String::new(),
+                header_meta: None,
+                bot: false,
+                locked: false,
+                followers_count: 0,
+                following_count: 0,
+                statuses_count: 0,
+                last_status_at: None,
+                discoverable: None,
+                indexable: None,
+                noindex: None,
+                fields: Vec::new(),
+                also_known_as: Vec::new(),
+                moved_to: None,
+                emojis: Vec::new(),
+            },
+            favourites_count: 0,
+            reblogs_count: 0,
+            replies_count: 0,
+            favourited: false,
+            reblogged: false,
+            bookmarked: false,
+            reblog: None,
+            quote: None,
+            in_reply_to_id: None,
+            emojis: Vec::new(),
+            url: None,
+            sensitive: false,
+            spoiler_text: String::new(),
+            language: None,
+            content_format: None,
+            content_source: None,
+            media_attachments: Vec::new(),
+            mentions: Vec::new(),
+            tags: Vec::new(),
+            poll: None,
+            edited_at: None,
+            pinned: None,
+        }
+    }
+
+    fn render_links(
+        web: Option<&'static str>,
+        session: Option<&'static str>,
+        host: &str,
+        acct: &str,
+    ) -> String {
+        use leptos::prelude::RenderHtml as _;
+
+        let runtime = Arc::new(LinkRuntime {
+            web,
+            session,
+            status: status_by(acct),
+        });
+        let card: CardRenderer = Arc::new(|status, _gallery| {
+            let author = nodus_ui::links::account_path(&status.account.acct);
+            let thread = nodus_ui::links::status_path(
+                &status.account.acct,
+                &status.id,
+                status.url.as_deref(),
+            );
+            view! {
+                <a href=author data-author="">"author"</a>
+                <a href=thread data-thread="">"thread"</a>
+            }
+            .into_any()
+        });
+        Owner::new().with(|| {
+            RouteView(RouteViewProps {
+                runtime,
+                route: Route::Thread {
+                    host: host.to_owned(),
+                    id: "10".to_owned(),
+                },
+                card,
+                header: None,
+                banner: None,
+            })
+            .to_html()
+        })
+    }
+
+    #[test]
+    fn route_view_applies_the_link_host_rule_for_signed_out_and_remote_sessions() {
+        let host_paint = render_links(Some("nodus.test"), None, "nodus.test", "ada");
+        assert!(host_paint.contains("href=\"/@ada\""), "{host_paint}");
+        assert!(host_paint.contains("href=\"/@ada/10\""), "{host_paint}");
+
+        let remote_session = render_links(Some("nodus.test"), Some("remote.test"), "", "ada");
+        assert!(
+            remote_session.contains("href=\"/@ada@remote.test\""),
+            "a remote session qualifies its local account: {remote_session}"
+        );
+        assert!(
+            remote_session.contains("href=\"/@ada@remote.test/10\""),
+            "{remote_session}"
+        );
+
+        let host_account = render_links(
+            Some("nodus.test"),
+            Some("remote.test"),
+            "",
+            "bob@nodus.test",
+        );
+        assert!(
+            host_account.contains("href=\"/@bob\""),
+            "an explicit Nodus-host account stays bare: {host_account}"
+        );
     }
 
     #[test]

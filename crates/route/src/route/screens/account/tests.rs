@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use leptos::prelude::{Callback, IntoAny as _, Owner, RenderHtml as _, Signal};
-use nodus_client_core::model::{Account, ProfileField as SdkField, Relationship, Status};
+use nodus_client_core::model::{
+    Account, CustomEmoji, ProfileField as SdkField, Relationship, Status,
+};
 
 use super::{AccountScreen, AccountScreenProps};
 use crate::components::CardRenderer;
@@ -138,6 +140,7 @@ impl Runtime for MissingAccountRuntime {
 /// The signed-in reader of the stub instance, holding the rows given to it.
 struct OwnProfileRuntime {
     fields: Vec<SdkField>,
+    emojis: Vec<CustomEmoji>,
     relationship: Option<Relationship>,
     /// The account the session belongs to; `42` is the profile the screen opens.
     viewer: &'static str,
@@ -182,12 +185,17 @@ impl Runtime for OwnProfileRuntime {
     }
 
     fn account(&self, id: &str) -> Option<Account> {
-        (id == "42").then(|| profile_account(self.fields.clone(), 0))
+        (id == "42").then(|| {
+            let mut account = profile_account(self.fields.clone(), 0);
+            account.emojis = self.emojis.clone();
+            account
+        })
     }
 }
 
 fn render_with(runtime: Arc<dyn Runtime>) -> String {
-    let card: CardRenderer = Arc::new(|_status: Status| ().into_any());
+    let card: CardRenderer =
+        Arc::new(|_status: Status, _gallery: nodus_ui::media_grid::GalleryMode| ().into_any());
     Owner::new().with(|| {
         AccountScreen(AccountScreenProps {
             runtime,
@@ -205,6 +213,7 @@ fn render_own_profile(fields: Vec<SdkField>) -> String {
 fn render_own_profile_with(fields: Vec<SdkField>, relationship: Option<Relationship>) -> String {
     render_with(Arc::new(OwnProfileRuntime {
         fields,
+        emojis: Vec::new(),
         relationship,
         viewer: "42",
     }))
@@ -213,6 +222,7 @@ fn render_own_profile_with(fields: Vec<SdkField>, relationship: Option<Relations
 fn render_visitor_profile(fields: Vec<SdkField>) -> String {
     render_with(Arc::new(OwnProfileRuntime {
         fields,
+        emojis: Vec::new(),
         relationship: None,
         viewer: "7",
     }))
@@ -381,6 +391,7 @@ fn another_accounts_profile_still_offers_its_verbs() {
     // the owner's own verbs and nothing else.
     let html = render_with(Arc::new(OwnProfileRuntime {
         fields: Vec::new(),
+        emojis: Vec::new(),
         relationship: Some(plain_relationship()),
         viewer: "7",
     }));
@@ -398,4 +409,41 @@ fn clearing_every_row_leaves_the_profile_row_free() {
 
     assert!(!html.contains("Verified link"), "{html}");
     assert!(!html.contains("https://example.test"), "{html}");
+}
+
+#[test]
+fn account_screen_draws_account_emojis_in_profile_fields() {
+    let html = render_with(Arc::new(OwnProfileRuntime {
+        fields: vec![
+            SdkField::new(":pixiv:", "https://pixiv.net/users/1"),
+            SdkField::new(":booth_logo:", ":unicode_1d54f_bg_black:"),
+        ],
+        emojis: vec![
+            CustomEmoji {
+                shortcode: "pixiv".to_owned(),
+                url: "https://cdn.test/pixiv.png".to_owned(),
+                static_url: None,
+            },
+            CustomEmoji {
+                shortcode: "booth_logo".to_owned(),
+                url: "https://cdn.test/booth.png".to_owned(),
+                static_url: None,
+            },
+        ],
+        relationship: None,
+        viewer: "42",
+    }));
+    assert!(
+        html.contains("src=\"https://cdn.test/pixiv.png\""),
+        "{html}"
+    );
+    assert!(
+        html.contains("src=\"https://cdn.test/booth.png\""),
+        "{html}"
+    );
+    assert!(
+        html.contains("href=\"https://pixiv.net/users/1\""),
+        "{html}"
+    );
+    assert!(html.contains(":unicode_1d54f_bg_black:"), "{html}");
 }

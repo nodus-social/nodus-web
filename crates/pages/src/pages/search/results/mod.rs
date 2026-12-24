@@ -160,6 +160,7 @@ fn read_only_card(status: Status, age: String) -> AnyView {
         on_react: None,
         on_unreact: None,
         reactions_note: None,
+        gallery: nodus_ui::media_grid::GalleryMode::Compact,
     })
     .into_any()
 }

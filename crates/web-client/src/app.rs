@@ -29,8 +29,8 @@ pub(crate) fn App() -> impl IntoView {
     // the two paints share; the instance half is whatever the server wrote, kept as it is.
     follow_document_title(Signal::derive(move || route.get()));
     Effect::new(move |_| crate::state::runtime::remember_path(&route.get().path()));
-    let card: CardRenderer = std::sync::Arc::new(|status| {
-        view! { <crate::routes::status::StatusCard status/> }.into_any()
+    let card: CardRenderer = std::sync::Arc::new(|status, gallery| {
+        view! { <crate::routes::status::StatusCard status gallery/> }.into_any()
     });
     // The route table, taken once: the adopted root calls the same function, so a screen a
     // click reaches is the same one in both roots. `signed_in` and `extensions` are read out
@@ -414,6 +414,10 @@ fn profile_card(
     account: &nodus_client_core::model::Account,
     host: &str,
 ) -> nodus_ui::components::rail::ProfileCardData {
+    let links = nodus_ui::links::LinkHosts::for_session(
+        crate::state::runtime::runtime().public_host().as_deref(),
+        Some(host),
+    );
     let display_name = if account.display_name.trim().is_empty() {
         account.acct.clone()
     } else {
@@ -427,6 +431,6 @@ fn profile_card(
         avatar_shape: account.avatar_shape(),
         // The rail outlives a session switch, so it names the account by handle instead
         // of by whichever instance happens to be open now.
-        href: nodus_ui::links::account_path(&account.acct),
+        href: links.account_path(&account.acct),
     }
 }

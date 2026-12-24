@@ -84,7 +84,7 @@ pub fn NotificationsScreen(runtime: Arc<dyn Runtime>, card: CardRenderer) -> imp
     });
     let status_card = Callback::new({
         let card = Arc::clone(&card);
-        move |status: Status| card(status)
+        move |status: Status| card(status, nodus_ui::media_grid::GalleryMode::Compact)
     });
 
     let (answering, set_answering) = signal(false);

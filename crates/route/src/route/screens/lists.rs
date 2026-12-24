@@ -313,7 +313,7 @@ pub fn ListsScreen(
                 error=timeline_error.into()
                 on_more=Callback::new(move |()| load_more.run(()))
                 age_of=age_of.get_value()
-                card=Some(Callback::new(move |status| card.get_value()(status)))
+                card=Some(Callback::new(move |status| card.get_value()(status, nodus_ui::media_grid::GalleryMode::Compact)))
             />
         }
         .into_any()

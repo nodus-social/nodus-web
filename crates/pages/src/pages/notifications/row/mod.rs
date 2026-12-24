@@ -111,6 +111,7 @@ fn shared_card(status: Status, age: String, on_open: Option<Callback<String>>) -
         on_react: None,
         on_unreact: None,
         reactions_note: None,
+        gallery: nodus_ui::media_grid::GalleryMode::Compact,
     })
     .into_any()
 }

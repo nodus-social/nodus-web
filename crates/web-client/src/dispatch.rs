@@ -64,6 +64,13 @@ impl Screens {
         // the browser and the server paint from the same rule (the server simply has none to
         // read).
         nodus_ui::capabilities::provide_serves(crate::state::bridge::capabilities::serves());
+        // The same link rule the server paint provides: the meta tag names the Nodus host,
+        // and a signed-in session routes all traffic through its own instance.
+        let public_host = crate::state::runtime::runtime().public_host();
+        nodus_ui::links::provide_links(nodus_ui::links::LinkHosts::for_session(
+            public_host.as_deref(),
+            crate::state::bridge::session_host().as_deref(),
+        ));
         // Each surface this build draws, answered by the SDK rather than by the raw list: a
         // Mastodon or Misskey server publishes no `features` at all, and its baseline is what
         // says it serves administration and moderation.
