@@ -52,6 +52,50 @@ pub(super) fn status_card(card: &CardData) -> AnyView {
         }
     });
     let body = status_body(preview, &emojis);
+    let media = if preview.sensitive {
+        ().into_any()
+    } else {
+        let items: Vec<AnyView> = preview
+            .media_attachments
+            .iter()
+            .filter_map(|media| {
+                let src = super::safe_remote_image(&media.preview_url)
+                    .or_else(|| super::safe_remote_image(&media.url))?;
+                let alt = media.description.clone().unwrap_or_default();
+                Some(
+                    view! {
+                        <a class="block min-w-0 overflow-hidden rounded-box bg-base-300" href=href.clone()>
+                            <img
+                                class="h-20 w-full object-cover"
+                                src=src
+                                alt=alt
+                                loading="lazy"
+                                decoding="async"
+                                referrerpolicy="no-referrer"
+                                data-card-media=""
+                            />
+                        </a>
+                    }
+                    .into_any(),
+                )
+            })
+            .collect();
+        if items.is_empty() {
+            ().into_any()
+        } else {
+            let columns = if items.len() == 1 {
+                "grid-cols-1"
+            } else {
+                "grid-cols-2"
+            };
+            view! {
+                <div class=format!("mt-2 grid {columns} gap-1") data-card-media-grid="">
+                    {items}
+                </div>
+            }
+            .into_any()
+        }
+    };
 
     view! {
         <aside
@@ -70,6 +114,7 @@ pub(super) fn status_card(card: &CardData) -> AnyView {
                 {timestamp}
             </a>
             {body}
+            {media}
         </aside>
     }
     .into_any()

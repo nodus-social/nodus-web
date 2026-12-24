@@ -150,6 +150,7 @@ fn status_preview() -> PreviewStatus {
         sensitive: false,
         visibility: Visibility::Public,
         account: alice,
+        media_attachments: Vec::new(),
     }
 }
 
@@ -250,4 +251,50 @@ fn a_status_card_without_plain_text_sanitizes_its_html_snippet() {
     assert!(!html.contains("onerror"), "{html}");
     assert!(!html.contains("<script"), "{html}");
     assert!(!html.contains("steal()"), "{html}");
+}
+
+#[test]
+fn a_status_card_draws_the_previewed_posts_media_and_hides_it_behind_a_warning() {
+    let mut preview = status_preview();
+    preview
+        .media_attachments
+        .push(nodus_client_core::model::PreviewMedia {
+            kind: "image".to_owned(),
+            url: "https://cdn.test/full.png".to_owned(),
+            preview_url: "https://cdn.test/thumb.png".to_owned(),
+            description: Some("a drawing".to_owned()),
+            blurhash: None,
+            sensitive: false,
+        });
+    let card = CardData {
+        kind: PreviewCardKind::Status,
+        status: Some(preview.clone()),
+        ..CardData::default()
+    };
+    let html = render_with_hosts(
+        card,
+        crate::links::LinkHosts::new(Some("nodus.test"), Some("pages.example")),
+    );
+    assert!(html.contains("data-card-media"), "{html}");
+    assert!(
+        html.contains("src=\"https://cdn.test/thumb.png\""),
+        "{html}"
+    );
+    assert!(html.contains("alt=\"a drawing\""), "{html}");
+
+    preview.sensitive = true;
+    preview.content = None;
+    preview.content_text = None;
+    preview.spoiler_text = "spoiler".to_owned();
+    let hidden = CardData {
+        kind: PreviewCardKind::Status,
+        status: Some(preview),
+        ..CardData::default()
+    };
+    let html = render_with_hosts(
+        hidden,
+        crate::links::LinkHosts::new(Some("nodus.test"), Some("pages.example")),
+    );
+    assert!(!html.contains("data-card-media"), "{html}");
+    assert!(html.contains("Sensitive content"), "{html}");
 }

@@ -138,3 +138,28 @@ fn a_long_reaction_key_wraps_inside_a_capped_chip() {
         "{html}"
     );
 }
+
+#[test]
+fn a_misskey_reaction_key_resolves_to_its_origin_emoji_image() {
+    let mut status = status_with_reactions(vec![
+        ReactionCount {
+            reaction: ":usipuppu@.:".to_owned(),
+            count: 5,
+        },
+        ReactionCount {
+            reaction: ":blobtoofast@mk.example:".to_owned(),
+            count: 2,
+        },
+    ]);
+    status.account.acct = "bob@misskey.test".to_owned();
+    let html = render(status);
+    assert!(
+        html.contains("src=\"https://misskey.test/emoji/usipuppu.webp\""),
+        "{html}"
+    );
+    assert!(
+        html.contains("src=\"https://mk.example/emoji/blobtoofast.webp\""),
+        "{html}"
+    );
+    assert!(html.contains("alt=\":usipuppu@.:\""), "{html}");
+}
