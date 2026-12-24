@@ -23,6 +23,7 @@ pub fn Identity(
     // The account payload carries no pixel size, so the 40px box below is the only
     // dimension the layout has.
     let still = nodus_ui::picture::avatar_still(&avatar_url);
+    let handle = nodus_ui::display_handle(&acct);
     view! {
         <div class="flex items-start justify-between gap-3">
             <div class="flex min-w-0 items-center gap-3">
@@ -39,7 +40,7 @@ pub fn Identity(
                 </div>
                 <div class="min-w-0">
                     <p class="truncate font-semibold leading-tight">{display_name}</p>
-                    <p class="truncate text-sm opacity-60">{format!("@{acct}")}</p>
+                    <p class="truncate text-sm opacity-60">{handle}</p>
                 </div>
             </div>
             <span class="badge badge-ghost badge-sm whitespace-nowrap">{followers}</span>

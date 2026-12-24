@@ -152,14 +152,15 @@ async fn read() -> SidebarData {
 /// One post, as the rail shows it: a preview line, the author, and a link.
 fn status_item(links: &nodus_ui::links::LinkHosts, status: Status) -> SidebarItem {
     let preview = preview_text(&status.content);
+    let handle = nodus_ui::display_handle(&status.account.acct);
     let label = if preview.is_empty() {
-        format!("@{}", status.account.acct)
+        handle.clone()
     } else {
         preview
     };
     // A post is read at its handle address on this origin, keeping its author's instance.
     let href = links.status_path(&status.account.acct, &status.id, status.url.as_deref());
-    let mut item = SidebarItem::new(label, format!("@{}", status.account.acct), href);
+    let mut item = SidebarItem::new(label, handle, href);
     if !status.account.avatar.is_empty() {
         item = item.with_picture(status.account.avatar.clone());
     }
@@ -171,7 +172,7 @@ fn notification_item(
     links: &nodus_ui::links::LinkHosts,
     notification: Notification,
 ) -> SidebarItem {
-    let who = format!("@{}", notification.account.acct);
+    let who = nodus_ui::display_handle(&notification.account.acct);
     let verb = match notification.kind {
         nodus_client_core::model::NotificationKind::Follow => "followed you",
         nodus_client_core::model::NotificationKind::Favourite => "favourited your post",
@@ -200,17 +201,14 @@ fn notification_item(
 
 /// One account: the name people will see, the handle that identifies it.
 fn account_item(links: &nodus_ui::links::LinkHosts, account: Account) -> SidebarItem {
+    let handle = nodus_ui::display_handle(&account.acct);
     let label = if account.display_name.trim().is_empty() {
-        format!("@{}", account.acct)
+        handle.clone()
     } else {
         account.display_name.clone()
     };
     let emojis = account.emojis.clone();
-    let mut item = SidebarItem::new(
-        label,
-        format!("@{}", account.acct),
-        links.account_path(&account.acct),
-    );
+    let mut item = SidebarItem::new(label, handle, links.account_path(&account.acct));
     item = item.with_emojis(emojis);
     if !account.avatar.is_empty() {
         item = item.with_picture(account.avatar.clone());

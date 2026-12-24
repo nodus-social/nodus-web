@@ -418,8 +418,14 @@ fn profile_card(
         crate::state::runtime::runtime().public_host().as_deref(),
         Some(host),
     );
+    let acct = account.acct.trim().trim_start_matches('@');
+    let qualified = if acct.contains('@') {
+        acct.to_owned()
+    } else {
+        format!("{acct}@{host}")
+    };
     let display_name = if account.display_name.trim().is_empty() {
-        account.acct.clone()
+        nodus_ui::display_handle(&qualified)
     } else {
         account.display_name.clone()
     };
@@ -427,7 +433,7 @@ fn profile_card(
         display_name,
         emojis: account.emojis.clone(),
         roles: account.roles.clone(),
-        handle: format!("@{}@{}", account.acct, host),
+        handle: nodus_ui::display_handle(&qualified),
         avatar_url: account.avatar.clone(),
         avatar_shape: account.avatar_shape(),
         // The rail outlives a session switch, so it names the account by handle instead

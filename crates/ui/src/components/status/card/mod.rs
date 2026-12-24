@@ -103,7 +103,10 @@ pub fn StatusCard(
 ) -> impl IntoView {
     // The line and the unwrapping are one decision: a boost shows the boosted status, so the
     // wrapper contributes its author's name and nothing else.
-    let booster = status.reblog.as_ref().map(|_| status.account.acct.clone());
+    let booster = status
+        .reblog
+        .as_ref()
+        .map(|_| crate::display_handle(&status.account.acct));
     let inner = match status.reblog {
         Some(reblog) => *reblog,
         None => status,

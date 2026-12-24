@@ -22,7 +22,7 @@ fn item(alias: AccountAlias) -> AliasItem {
     match alias.accounts.first() {
         Some(account) => AliasItem {
             id: alias.id,
-            label: format!("@{}", account.acct),
+            label: nodus_ui::display_handle(&account.acct),
             unresolved: false,
         },
         None => AliasItem {

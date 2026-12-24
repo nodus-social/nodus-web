@@ -72,11 +72,27 @@ pub fn relative_age(created_at: &str, now_millis: f64) -> String {
     }
 }
 
+/// The handle to show for an account: its trimmed `acct` behind exactly one `@`.
+///
+/// An instance returns a bare `name` for an account on the reading instance and
+/// `name@server` for a remote one, while a caller may already have prefixed an `@`.
+/// Display text normalizes both: `ada` and `@ada` become `@ada`, and
+/// `bob@remote.example` becomes `@bob@remote.example`, never `@@bob@remote.example`.
+#[must_use]
+pub fn display_handle(acct: &str) -> String {
+    let handle = acct.trim().trim_start_matches('@').trim();
+    if handle.is_empty() {
+        String::new()
+    } else {
+        format!("@{handle}")
+    }
+}
+
 /// The name to show for an account: the display name, or the handle when it is empty.
 #[must_use]
 pub fn display_name(display_name: &str, acct: &str) -> String {
     if display_name.trim().is_empty() {
-        acct.to_owned()
+        display_handle(acct)
     } else {
         display_name.to_owned()
     }
@@ -97,5 +113,21 @@ pub fn describe_notification(kind: nodus_client_core::model::NotificationKind) -
         NotificationKind::AdminSignUp => "A new account signed up",
         NotificationKind::AdminReport => "A report needs review",
         NotificationKind::Unknown => "Something happened",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::display_handle;
+
+    #[test]
+    fn handles_display_with_exactly_one_leading_at() {
+        assert_eq!(display_handle("ada"), "@ada");
+        assert_eq!(display_handle("bob@remote.example"), "@bob@remote.example");
+        assert_eq!(display_handle("@ada"), "@ada");
+        assert_eq!(
+            display_handle("  @bob@remote.example  "),
+            "@bob@remote.example"
+        );
     }
 }

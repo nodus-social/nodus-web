@@ -237,9 +237,10 @@ impl Reader {
         // the one the client draws instead of doubling the host.
         let host = host_of_acct(&self.acct).unwrap_or(&self.host);
         let name = name_of_acct(&self.acct);
+        let handle = nodus_ui::display_handle(&format!("{name}@{host}"));
         nodus_ui::components::rail::ProfileCardData {
             display_name: if self.display_name.trim().is_empty() {
-                self.acct.clone()
+                handle.clone()
             } else {
                 self.display_name.clone()
             },
@@ -248,7 +249,7 @@ impl Reader {
             // account read fills those lists.
             emojis: Vec::new(),
             roles: Vec::new(),
-            handle: format!("@{name}@{host}"),
+            handle,
             avatar_url: self.avatar.clone(),
             avatar_shape: None,
             // The rail outlives a session switch, so it names the account by handle instead

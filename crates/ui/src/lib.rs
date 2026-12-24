@@ -38,7 +38,9 @@ pub use components::composer_card::*;
 pub use components::dialog::Dialog;
 pub use components::emoji_text::EmojiText;
 pub use components::field_box::FieldBox;
-pub use components::format::{describe_notification, display_name, relative_age, unix_seconds};
+pub use components::format::{
+    describe_notification, display_handle, display_name, relative_age, unix_seconds,
+};
 pub use components::frame::*;
 pub use components::icons;
 pub use components::language_picker::LanguagePicker;

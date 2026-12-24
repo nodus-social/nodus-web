@@ -95,7 +95,7 @@ fn ApprovalRow(
     #[prop(optional_no_strip)] decide: Option<Callback<(String, bool)>>,
 ) -> impl IntoView {
     let target = StoredValue::new(account.id.clone());
-    let handle = format!("@{}", account.username);
+    let handle = nodus_ui::display_handle(&account.username);
     let joined = account
         .created_at
         .get(..10)

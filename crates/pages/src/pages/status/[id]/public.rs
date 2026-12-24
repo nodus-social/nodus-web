@@ -11,10 +11,10 @@
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
-use crate::display_name;
 use crate::media_grid::GalleryMode;
 use crate::status_body::{StatusBody, StatusBodyProps};
 use crate::status_footer::{ReactionChips, ReactionChipsProps};
+use crate::{display_handle, display_name};
 
 /// Asks which instance a host-less link should be read from.
 ///
@@ -140,16 +140,10 @@ fn ReadOnly(status: Status, age_of: Callback<String, String>) -> impl IntoView {
     let account = status.account.clone();
     let name = display_name(&account.display_name, &account.acct);
     let emojis = account.emojis.clone();
-    // A remote account's `acct` already carries its domain, and prefixing that with `@`
-    // produces `@@` in the first character a reader sees.
-    let handle = if account.acct.contains('@') {
-        account.acct.clone()
-    } else {
-        format!("@{}", account.acct)
-    };
+    let handle = display_handle(&account.acct);
     let avatar = nodus_ui::picture::avatar(&account.avatar);
     let still = nodus_ui::picture::avatar_still(&account.avatar);
-    let alt = account.acct.clone();
+    let alt = handle.clone();
     let show_reactions = status
         .reactions
         .iter()

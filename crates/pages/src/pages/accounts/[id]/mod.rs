@@ -19,8 +19,8 @@ use nodus_client_core::model::{Account, CustomEmoji, Relationship, Status};
 use nodus_ui::session_style::PublishedStyle;
 
 use crate::components::CardRenderer;
-use crate::display_name;
 use crate::status_card::StatusCard;
+use crate::{display_handle, display_name};
 
 /// How a profile reads the banners an account published for other readers.
 ///
@@ -130,7 +130,7 @@ pub fn ProfilePage(
     }
     let name = display_name(&account.display_name, &account.acct);
     let name_emojis = account.emojis.clone();
-    let handle = format!("@{}", account.acct);
+    let handle = display_handle(&account.acct);
     let local_account = is_local_account(&account.acct);
     let badge_roles: Vec<nodus_client_core::model::AccountRole> = account
         .roles

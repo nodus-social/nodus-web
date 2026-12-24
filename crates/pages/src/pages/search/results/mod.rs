@@ -11,8 +11,8 @@
 use leptos::prelude::*;
 use nodus_client_core::model::{Account, Status, Tag};
 
-use crate::display_name;
 use crate::status_card::{StatusCard, StatusCardProps};
+use crate::{display_handle, display_name};
 
 /// Accounts, hashtags and posts that matched.
 #[component]
@@ -51,6 +51,7 @@ pub fn Results(
                         let name = display_name(&account.display_name, &account.acct);
                         let emojis = account.emojis.clone();
                         let roles = account.roles.clone();
+                        let handle = display_handle(&account.acct);
                         view! {
                     <li class="card border border-base-300 bg-base-100 shadow-sm">
                         <a
@@ -80,9 +81,7 @@ pub fn Results(
                                         },
                                     )}
                                 </p>
-                                <p class="truncate text-xs opacity-60">
-                                    {format!("@{}", account.acct)}
-                                </p>
+                                <p class="truncate text-xs opacity-60">{handle}</p>
                             </div>
                         </a>
                     </li>

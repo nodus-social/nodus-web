@@ -510,10 +510,10 @@ pub fn AccountsPage(
             <For each=move || accounts.get() key=|account| account.id.clone() let:account>
                 {
                     let id = StoredValue::new(account.id.clone());
-                    let name = account
-                        .account
-                        .as_ref()
-                        .map_or_else(|| account.username.clone(), |public| format!("@{}", public.acct));
+                    let name = account.account.as_ref().map_or_else(
+                        || nodus_ui::display_handle(&account.username),
+                        |public| nodus_ui::display_handle(&public.acct),
+                    );
                     let standing = account.standing().to_owned();
                     let email = account.email.clone().unwrap_or_default();
                     let reports = account.open_reports;
@@ -705,8 +705,8 @@ fn detail_panel(
     let id = StoredValue::new(open.account.id.clone());
     let note = StoredValue::new(String::new());
     let name = open.account.account.as_ref().map_or_else(
-        || open.account.username.clone(),
-        |public| format!("@{}", public.acct),
+        || nodus_ui::display_handle(&open.account.username),
+        |public| nodus_ui::display_handle(&public.acct),
     );
     let standing = open.account.standing().to_owned();
     let staff = open.account.admin;
@@ -801,7 +801,7 @@ fn detail_panel(
                             let who = if entry.author_username.is_empty() {
                                 "someone".to_owned()
                             } else {
-                                format!("@{}", entry.author_username)
+                                nodus_ui::display_handle(&entry.author_username)
                             };
                             view! {
                                 <li class="flex items-start gap-2 rounded-box bg-base-200 p-2">

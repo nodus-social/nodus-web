@@ -8,6 +8,7 @@ use leptos::prelude::*;
 use nodus_client_core::model::Account;
 
 use super::stop_submit;
+use crate::{display_handle, display_name};
 
 /// The search that adds people to a list.
 #[component]
@@ -62,18 +63,15 @@ pub fn AddPeople(
             <For each=move || candidates.get() key=|account| account.id.clone() let:account>
                 {
                     let id = account.id.clone();
-                    let name = if account.display_name.trim().is_empty() {
-                        account.acct.clone()
-                    } else {
-                        account.display_name.clone()
-                    };
+                    let name = display_name(&account.display_name, &account.acct);
+                    let handle = display_handle(&account.acct);
                     let emojis = account.emojis.clone();
                     let roles = account.roles.clone();
                     view! {
                         <li class="flex items-center justify-between gap-2 text-sm">
                             <span class="flex min-w-0 flex-wrap items-center gap-1">
                                 <span class="truncate">
-                                    {format!("@{} · ", account.acct)}
+                                    {format!("{handle} · ")}
                                     <crate::EmojiText text=name emojis=emojis/>
                                 </span>
                                 {nodus_ui::components::account_roles::RoleChips(

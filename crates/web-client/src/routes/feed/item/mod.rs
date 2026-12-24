@@ -27,7 +27,7 @@ pub(crate) fn FeedItem(item: AccountItem) -> impl IntoView {
     let account_id = account.id;
     let acct = account.acct;
     let display_name = if account.display_name.trim().is_empty() {
-        acct.clone()
+        nodus_ui::display_handle(&acct)
     } else {
         account.display_name
     };

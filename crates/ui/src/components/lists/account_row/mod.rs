@@ -17,7 +17,7 @@
 use leptos::prelude::*;
 use nodus_client_core::model::Account;
 
-use crate::display_name;
+use crate::{display_handle, display_name};
 
 /// One account: who they are and the line under their handle.
 ///
@@ -44,8 +44,7 @@ pub fn AccountRow(
     let name = display_name(&account.display_name, &account.acct);
     let emojis = account.emojis.clone();
     let roles = account.roles.clone();
-    let acct = account.acct.clone();
-    let handle = format!("@{acct}");
+    let handle = display_handle(&account.acct);
     let avatar = crate::picture::avatar(&account.avatar);
     let still = crate::picture::avatar_still(&account.avatar);
     let has_avatar = !avatar.is_empty();

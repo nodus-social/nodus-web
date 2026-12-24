@@ -61,12 +61,15 @@ fn status_with(display_name: &str, emojis: Vec<CustomEmoji>) -> Status {
 }
 
 fn render(status: Status) -> String {
+    let author_path = crate::links::account_path(&status.account.acct);
+    let thread_path =
+        crate::links::status_path(&status.account.acct, &status.id, status.url.as_deref());
     Owner::new().with(|| {
         StatusHeader(StatusHeaderProps {
             status,
             age: "1h".to_owned(),
-            author_path: "/@alice@example.org".to_owned(),
-            thread_path: "/@alice@example.org/1".to_owned(),
+            author_path,
+            thread_path,
             on_navigate: None,
         })
         .to_html()
@@ -148,4 +151,22 @@ fn the_author_line_shows_badge_roles_and_keeps_18_plus_visible_in_a_compact_row(
         !html.contains("Descriptive"),
         "non-badge roles stay off status lines: {html}"
     );
+}
+
+#[test]
+fn the_author_handle_prints_exactly_one_leading_at() {
+    for (acct, expected) in [
+        ("ada", "@ada"),
+        ("bob@remote.example", "@bob@remote.example"),
+        ("@carol@remote.example", "@carol@remote.example"),
+    ] {
+        let mut status = status_with("Name", Vec::new());
+        status.account.acct = acct.to_owned();
+        let html = render(status);
+        assert!(
+            html.contains(&format!(">{expected}</a>")),
+            "handle {expected} missing for {acct}: {html}"
+        );
+        assert!(!html.contains("@@"), "handle doubled for {acct}: {html}");
+    }
 }

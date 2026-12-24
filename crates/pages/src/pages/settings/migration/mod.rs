@@ -57,7 +57,7 @@ impl MovedTarget {
         let label = if acct.is_empty() {
             moved.url.clone()
         } else {
-            format!("@{acct}")
+            nodus_ui::display_handle(&acct)
         };
         let href = if acct.is_empty() {
             nodus_ui::html::safe_url(&moved.url).then(|| moved.url.clone())

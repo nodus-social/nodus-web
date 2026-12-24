@@ -35,9 +35,10 @@ pub fn Members(
                     <For each=move || members.get() key=|account| account.id.clone() let:account>
                         {
                             let id = account.id.clone();
+                            let handle = nodus_ui::display_handle(&account.acct);
                             view! {
                                 <li class="badge badge-lg gap-1">
-                                    <span>{format!("@{}", account.acct)}</span>
+                                    <span>{handle}</span>
                                     <button
                                         class="btn btn-ghost btn-sm"
                                         title="Remove from this list"

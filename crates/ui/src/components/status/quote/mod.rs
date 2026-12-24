@@ -48,7 +48,7 @@ pub fn QuoteCard(
     let has_badges = roles
         .iter()
         .any(|role| role.badge && !role.name.trim().is_empty());
-    let handle = format!("@{}", account.acct);
+    let handle = crate::display_handle(&account.acct);
     let avatar = crate::picture::avatar(&account.avatar);
     let still = crate::picture::avatar_still(&account.avatar);
     let shape = crate::picture::avatar_box(account.avatar_shape());

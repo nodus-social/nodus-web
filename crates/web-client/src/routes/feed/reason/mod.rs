@@ -61,13 +61,7 @@ pub(super) fn sample_followers_line(reason: &Reason) -> Option<String> {
     let shown: Vec<String> = names
         .iter()
         .take(3)
-        .map(|handle| {
-            if handle.starts_with('@') {
-                (*handle).to_owned()
-            } else {
-                format!("@{handle}")
-            }
-        })
+        .map(|handle| nodus_ui::display_handle(handle))
         .collect();
     let hidden = names.len().saturating_sub(shown.len());
 

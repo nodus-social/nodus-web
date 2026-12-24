@@ -12,7 +12,7 @@ use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
 use crate::components::account_roles::{RoleChips, RoleChipsProps};
-use crate::display_name;
+use crate::{display_handle, display_name};
 
 /// Who wrote a status, and when.
 ///
@@ -43,7 +43,7 @@ pub fn StatusHeader(
     let avatar = crate::picture::avatar(&status.account.avatar);
     let still = crate::picture::avatar_still(&status.account.avatar);
     let shape = crate::picture::avatar_box(status.account.avatar_shape());
-    let handle = status.account.acct.clone();
+    let handle = display_handle(&status.account.acct);
     // The paths also live in stored values, because four click handlers read them: a
     // `String` captured by value would make the first handler `FnOnce`, and a stored value
     // is `Copy`.

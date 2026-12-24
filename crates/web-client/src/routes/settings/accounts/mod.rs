@@ -30,7 +30,7 @@ pub fn AccountsCard() -> impl IntoView {
                     current: current.as_deref() == Some(key.as_str()),
                     thumbnail_url: None,
                     key,
-                    label: format!("@{}", account.acct),
+                    label: nodus_ui::display_handle(&account.acct),
                     host: account.host.clone(),
                 }
             })

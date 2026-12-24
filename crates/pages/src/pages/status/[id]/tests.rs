@@ -218,3 +218,32 @@ fn a_thread_row_draws_the_preview_card_and_forwarded_reactions() {
         "{public_html}"
     );
 }
+
+#[test]
+fn a_public_thread_handle_prints_exactly_one_leading_at() {
+    for (acct, expected) in [
+        ("ada", "@ada"),
+        ("bob@remote.example", "@bob@remote.example"),
+        ("@carol@remote.example", "@carol@remote.example"),
+    ] {
+        let mut focused = status("120", "<p>public post</p>", Vec::new());
+        focused.account = account(acct, "Name");
+        let html = Owner::new().with(|| {
+            PublicThreadPage(PublicThreadPageProps {
+                host: "example.org".to_owned(),
+                status: Signal::derive(move || Some(focused.clone())),
+                ancestors: Signal::derive(Vec::new),
+                replies: Signal::derive(Vec::new),
+                loading: Signal::derive(|| false),
+                error: Signal::derive(|| None),
+                age_of: Callback::new(|_| "1h".to_owned()),
+            })
+            .to_html()
+        });
+        assert!(
+            html.contains(&format!("{expected} · 1h")),
+            "handle {expected} missing for {acct}: {html}"
+        );
+        assert!(!html.contains("@@"), "handle doubled for {acct}: {html}");
+    }
+}

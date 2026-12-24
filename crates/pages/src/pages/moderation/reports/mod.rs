@@ -404,11 +404,11 @@ fn row(
     let id = report.id.clone();
     let target = report.target_account.as_ref().map_or_else(
         || "unknown account".to_owned(),
-        |account| format!("@{}", account.acct),
+        |account| nodus_ui::display_handle(&account.acct),
     );
     let reporter = report.reporter.as_ref().map_or_else(
         || "someone".to_owned(),
-        |account| format!("@{}", account.acct),
+        |account| nodus_ui::display_handle(&account.acct),
     );
     let when = age_of.map_or_else(
         || report.created_at.clone(),
@@ -417,7 +417,7 @@ fn row(
     let state = report.state.clone();
     let assigned = report.assigned_account.as_ref().map_or_else(
         || "unassigned".to_owned(),
-        |account| format!("@{}", account.acct),
+        |account| nodus_ui::display_handle(&account.acct),
     );
     let comment = report.comment.clone();
     let comment_gate = comment.clone();
@@ -590,11 +590,11 @@ fn detail(
     let id = StoredValue::new(report.id.clone());
     let target = report.target_account.as_ref().map_or_else(
         || "unknown account".to_owned(),
-        |account| format!("@{}", account.acct),
+        |account| nodus_ui::display_handle(&account.acct),
     );
     let reporter = report.reporter.as_ref().map_or_else(
         || "someone".to_owned(),
-        |account| format!("@{}", account.acct),
+        |account| nodus_ui::display_handle(&account.acct),
     );
     let when = age_of.map_or_else(
         || report.created_at.clone(),
@@ -602,7 +602,7 @@ fn detail(
     );
     let assigned = report.assigned_account.as_ref().map_or_else(
         || "nobody".to_owned(),
-        |account| format!("@{}", account.acct),
+        |account| nodus_ui::display_handle(&account.acct),
     );
     let comment = report.comment.clone();
     let comment_gate = comment.clone();
@@ -616,7 +616,7 @@ fn detail(
     let action_by = report
         .action_taken_by
         .as_ref()
-        .map(|account| format!(" by @{}", account.acct))
+        .map(|account| format!(" by {}", nodus_ui::display_handle(&account.acct)))
         .unwrap_or_default();
     let statuses = report
         .statuses

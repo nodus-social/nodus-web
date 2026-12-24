@@ -30,7 +30,7 @@ fn participants(conversation: &Conversation) -> String {
     conversation
         .accounts
         .iter()
-        .map(|account| account.acct.clone())
+        .map(|account| crate::display_handle(&account.acct))
         .collect::<Vec<_>>()
         .join(", ")
 }
