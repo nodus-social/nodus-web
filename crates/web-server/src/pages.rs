@@ -3022,7 +3022,7 @@ mod painting {
     }
 
     #[test]
-    fn a_remote_session_thread_qualifies_its_local_accounts_and_keeps_host_accounts_bare() {
+    fn a_remote_session_writes_its_own_accounts_bare_and_keeps_the_web_host_qualified() {
         let mut ada = test_account("1", "Ada", "Local to the session");
         ada.acct = "ada".to_owned();
         let local = test_status("10", "Session post", &ada);
@@ -3036,10 +3036,10 @@ mod painting {
             None,
         );
         assert!(
-            html.contains("href=\"/@ada@remote.test\""),
-            "a bare account from a remote session backend is qualified with the session host: {html}"
+            html.contains("href=\"/@ada\""),
+            "a bare account of the session's instance resolves there and is written bare: {html}"
         );
-        assert!(html.contains("href=\"/@ada@remote.test/10\""), "{html}");
+        assert!(html.contains("href=\"/@ada/10\""), "{html}");
 
         let mut bob = test_account("2", "Bob", "On the web host");
         bob.acct = "bob@nodus.test".to_owned();
@@ -3054,11 +3054,10 @@ mod painting {
             None,
         );
         assert!(
-            html.contains("href=\"/@bob\""),
-            "an explicit host equal to the Nodus host stays bare even from a remote session: {html}"
+            html.contains("href=\"/@bob@nodus.test\""),
+            "an account of the Nodus host keeps that host while the session is on another instance: {html}"
         );
-        assert!(html.contains("href=\"/@bob/11\""), "{html}");
-        assert!(!html.contains("@bob@nodus.test"), "{html}");
+        assert!(html.contains("href=\"/@bob@nodus.test/11\""), "{html}");
     }
 
     #[test]

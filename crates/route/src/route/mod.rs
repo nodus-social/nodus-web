@@ -547,8 +547,8 @@ pub fn looks_like_id(segment: &str) -> bool {
 /// The source instance an address names for an unsigned paint, when it names one.
 ///
 /// A public `/@name@host` or `/@name@host/{id}` page was read from `host`, so a bare
-/// account inside it belongs to that instance unless the Nodus host owns it. A signed-in
-/// paint's session host takes precedence over this.
+/// account inside it belongs to that instance rather than to this deployment. A signed-in
+/// paint's session host takes precedence over this, because a bare handle resolves there.
 fn route_source_host(route: &Route) -> Option<String> {
     let host = match route {
         Route::Thread { host, .. } => host.trim(),
@@ -571,22 +571,24 @@ pub fn RouteView(
     #[prop(optional_no_strip)] header: Option<ChildrenFn>,
     #[prop(optional_no_strip)] banner: Option<ChildrenFn>,
 ) -> impl IntoView {
-    // The one link rule both paints read for every account and status address below.
-    // The route's public host refines an unsigned paint (a shared `/@name@remote` page was
-    // read from `remote`), while a signed-in session keeps all traffic on its own instance.
+    // The one link rule both paints read for every account and status address below. A
+    // signed-in paint resolves a bare handle at the session's instance, which is also where
+    // its data comes from. An unsigned paint resolves one here, so the route's public host
+    // refines the source: a shared `/@name@remote` page was read from `remote`, and its
+    // accounts keep that instance in their paths.
     let inherited = nodus_ui::links::hosts();
     let web_host = runtime
         .public_host()
         .or_else(|| inherited.web_host().map(str::to_owned));
-    let source_host = runtime
-        .session_host()
-        .or_else(|| route_source_host(&route))
-        .or_else(|| inherited.source_host().map(str::to_owned))
-        .or_else(|| web_host.clone());
-    nodus_ui::links::provide_links(nodus_ui::links::LinkHosts::new(
-        web_host.as_deref(),
-        source_host.as_deref(),
-    ));
+    let links = if let Some(session_host) = runtime.session_host() {
+        nodus_ui::links::LinkHosts::for_session(web_host.as_deref(), Some(&session_host))
+    } else {
+        let source_host = route_source_host(&route)
+            .or_else(|| inherited.source_host().map(str::to_owned))
+            .or_else(|| web_host.clone());
+        nodus_ui::links::LinkHosts::new(web_host.as_deref(), source_host.as_deref())
+    };
+    nodus_ui::links::provide_links(links);
 
     // A surface this instance does not serve explains itself here, before a screen starts
     // reading something that 404s. `None` (no probe yet, or a stateless paint that carried no
@@ -1168,13 +1170,15 @@ mod tests {
         assert!(host_paint.contains("href=\"/@ada\""), "{host_paint}");
         assert!(host_paint.contains("href=\"/@ada/10\""), "{host_paint}");
 
+        // The session's own instance is where a bare handle resolves, so its accounts stay
+        // bare while an account of the deployment host has to name that host.
         let remote_session = render_links(Some("nodus.test"), Some("remote.test"), "", "ada");
         assert!(
-            remote_session.contains("href=\"/@ada@remote.test\""),
-            "a remote session qualifies its local account: {remote_session}"
+            remote_session.contains("href=\"/@ada\""),
+            "a remote session writes its own account bare: {remote_session}"
         );
         assert!(
-            remote_session.contains("href=\"/@ada@remote.test/10\""),
+            remote_session.contains("href=\"/@ada/10\""),
             "{remote_session}"
         );
 
@@ -1185,8 +1189,12 @@ mod tests {
             "bob@nodus.test",
         );
         assert!(
-            host_account.contains("href=\"/@bob\""),
-            "an explicit Nodus-host account stays bare: {host_account}"
+            host_account.contains("href=\"/@bob@nodus.test\""),
+            "an account of the deployment host keeps that host from a remote session: {host_account}"
+        );
+        assert!(
+            host_account.contains("href=\"/@bob@nodus.test/10\""),
+            "{host_account}"
         );
     }
 

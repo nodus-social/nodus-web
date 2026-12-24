@@ -447,8 +447,9 @@ pub fn body(html: &str) -> String {
 /// Sanitises a body and writes its mention links with the host rule in scope.
 ///
 /// The sanitiser keeps the handle form on this origin. This pass then applies the same
-/// `LinkHosts` rule the cards use: a bare `/@name` from a different source instance is
-/// qualified with that instance, while a mention of the Nodus host itself can stay bare.
+/// `LinkHosts` rule the cards use: a bare `/@name` from another source instance is qualified
+/// with that instance, while an account of the instance bare paths resolve against stays
+/// bare.
 #[must_use]
 pub fn body_with_hosts(html: &str, hosts: &LinkHosts) -> String {
     let settings = RewriteStrSettings {
@@ -1092,15 +1093,15 @@ mod tests {
             "<p><a class=\"mention\" href=\"/@ada\">@ada</a> <a href=\"https://remote.test/@bob\">@bob</a></p>",
             &remote_session,
         );
-        assert!(local.contains("href=\"/@ada@remote.test\""), "{local}");
-        assert!(local.contains("href=\"/@bob@remote.test\""), "{local}");
+        // The body came from the session's instance, so its own accounts resolve there bare.
+        assert!(local.contains("href=\"/@ada\""), "{local}");
+        assert!(local.contains("href=\"/@bob\""), "{local}");
 
         let host = body_with_hosts(
             "<p><a href=\"https://nodus.test/@ada\">@ada</a></p>",
             &remote_session,
         );
-        assert!(host.contains("href=\"/@ada\""), "{host}");
-        assert!(!host.contains("href=\"/@ada@nodus.test\""), "{host}");
+        assert!(host.contains("href=\"/@ada@nodus.test\""), "{host}");
 
         let remote = body_with_hosts(
             "<p><a href=\"https://other.test/@bob\">@bob</a></p>",

@@ -6,7 +6,10 @@
 
 import { expect, test } from '@playwright/test'
 
-import { HOST, hydrated, signedIn, status, stubApi, stubPublicApi } from '../fixtures.mjs'
+import { HOST, account, hydrated, signedIn, status, stubApi, stubPublicApi } from '../fixtures.mjs'
+
+/** The instance the reader is signed in on, in the scenario where it is not the deployment. */
+const REMOTE = 'remote.test'
 
 test('a handle opens the profile it names, through the public read', async ({ page }) => {
   await stubApi(page)
@@ -68,4 +71,57 @@ test('a bare handle stays on this instance instead of falling home', async ({ pa
   // hidden span, which `.first()` would match on a phone or tablet.
   await expect(page.getByRole('heading', { name: 'Ada', exact: true })).toBeVisible()
   await expect(page).toHaveURL(/\/@ada$/)
+})
+
+test('a remote session opens its own post through the session, not the public proxy', async ({
+  page,
+}) => {
+  await stubApi(page, { statuses: [status()] })
+  await stubPublicApi(page)
+  await signedIn(page, { host: REMOTE })
+
+  const asked = []
+  page.on('request', (request) => asked.push(new URL(request.url())))
+  await page.goto('/home')
+  await hydrated(page)
+
+  // A bare handle resolves at the session's instance, which is also where the post's data
+  // comes from, so the session's own author is written bare.
+  const card = page.locator('li.card').filter({ hasText: 'Hello from the fixture.' })
+  await expect(card.locator('header a').first()).toHaveAttribute('href', '/@ada')
+  await expect(card.locator('header a').last()).toHaveAttribute('href', '/@ada/100')
+
+  // Opening it reads the post through the session: the public proxy would hide private and
+  // followers-only posts and answer without the reader's own verbs.
+  await card.locator('header a').last().click()
+  await expect
+    .poll(() => asked.some((url) => url.pathname === '/api/v1/statuses/100'))
+    .toBe(true)
+  expect(asked.filter((url) => url.pathname.startsWith('/public-api/'))).toEqual([])
+})
+
+test('a remote session keeps the deployment host on host accounts', async ({ page }) => {
+  const hostAuthor = { ...account, id: '9', acct: `ada@${HOST}` }
+  await stubApi(page, {
+    statuses: [
+      status({
+        id: '101',
+        content: '<p>Posted on the deployment host.</p>',
+        account: hostAuthor,
+      }),
+    ],
+  })
+  await stubPublicApi(page)
+  await signedIn(page, { host: REMOTE })
+  await page.goto('/home')
+  await hydrated(page)
+
+  // A bare `/@ada` here would name the session's own account, so an account of the
+  // deployment host keeps the instance it belongs to.
+  const card = page.locator('li.card').filter({ hasText: 'Posted on the deployment host.' })
+  await expect(card.locator('header a').first()).toHaveAttribute('href', `/@ada@${HOST}`)
+  await expect(card.locator('header a').last()).toHaveAttribute(
+    'href',
+    `/@ada@${HOST}/101`,
+  )
 })

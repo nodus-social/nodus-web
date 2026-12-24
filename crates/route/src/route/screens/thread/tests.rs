@@ -6,7 +6,7 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use nodus_client_core::model::{Account, Context, Status, Visibility};
 
-use super::{ThreadScreen, ThreadScreenProps};
+use super::{ThreadScreen, ThreadScreenProps, reads_through_session};
 use crate::components::CardRenderer;
 use crate::route::{Runtime, SessionView, TimelineKind, TimelineReply};
 
@@ -139,6 +139,59 @@ fn a_signed_in_thread_fallback_composer_carries_the_reply_landing_target() {
     assert!(html.contains("id=\"reply\""), "{html}");
     assert!(html.contains("aria-label=\"Write a reply\""), "{html}");
     assert!(html.contains("<textarea"), "{html}");
+}
+
+#[test]
+fn a_session_local_thread_reads_through_the_session() {
+    let runtime: Arc<dyn Runtime> = Arc::new(ThreadRuntime {
+        session: Some(SessionView {
+            host: "example.org".to_owned(),
+            account_id: "1".to_owned(),
+            acct: "ada".to_owned(),
+        }),
+    });
+    assert!(
+        reads_through_session(&runtime, ""),
+        "the session's own numbering is a local read"
+    );
+    assert!(
+        reads_through_session(&runtime, "example.org"),
+        "an explicit host naming the session's instance is the same authenticated read"
+    );
+    assert!(
+        reads_through_session(&runtime, "https://EXAMPLE.org:8443/"),
+        "the host spelling does not decide which instance holds the post"
+    );
+    assert!(
+        !reads_through_session(&runtime, "other.test"),
+        "another instance is a public read"
+    );
+}
+
+#[test]
+fn a_thread_without_a_session_is_always_a_public_read() {
+    let runtime: Arc<dyn Runtime> = Arc::new(ThreadRuntime { session: None });
+    assert!(!reads_through_session(&runtime, ""));
+    assert!(!reads_through_session(&runtime, "example.org"));
+}
+
+#[test]
+fn a_signed_in_thread_of_its_own_instance_keeps_the_authenticated_view() {
+    let html = render(
+        ThreadRuntime {
+            session: Some(SessionView {
+                host: "example.org".to_owned(),
+                account_id: "1".to_owned(),
+                acct: "ada@example.org".to_owned(),
+            }),
+        },
+        "example.org",
+    );
+
+    // An explicit host equal to the session's instance is the reader's own post, not a
+    // public page: the thread paints with its reply composer instead of asking for a host.
+    assert!(html.contains("id=\"reply\""), "{html}");
+    assert!(html.contains("aria-label=\"Write a reply\""), "{html}");
 }
 
 #[test]

@@ -14,6 +14,19 @@ use super::super::{Action, ActionResult, Runtime};
 #[cfg(test)]
 mod tests;
 
+/// Whether a thread address is the reader's own instance's view of a post.
+///
+/// An empty host is the session's own numbering, and an explicit host naming the session's
+/// instance is that same view of it: both read through the session, which is what keeps
+/// private and followers-only posts visible. Another instance, and every thread without a
+/// session, is a public read.
+fn reads_through_session(runtime: &Arc<dyn Runtime>, host: &str) -> bool {
+    let host = host.trim();
+    runtime
+        .session()
+        .is_some_and(|session| host.is_empty() || nodus_ui::links::same_host(&session.host, host))
+}
+
 #[component]
 #[expect(
     clippy::too_many_lines,
@@ -25,8 +38,9 @@ pub fn ThreadScreen(
     id: String,
     card: CardRenderer,
 ) -> AnyView {
-    let local = host.trim().is_empty() && runtime.session().is_some();
-    if host.trim().is_empty() && !local {
+    let host = host.trim().to_owned();
+    let local = reads_through_session(&runtime, &host);
+    if host.is_empty() && !local {
         let typed = RwSignal::new(String::new());
         let target = id.clone();
         return view! {
@@ -76,7 +90,7 @@ pub fn ThreadScreen(
             let status_done = Callback::new(move |result: Result<Status, String>| {
                 alive.if_alive(|| match result {
                     Ok(found) => {
-                        if !browse_host.trim().is_empty() {
+                        if !local {
                             browse_runtime.note_browse(
                                 "status",
                                 browse_host.clone(),
@@ -100,7 +114,7 @@ pub fn ThreadScreen(
                 });
                 ready.set(true);
             });
-            if load_host.is_empty() {
+            if local {
                 runtime.load_thread(load_id.clone(), status_done, context_done);
             } else {
                 runtime.load_public_thread(

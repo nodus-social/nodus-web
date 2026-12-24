@@ -208,6 +208,15 @@ Handle addresses are the links this app writes and keeps in the address bar when
 one is opened; the server still reads the same profile and thread screens from the
 canonical `/accounts/{host}/{name}` and `/status/{host}/{id}` forms.
 
+A handle is written bare (`/@name`) only for an account of the instance bare paths
+resolve against in that paint: the signed-in session's host when there is one, the
+deployment host when the reader is signed out. Every other account keeps its instance
+(`/@name@server`), because a bare path would name a different account. Both paints and
+the sanitizer read that one rule (`nodus_ui::links::LinkHosts`), so a link written by a
+card, a mention in a post body, a share URL and the server's own paint agree; the server
+rewrites a bare `/@name` to the session host (or `NODUS_INSTANCE_HOST` when signed out)
+for the read, and keeps the `@server` a qualified handle carries.
+
 The Feed is the default landing route because it is the product; `/home` is one
 keystroke away (`g h`). This is a deliberate product bet and it is easy to flip
 if usage data disagrees.

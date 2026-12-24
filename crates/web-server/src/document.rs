@@ -240,8 +240,8 @@ impl Reader {
             avatar_url: self.avatar.clone(),
             avatar_shape: None,
             // The rail outlives a session switch, so it names the account by handle instead
-            // of by whichever instance happens to be open now. The account belongs to the
-            // session host; only the Nodus web host itself may be written bare.
+            // of by this host's numbering. The account belongs to the session host, which is
+            // where a bare handle resolves while that session stays open.
             href: link_hosts_for(instance_host().as_deref(), Some(self), None)
                 .account_path(&self.acct),
         }
@@ -321,21 +321,22 @@ fn staff_doors(
 
 /// The link hosts for one paint, with the Nodus host taken explicitly.
 ///
-/// `reader` is the signed-in reader when the paint has one; `source_host` overrides the
-/// source instance for a public page read from another instance. A signed-out paint
-/// without an explicit source keeps the deployment host as its source, matching the
-/// browser's `LinkHosts::for_session`.
+/// `reader` is the signed-in reader when the paint has one: a bare handle resolves at the
+/// session's instance, and its reads come from there. Without a reader, `source_host`
+/// names the instance an unsigned public page was read from, while a bare handle still
+/// resolves at the deployment host; a paint with neither keeps the deployment host for both,
+/// matching the browser's `LinkHosts::for_session`.
 pub(crate) fn link_hosts_for(
     web_host: Option<&str>,
     reader: Option<&Reader>,
     source_host: Option<&str>,
 ) -> nodus_ui::links::LinkHosts {
+    if let Some(reader) = reader {
+        return nodus_ui::links::LinkHosts::for_session(web_host, Some(reader.host.as_str()));
+    }
     match source_host {
         Some(source) => nodus_ui::links::LinkHosts::new(web_host, Some(source)),
-        None => nodus_ui::links::LinkHosts::for_session(
-            web_host,
-            reader.map(|reader| reader.host.as_str()),
-        ),
+        None => nodus_ui::links::LinkHosts::for_session(web_host, None),
     }
 }
 
@@ -1758,8 +1759,8 @@ mod tests {
             "the session's avatar is not in the rail: {rail}"
         );
         assert!(
-            html.contains("/@ada@misskey.test"),
-            "the rail card must link to the account: {html}"
+            rail.contains("href=\"/@ada\""),
+            "a bare handle resolves at the session's instance, which owns this account: {rail}"
         );
         assert!(
             !html.contains("/accounts/misskey.test/ada"),
