@@ -6,7 +6,14 @@ use wasm_bindgen_futures::spawn_local;
 use crate::state::bridge::{session_token, with_sdk};
 
 /// Records a status or profile visit as backfill work.
+///
+/// Only a signed-in reader has an instance to record the visit on: the browse endpoint
+/// needs a token, so an anonymous public page must not send one. It used to, and every
+/// visitor's first load logged a `400` for a request whose answer was discarded.
 pub fn request(kind: &'static str, host: String, id: String, acct: Option<String>) {
+    if session_token().is_none() {
+        return;
+    }
     let body = serde_json::json!({
         "kind": kind,
         "host": host,

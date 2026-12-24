@@ -565,52 +565,16 @@ async fn index(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
 /// read fails. `Caddy` answers assets from disk, so anything with a file extension reaching
 /// here is genuinely missing.
 /// A shared link without a cookie: read the post and its thread from its own host.
-async fn public_thread(app: &App, path: &str) -> Option<String> {
+async fn public_thread(app: &Arc<App>, path: &str) -> Option<String> {
     let Route::Thread { host, id } = Route::from_path(path) else {
         return None;
     };
     if !validate::host_valid(&host) || !validate::id_valid(&id) {
         return None;
     }
-    let client = match Client::new(&host, "") {
-        Ok(client) => client,
-        Err(message) => {
-            tracing::warn!(%message, %host, "public post host could not be used");
-            return None;
-        }
-    };
-    let hydrated =
-        capabilities::resolve_host(&host).await.is_some() && capabilities::serves_pages(&host);
-    let (status, context) = if hydrated {
-        match client.status_page(&id).await {
-            Ok(page) => (
-                page.status,
-                nodus_client_core::model::Context {
-                    ancestors: page.ancestors,
-                    descendants: page.descendants,
-                },
-            ),
-            Err(message) => {
-                tracing::warn!(%message, %host, %id, "public post page could not be read");
-                return None;
-            }
-        }
-    } else {
-        let status = match client.status(&id).await {
-            Ok(status) => status,
-            Err(message) => {
-                tracing::warn!(%message, %host, %id, "public post could not be read");
-                return None;
-            }
-        };
-        let context = client
-            .context(&id)
-            .await
-            .unwrap_or(nodus_client_core::model::Context {
-                ancestors: Vec::new(),
-                descendants: Vec::new(),
-            });
-        (status, context)
+    let (status, context) = match read_thread_direct(&host, &id).await {
+        Some(pair) => pair,
+        None => relayed_thread(app, &host, &id).await?,
     };
     Some(pages::render_public_thread(
         &app.bundle(),
@@ -621,8 +585,56 @@ async fn public_thread(app: &App, path: &str) -> Option<String> {
     ))
 }
 
-/// An account linked from a public post: read from its own host, without a token.
-async fn public_account(app: &App, path: &str) -> Option<String> {
+async fn read_thread_direct(
+    host: &str,
+    id: &str,
+) -> Option<(
+    nodus_client_core::model::Status,
+    nodus_client_core::model::Context,
+)> {
+    let client = match Client::new(host, "") {
+        Ok(client) => client,
+        Err(message) => {
+            tracing::warn!(%message, %host, "public post host could not be used");
+            return None;
+        }
+    };
+    let hydrated =
+        capabilities::resolve_host(host).await.is_some() && capabilities::serves_pages(host);
+    if hydrated {
+        return match client.status_page(id).await {
+            Ok(page) => Some((
+                page.status,
+                nodus_client_core::model::Context {
+                    ancestors: page.ancestors,
+                    descendants: page.descendants,
+                },
+            )),
+            Err(message) => {
+                tracing::warn!(%message, %host, %id, "public post page could not be read");
+                None
+            }
+        };
+    }
+    let status = match client.status(id).await {
+        Ok(status) => status,
+        Err(message) => {
+            tracing::warn!(%message, %host, %id, "public post could not be read");
+            return None;
+        }
+    };
+    let context = client
+        .context(id)
+        .await
+        .unwrap_or(nodus_client_core::model::Context {
+            ancestors: Vec::new(),
+            descendants: Vec::new(),
+        });
+    Some((status, context))
+}
+
+/// One account linked from a public post: read from its own host, without a token.
+async fn public_account(app: &Arc<App>, path: &str) -> Option<String> {
     let Route::Account(rest) = Route::from_path(path) else {
         return None;
     };
@@ -630,9 +642,27 @@ async fn public_account(app: &App, path: &str) -> Option<String> {
     if !validate::host_valid(host) || !validate::id_valid(segment) {
         return None;
     }
-    // `/accounts/{host}/{name}` is the permanent address and `/accounts/{host}/{id}` is
-    // what the API hands out. A `pages` host resolves the name inside the page read, so a
-    // handle costs one request; only the pre-`pages` path still needs a lookup first.
+    let (id, account, statuses) = match read_account_direct(host, segment).await {
+        Some(triple) => triple,
+        None => relayed_account(app, host, segment).await?,
+    };
+    Some(pages::render_public_account(
+        &app.bundle(),
+        host,
+        &id,
+        account,
+        statuses,
+    ))
+}
+
+async fn read_account_direct(
+    host: &str,
+    segment: &str,
+) -> Option<(
+    String,
+    nodus_client_core::model::Account,
+    Vec<nodus_client_core::model::Status>,
+)> {
     let by_id = crate::public_api::looks_like_id(segment);
     let client = match Client::new(host, "") {
         Ok(client) => client,
@@ -643,7 +673,7 @@ async fn public_account(app: &App, path: &str) -> Option<String> {
     };
     let hydrated =
         capabilities::resolve_host(host).await.is_some() && capabilities::serves_pages(host);
-    let (id, account, statuses) = if hydrated {
+    if hydrated {
         let page = if by_id {
             client.profile_page(segment, PAGE).await
         } else {
@@ -651,47 +681,114 @@ async fn public_account(app: &App, path: &str) -> Option<String> {
                 .profile_page_by_handle(&format!("{segment}@{host}"), PAGE)
                 .await
         };
-        match page {
-            Ok(page) => {
-                let id = page.account.id.clone();
-                (id, page.account, page.statuses)
-            }
+        return match page {
+            Ok(page) => Some((page.account.id.clone(), page.account, page.statuses)),
             Err(message) => {
                 tracing::warn!(%message, %host, %segment, "public account page could not be read");
-                return None;
+                None
             }
+        };
+    }
+    let id = match crate::public_api::resolve_account_ref(host, segment, None).await {
+        Some(id) => id,
+        None => {
+            tracing::warn!(%host, %segment, "public account name could not be resolved");
+            return None;
         }
-    } else {
-        let id = match crate::public_api::resolve_account_ref(host, segment, None).await {
-            Some(id) => id,
-            None => {
-                tracing::warn!(%host, %segment, "public account name could not be resolved");
-                return None;
-            }
-        };
-        let account = match client.account(&id).await {
-            Ok(account) => account,
-            Err(message) => {
-                tracing::warn!(%message, %host, %id, "public account could not be read");
-                return None;
-            }
-        };
-        let (statuses, _) = match client.account_statuses(&id, PAGE).await {
-            Ok(page) => page,
-            Err(message) => {
-                tracing::warn!(%message, %host, %id, "public account posts could not be read");
-                return None;
-            }
-        };
-        (id, account, statuses)
     };
-    Some(pages::render_public_account(
-        &app.bundle(),
-        host,
-        &id,
-        account,
-        statuses,
+    let account = match client.account(&id).await {
+        Ok(account) => account,
+        Err(message) => {
+            tracing::warn!(%message, %host, %id, "public account could not be read");
+            return None;
+        }
+    };
+    let (statuses, _) = match client.account_statuses(&id, PAGE).await {
+        Ok(page) => page,
+        Err(message) => {
+            tracing::warn!(%message, %host, %id, "public account posts could not be read");
+            return None;
+        }
+    };
+    Some((id, account, statuses))
+}
+
+const RELAYED_BYTES: usize = 8 * 1024 * 1024;
+
+async fn relayed_json(response: Response) -> Option<serde_json::Value> {
+    if !response.status().is_success() {
+        return None;
+    }
+    let bytes = axum::body::to_bytes(response.into_body(), RELAYED_BYTES)
+        .await
+        .ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+async fn relayed_thread(
+    app: &Arc<App>,
+    host: &str,
+    id: &str,
+) -> Option<(
+    nodus_client_core::model::Status,
+    nodus_client_core::model::Context,
+)> {
+    let status = relayed_json(
+        crate::public_api::status(
+            State(Arc::clone(app)),
+            HeaderMap::new(),
+            axum::extract::Path((host.to_owned(), id.to_owned())),
+        )
+        .await,
+    )
+    .await?;
+    let context = relayed_json(
+        crate::public_api::context(
+            State(Arc::clone(app)),
+            HeaderMap::new(),
+            axum::extract::Path((host.to_owned(), id.to_owned())),
+        )
+        .await,
+    )
+    .await
+    .unwrap_or_else(|| serde_json::json!({ "ancestors": [], "descendants": [] }));
+    Some((
+        serde_json::from_value(status).ok()?,
+        serde_json::from_value(context).ok()?,
     ))
+}
+
+async fn relayed_account(
+    app: &Arc<App>,
+    host: &str,
+    segment: &str,
+) -> Option<(
+    String,
+    nodus_client_core::model::Account,
+    Vec<nodus_client_core::model::Status>,
+)> {
+    let account = relayed_json(
+        crate::public_api::account(
+            State(Arc::clone(app)),
+            HeaderMap::new(),
+            axum::extract::Path((host.to_owned(), segment.to_owned())),
+        )
+        .await,
+    )
+    .await?;
+    let statuses = relayed_json(
+        crate::public_api::account_statuses(
+            State(Arc::clone(app)),
+            HeaderMap::new(),
+            axum::extract::Path((host.to_owned(), segment.to_owned())),
+            axum::extract::Query(crate::public_api::Before::first()),
+        )
+        .await,
+    )
+    .await?;
+    let account: nodus_client_core::model::Account = serde_json::from_value(account).ok()?;
+    let statuses: Vec<nodus_client_core::model::Status> = serde_json::from_value(statuses).ok()?;
+    Some((account.id.clone(), account, statuses))
 }
 
 /// The canonical page address for a handle-shaped path.

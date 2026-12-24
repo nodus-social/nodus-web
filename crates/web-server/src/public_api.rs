@@ -1005,7 +1005,15 @@ pub async fn account(
 
 #[derive(Debug, Deserialize)]
 pub struct Before {
-    max_id: Option<String>,
+    pub(crate) max_id: Option<String>,
+}
+
+impl Before {
+    /// The first page: no `max_id` bound.
+    #[must_use]
+    pub(crate) fn first() -> Self {
+        Self { max_id: None }
+    }
 }
 
 pub async fn account_statuses(
