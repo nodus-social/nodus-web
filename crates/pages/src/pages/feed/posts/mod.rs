@@ -32,6 +32,9 @@ pub fn PostCard(
     /// Opens the viewer on one picture; absent where nothing can be pressed.
     #[prop(optional_no_strip)]
     on_open_media: Option<Callback<(Vec<Picture>, usize)>>,
+    /// Whether the reader already asked to see sensitive media.
+    #[prop(default = false)]
+    revealed_init: bool,
 ) -> impl IntoView {
     if let Some(seen) = on_seen {
         seen.run(item.item_id);
@@ -56,6 +59,7 @@ pub fn PostCard(
             author_path=author_path
             thread_path=thread_path
             on_open_media=open_media
+            revealed_init=revealed_init
         />
     }
 }
@@ -113,7 +117,11 @@ fn status_of(item: &PostItem, body: String) -> Status {
         language: None,
         content_format: None,
         content_source: None,
-        media_attachments: item.media.iter().map(media_of).collect(),
+        media_attachments: item
+            .media
+            .iter()
+            .map(|media| media_of(media, item.sensitive))
+            .collect(),
         mentions: Vec::new(),
         tags: Vec::new(),
         poll: None,
@@ -122,7 +130,10 @@ fn status_of(item: &PostItem, body: String) -> Status {
     }
 }
 
-fn media_of(media: &PostMedia) -> MediaAttachment {
+/// The recommendation's attachment carries no per-media sensitive flag, so the post's own
+/// sensitivity applies to every attachment. A future source field can narrow this without
+/// changing the shared grid, which gates on either the status or an attachment.
+fn media_of(media: &PostMedia, sensitive: bool) -> MediaAttachment {
     MediaAttachment {
         id: media.id.clone(),
         kind: match media.kind.as_str() {
@@ -138,7 +149,7 @@ fn media_of(media: &PostMedia) -> MediaAttachment {
         blurhash: media.blurhash.clone(),
         meta_width: media.meta_width,
         meta_height: media.meta_height,
-        sensitive: false,
+        sensitive,
         processing_state: None,
         processing_progress: None,
     }
@@ -290,72 +301,4 @@ fn EmptyPosts() -> impl IntoView {
 }
 
 #[cfg(test)]
-mod tests {
-    use leptos::prelude::{Owner, RenderHtml as _};
-    use nodus_shared::{PostItem, Reason};
-
-    use super::{PostCard, PostCardProps};
-
-    fn post_item(acct: &str, instance_host: &str) -> PostItem {
-        PostItem {
-            item_id: 1,
-            status_id: "10".to_owned(),
-            status_remote_id: "10".to_owned(),
-            account_acct: acct.to_owned(),
-            account_remote_id: "9".to_owned(),
-            account_display_name: "Ada".to_owned(),
-            account_avatar_url: String::new(),
-            text: "<p>hello</p>".to_owned(),
-            published_at: "2026-01-01T00:00:00Z".to_owned(),
-            favourites_count: 0,
-            reblogs_count: 0,
-            replies_count: 0,
-            instance_host: instance_host.to_owned(),
-            url: String::new(),
-            account_url: format!("https://{instance_host}/@{acct}"),
-            media: Vec::new(),
-            sensitive: false,
-            spoiler_text: String::new(),
-            emojis: Vec::new(),
-            reason: Reason {
-                code: "popular".to_owned(),
-                support: 0,
-                sample_followers: Vec::new(),
-                via: None,
-            },
-        }
-    }
-
-    fn render(item: PostItem) -> String {
-        Owner::new().with(|| {
-            PostCard(PostCardProps {
-                item,
-                body: "<p>hello</p>".to_owned(),
-                age: "1h".to_owned(),
-                on_seen: None,
-                on_left: None,
-                on_open_media: None,
-            })
-            .to_html()
-        })
-    }
-
-    #[test]
-    fn a_post_card_links_the_author_by_handle_and_never_to_the_remote_profile() {
-        let html = render(post_item("alice@remote.example", "remote.example"));
-        assert!(html.contains("href=\"/@alice@remote.example\""), "{html}");
-        assert!(!html.contains("https://remote.example"), "{html}");
-        assert!(!html.contains("/accounts/"), "{html}");
-        assert!(
-            html.contains("href=\"/status/remote.example/10\""),
-            "{html}"
-        );
-    }
-
-    #[test]
-    fn a_bare_author_handle_is_qualified_with_the_posts_instance() {
-        let html = render(post_item("ada", "local.example"));
-        assert!(html.contains("href=\"/@ada@local.example\""), "{html}");
-        assert!(!html.contains("/accounts/"), "{html}");
-    }
-}
+mod tests;

@@ -55,6 +55,16 @@ pub fn attachments_label(status: &Status) -> String {
     }
 }
 
+/// Whether a status's media must stay behind the shared reveal gate.
+///
+/// Mastodon's status flag covers the whole set, and an attachment may also carry its own
+/// flag. Either one gates the set: every surface then shows the same cover and, once the
+/// reader reveals it, the same unblurred tiles.
+#[must_use]
+pub fn has_sensitive_media(status: &Status) -> bool {
+    status.sensitive || status.media_attachments.iter().any(|media| media.sensitive)
+}
+
 /// Whether a player element (rather than an image) is the right tile for this kind.
 #[must_use]
 pub fn is_player(kind: MediaKind) -> bool {

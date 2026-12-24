@@ -12,13 +12,15 @@
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
-use crate::media_grid::{MediaGrid, MediaGridProps, Picture};
+use crate::media::{attachments_label, has_sensitive_media};
+use crate::media_grid::{MediaGrid, MediaGridProps, Picture, SensitiveOverlay};
 
 /// A quoted status, drawn compactly under the quoting status's body.
 #[component]
 #[expect(
     clippy::needless_pass_by_value,
-    reason = "a Leptos component receives its props by value"
+    clippy::too_many_lines,
+    reason = "a Leptos component receives its props by value; the quoted card owns one compact tree"
 )]
 pub fn QuoteCard(
     /// The quoted status. Its own quote, when it carries one, is deliberately not drawn.
@@ -29,6 +31,9 @@ pub fn QuoteCard(
     /// Whether media offers a player or a gallery; false for the server paint.
     #[prop(default = true)]
     interactive: bool,
+    /// Whether the reader already asked to see sensitive media.
+    #[prop(default = false)]
+    revealed_init: bool,
     /// Opens the quoted post inside the app when the card is pressed; absent on the server.
     #[prop(optional_no_strip)]
     on_open: Option<Callback<String>>,
@@ -55,6 +60,13 @@ pub fn QuoteCard(
     let attachments = quote.media_attachments.clone();
     let has_media = !attachments.is_empty();
     let items = Signal::derive(move || attachments.clone());
+    let media_sensitive = has_sensitive_media(&quote);
+    let veil_label = StoredValue::new(attachments_label(&quote));
+    let (revealed, set_revealed) = signal(revealed_init);
+    // A quoted status's own warning gates its media the same way a status body does,
+    // with the same cover and the same saved preference.
+    let hidden = move || media_sensitive && !revealed.get();
+    let reveal_media = Callback::new(move |()| set_revealed.set(true));
 
     view! {
         <aside
@@ -115,12 +127,30 @@ pub fn QuoteCard(
                 .then(|| {
                     view! {
                         <div class="mt-2">
-                            {MediaGrid(MediaGridProps {
-                                items,
-                                hidden: false,
-                                interactive,
-                                on_open: on_open_media,
-                            })}
+                            <Show when=move || hidden()>
+                                <div class="relative overflow-hidden rounded-box">
+                                    {MediaGrid(MediaGridProps {
+                                        items,
+                                        hidden: true,
+                                        interactive,
+                                        on_open: on_open_media,
+                                        revealed: false,
+                                    })}
+                                    <SensitiveOverlay
+                                        label=veil_label.get_value()
+                                        on_reveal=reveal_media
+                                    />
+                                </div>
+                            </Show>
+                            <Show when=move || !hidden()>
+                                {MediaGrid(MediaGridProps {
+                                    items,
+                                    hidden: false,
+                                    interactive,
+                                    on_open: on_open_media,
+                                    revealed: revealed.get(),
+                                })}
+                            </Show>
                         </div>
                     }
                 })}

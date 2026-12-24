@@ -112,6 +112,7 @@ fn read_only_card(status: Status, age: String) -> AnyView {
         on_open_media: None,
         on_vote: None,
         interactive: false,
+        revealed_init: false,
         body: None,
         extra: None,
         reactions: None,

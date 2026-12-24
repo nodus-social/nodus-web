@@ -1,5 +1,7 @@
 use leptos::prelude::{Callback, Owner, RenderHtml as _, Set as _, Signal, signal};
-use nodus_client_core::model::{Account, CustomEmoji, Mention, Status, Visibility};
+use nodus_client_core::model::{
+    Account, CustomEmoji, MediaAttachment, MediaKind, Mention, Status, Visibility,
+};
 
 use super::translate::{
     self, Translation, TranslationProgress, auto_wanted, can_translate, same_language,
@@ -61,6 +63,10 @@ fn sample_status(content: &str, emojis: Vec<CustomEmoji>) -> Status {
 }
 
 fn painted(status: Status, target_language: &str) -> String {
+    painted_with_reveal(status, target_language, false)
+}
+
+fn painted_with_reveal(status: Status, target_language: &str, revealed_init: bool) -> String {
     Owner::new().with(|| {
         StatusBody(StatusBodyProps {
             status,
@@ -68,11 +74,83 @@ fn painted(status: Status, target_language: &str) -> String {
             on_open_quote: None,
             on_vote: None,
             interactive: false,
-            revealed_init: false,
+            revealed_init,
             target_language: target_language.to_owned(),
         })
         .to_html()
     })
+}
+
+fn attachment(id: &str, sensitive: bool) -> MediaAttachment {
+    MediaAttachment {
+        id: id.to_owned(),
+        kind: MediaKind::Image,
+        url: Some(format!("https://files.test/{id}.png")),
+        preview_url: Some(format!("https://files.test/{id}-preview.png")),
+        description: Some(format!("attachment {id}")),
+        blurhash: None,
+        meta_width: Some(640),
+        meta_height: Some(480),
+        sensitive,
+        processing_state: None,
+        processing_progress: None,
+    }
+}
+
+#[test]
+fn a_sensitive_status_gates_media_until_revealed() {
+    let mut status = sample_status("<p>media</p>", Vec::new());
+    status.sensitive = true;
+    status.media_attachments = vec![attachment("m1", true), attachment("m2", false)];
+
+    let hidden = painted_with_reveal(status.clone(), "en", false);
+    assert!(hidden.contains("Sensitive content"), "{hidden}");
+    assert!(hidden.contains("Show 2 attachments"), "{hidden}");
+    assert_eq!(
+        hidden.matches("filter: blur(18px)").count(),
+        2,
+        "the gate blurs every tile, including an attachment flagged separately: {hidden}"
+    );
+
+    let shown = painted_with_reveal(status, "en", true);
+    assert!(!shown.contains("Sensitive content"), "{shown}");
+    assert!(
+        !shown.contains("filter: blur(18px)"),
+        "revealing the status unblurs every tile: {shown}"
+    );
+}
+
+#[test]
+fn a_sensitive_attachment_gates_media_even_when_the_status_is_not_flagged() {
+    let mut status = sample_status("<p>media</p>", Vec::new());
+    status.media_attachments = vec![attachment("m1", true), attachment("m2", false)];
+
+    let hidden = painted_with_reveal(status.clone(), "en", false);
+    assert!(hidden.contains("Sensitive content"), "{hidden}");
+    assert!(hidden.contains("Show 2 attachments"), "{hidden}");
+    assert_eq!(hidden.matches("filter: blur(18px)").count(), 2, "{hidden}");
+
+    let shown = painted_with_reveal(status, "en", true);
+    assert!(!shown.contains("Sensitive content"), "{shown}");
+    assert!(!shown.contains("filter: blur(18px)"), "{shown}");
+}
+
+#[test]
+fn more_than_four_attachments_keep_four_tiles_and_report_the_rest() {
+    let mut status = sample_status("<p>many</p>", Vec::new());
+    status.media_attachments = (0..6)
+        .map(|index| attachment(&format!("m{index}"), false))
+        .collect();
+
+    let html = painted(status, "en");
+    assert_eq!(
+        html.matches("<li class=\"relative self-start").count(),
+        4,
+        "{html}"
+    );
+    assert!(html.contains("+2"), "{html}");
+    assert!(html.contains("2 more attachments"), "{html}");
+    assert!(!html.contains("Sensitive content"), "{html}");
 }
 
 #[test]

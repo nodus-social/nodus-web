@@ -2276,6 +2276,56 @@ mod painting {
     }
 
     #[test]
+    fn public_thread_and_profile_gate_sensitive_media_with_the_shared_grid() {
+        let alice = test_account("1", "Alice Example", "Writer of things");
+        let mut status = test_status("10", "Sensitive media", &alice);
+        status.media_attachments = (0..5)
+            .map(|index| nodus_client_core::model::MediaAttachment {
+                id: format!("m{index}"),
+                kind: nodus_client_core::model::MediaKind::Image,
+                url: Some(format!("https://files.test/m{index}.png")),
+                preview_url: Some(format!("https://files.test/m{index}-preview.png")),
+                description: Some(format!("attachment {index}")),
+                blurhash: None,
+                meta_width: Some(640),
+                meta_height: Some(480),
+                sensitive: index == 0,
+                processing_state: None,
+                processing_progress: None,
+            })
+            .collect();
+
+        let thread = super::render_public_thread(
+            &test_assets(),
+            "pages.example",
+            "10",
+            status.clone(),
+            nodus_client_core::model::Context::default(),
+        );
+        assert!(thread.contains("Sensitive content"), "{thread}");
+        assert!(thread.contains("Show 5 attachments"), "{thread}");
+        assert!(thread.contains("filter: blur(18px)"), "{thread}");
+        assert_eq!(
+            thread.matches("<li class=\"relative self-start").count(),
+            4,
+            "{thread}"
+        );
+        assert!(thread.contains("+1"), "{thread}");
+
+        let profile =
+            super::render_public_account(&test_assets(), "pages.example", "1", alice, vec![status]);
+        assert!(profile.contains("Sensitive content"), "{profile}");
+        assert!(profile.contains("Show 5 attachments"), "{profile}");
+        assert!(profile.contains("filter: blur(18px)"), "{profile}");
+        assert_eq!(
+            profile.matches("<li class=\"relative self-start").count(),
+            4,
+            "{profile}"
+        );
+        assert!(profile.contains("+1"), "{profile}");
+    }
+
+    #[test]
     fn render_thread_and_render_account_emit_nodus_page_islands() {
         let assets = crate::document::Assets {
             script: "/nodus-web.js".to_owned(),

@@ -23,6 +23,9 @@ pub fn PostCard(
         .replace('<', "&lt;")
         .replace('>', "&gt;");
     let age = relative_time(&item.published_at);
+    // Feed cards draw the shared card without the client body seam, so the saved sensitive
+    // preference must reach the shared body explicitly here too.
+    let revealed = crate::routes::status::sensitive::reveals_automatically();
     let seen = Callback::new(begin_impression);
     // Unlike a `Callback`, a direct call survives the card's owner disposal.
     let item_id = item.item_id;
@@ -35,6 +38,7 @@ pub fn PostCard(
             age=age
             on_seen=seen
             on_open_media=on_open_media
+            revealed_init=revealed
         />
     }
 }

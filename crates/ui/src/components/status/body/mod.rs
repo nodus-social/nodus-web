@@ -13,7 +13,7 @@
 use leptos::prelude::*;
 use nodus_client_core::model::{MediaAttachment, Status};
 
-use crate::media::attachments_label;
+use crate::media::{attachments_label, has_sensitive_media};
 use crate::media_grid::Picture;
 use crate::mfm;
 
@@ -77,13 +77,14 @@ pub fn StatusBody(
     // own.
     let attempted = StoredValue::new(None::<String>);
 
-    let sensitive = status.sensitive;
+    let media_sensitive = has_sensitive_media(&status);
     let spoiler = StoredValue::new(status.spoiler_text.trim().to_owned());
     let warned = !status.spoiler_text.trim().is_empty();
     // A warning hides the post the same way sensitivity does. Leaving the text behind a
     // <details> while the media grid stayed below it showed the part most people use a
-    // warning for before they had consented to it.
-    let hidden = move || sensitive && !revealed.get();
+    // warning for before they had consented to it. Either the status or an individual
+    // attachment can make the media sensitive, and both share this one gate.
+    let hidden = move || media_sensitive && !revealed.get();
     let opened = move || !warned || revealed.get();
 
     let content = status.content.clone();
@@ -193,6 +194,7 @@ pub fn StatusBody(
     // quote, so a payload that names another quote cannot recurse through the page.
     let quote = StoredValue::new(status.quote.as_deref().cloned());
     let veil_label = StoredValue::new(attachments_label(&status));
+    let reveal_media = Callback::new(move |()| set_revealed.set(true));
     let poll = StoredValue::new(status.poll.clone());
 
     view! {
@@ -250,24 +252,16 @@ pub fn StatusBody(
                 // Blurred *and* labelled: a blur alone leaves the reader guessing whether the
                 // hidden thing is a photo, a chart or a joke, which is worse than a warning.
                 <div class="relative overflow-hidden rounded-box">
-                    {grid(items, true, interactive, on_open_media)}
-                    // Only a label and a click target: the sharpest thing on screen should not
-                    // be the overlay, and a veil over a blur reads as a bug rather than a gate.
-                    <button
-                        type="button"
-                        class="absolute inset-0 flex cursor-pointer items-center justify-center bg-transparent"
-                        on:click=move |_| set_revealed.set(true)
-                    >
-                        <span class="rounded-box bg-base-300/90 px-3 py-1.5 text-center shadow-sm transition-transform hover:scale-105">
-                            <span class="block text-sm font-medium">"Sensitive content"</span>
-                            <span class="block text-xs opacity-70">{move || veil_label.get_value()}</span>
-                        </span>
-                    </button>
+                    {grid(items, true, interactive, on_open_media, false)}
+                    <crate::media_grid::SensitiveOverlay
+                        label=veil_label.get_value()
+                        on_reveal=reveal_media
+                    />
                 </div>
             </Show>
 
             <Show when=move || has_media && !hidden()>
-                {grid(items, false, interactive, on_open_media)}
+                {grid(items, false, interactive, on_open_media, revealed.get())}
             </Show>
 
             {move || {
@@ -287,6 +281,7 @@ pub fn StatusBody(
                                 on_open_media,
                                 interactive,
                                 on_open: on_open_quote,
+                                revealed_init,
                             })
                         })
                 })
@@ -305,12 +300,14 @@ fn grid(
     hidden: bool,
     interactive: bool,
     on_open: Option<Callback<(Vec<Picture>, usize)>>,
+    revealed: bool,
 ) -> AnyView {
     crate::media_grid::MediaGrid(crate::media_grid::MediaGridProps {
         items,
         hidden,
         interactive,
         on_open,
+        revealed,
     })
     .into_any()
 }

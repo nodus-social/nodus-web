@@ -103,6 +103,7 @@ fn shared_card(status: Status, age: String, on_open: Option<Callback<String>>) -
         on_open_media: None,
         on_vote: None,
         interactive: false,
+        revealed_init: false,
         body: None,
         extra: None,
         reactions: None,

@@ -143,6 +143,7 @@ fn card(
         on_open_media: Some(nodus_route::route::noop()),
         on_vote: Some(nodus_route::route::noop()),
         interactive: true,
+        revealed_init: false,
         body: None,
         extra: None,
         // A reaction tally is a second read of the note by id, and the instance's answer

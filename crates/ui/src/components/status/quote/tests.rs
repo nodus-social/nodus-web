@@ -5,6 +5,22 @@ use nodus_client_core::model::{
 
 use super::{QuoteCard, QuoteCardProps};
 
+fn quoted_media(id: &str, sensitive: bool) -> MediaAttachment {
+    MediaAttachment {
+        id: id.to_owned(),
+        kind: MediaKind::Image,
+        url: Some(format!("https://remote.example/media/{id}.png")),
+        preview_url: Some(format!("https://remote.example/media/{id}-preview.png")),
+        description: Some(format!("attachment {id}")),
+        blurhash: None,
+        meta_width: Some(640),
+        meta_height: Some(480),
+        sensitive,
+        processing_state: None,
+        processing_progress: None,
+    }
+}
+
 fn account(acct: &str, display_name: &str, emojis: Vec<CustomEmoji>) -> Account {
     Account {
         id: "2".to_owned(),
@@ -64,11 +80,16 @@ fn status(id: &str, content: &str, emojis: Vec<CustomEmoji>) -> Status {
 }
 
 fn painted(quote: Status) -> String {
+    painted_with_reveal(quote, false)
+}
+
+fn painted_with_reveal(quote: Status, revealed_init: bool) -> String {
     Owner::new().with(|| {
         QuoteCard(QuoteCardProps {
             quote,
             on_open_media: None,
             interactive: false,
+            revealed_init,
             on_open: None,
         })
         .to_html()
@@ -149,4 +170,19 @@ fn a_quote_draws_its_media_attachment() {
         "{html}"
     );
     assert!(html.contains("alt=\"a picture\""), "{html}");
+}
+
+#[test]
+fn a_sensitive_quote_gates_its_media_until_revealed() {
+    let mut quoted = status("119", "<p>with a picture</p>", Vec::new());
+    quoted.media_attachments = vec![quoted_media("m1", true)];
+
+    let hidden = painted_with_reveal(quoted.clone(), false);
+    assert!(hidden.contains("Sensitive content"), "{hidden}");
+    assert!(hidden.contains("Show 1 attachment"), "{hidden}");
+    assert!(hidden.contains("filter: blur(18px)"), "{hidden}");
+
+    let shown = painted_with_reveal(quoted, true);
+    assert!(!shown.contains("Sensitive content"), "{shown}");
+    assert!(!shown.contains("filter: blur(18px)"), "{shown}");
 }

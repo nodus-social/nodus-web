@@ -19,6 +19,9 @@ use crate::status_body::{StatusBody, StatusBodyProps};
 use crate::status_footer::{ReactionTally, StatusFooter, StatusFooterProps};
 use crate::status_header::{StatusHeader, StatusHeaderProps};
 
+#[cfg(test)]
+mod tests;
+
 /// A status card: who wrote it, what it says, and what can be done with it.
 ///
 /// Every callback takes the status id; on the server all of them are absent, so the verbs
@@ -70,6 +73,9 @@ pub fn StatusCard(
     /// Whether media offers a player or a gallery; false for the server paint.
     #[prop(default = true)]
     interactive: bool,
+    /// Whether the reader already asked to see sensitive media.
+    #[prop(default = false)]
+    revealed_init: bool,
     /// The client's body, already wrapped in the press target it needs.
     #[prop(optional)]
     body: Option<ChildrenFn>,
@@ -152,7 +158,7 @@ pub fn StatusCard(
                                         on_open_quote: None,
                                         on_vote,
                                         interactive,
-                                        revealed_init: false,
+                                        revealed_init,
                                         target_language: "en".to_owned(),
                                     })}
                                 </div>

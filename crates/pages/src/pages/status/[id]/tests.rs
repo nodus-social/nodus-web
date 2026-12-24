@@ -1,6 +1,9 @@
-use leptos::prelude::{Owner, RenderHtml as _, Signal};
-use nodus_client_core::model::{Account, CustomEmoji, Status, Visibility};
+use leptos::prelude::{Callback, Owner, RenderHtml as _, Signal};
+use nodus_client_core::model::{
+    Account, CustomEmoji, MediaAttachment, MediaKind, Status, Visibility,
+};
 
+use super::public::{PublicThreadPage, PublicThreadPageProps};
 use super::{ThreadPage, ThreadPageProps};
 
 fn account(acct: &str, display_name: &str) -> Account {
@@ -73,6 +76,54 @@ fn render_thread(focused: Status) -> String {
         })
         .to_html()
     })
+}
+
+fn public_attachment(id: &str, sensitive: bool) -> MediaAttachment {
+    MediaAttachment {
+        id: id.to_owned(),
+        kind: MediaKind::Image,
+        url: Some(format!("https://files.test/{id}.png")),
+        preview_url: Some(format!("https://files.test/{id}-preview.png")),
+        description: Some(format!("attachment {id}")),
+        blurhash: None,
+        meta_width: Some(640),
+        meta_height: Some(480),
+        sensitive,
+        processing_state: None,
+        processing_progress: None,
+    }
+}
+
+#[test]
+fn a_public_thread_gates_sensitive_media_and_caps_its_tiles() {
+    let mut focused = status("120", "<p>public media</p>", Vec::new());
+    focused.sensitive = true;
+    focused.media_attachments = (0..5)
+        .map(|index| public_attachment(&format!("m{index}"), index == 0))
+        .collect();
+
+    let html = Owner::new().with(|| {
+        PublicThreadPage(PublicThreadPageProps {
+            host: "example.org".to_owned(),
+            status: Signal::derive(move || Some(focused.clone())),
+            ancestors: Signal::derive(Vec::new),
+            replies: Signal::derive(Vec::new),
+            loading: Signal::derive(|| false),
+            error: Signal::derive(|| None),
+            age_of: Callback::new(|created: String| created),
+        })
+        .to_html()
+    });
+
+    assert!(html.contains("Sensitive content"), "{html}");
+    assert!(html.contains("Show 5 attachments"), "{html}");
+    assert!(html.contains("filter: blur(18px)"), "{html}");
+    assert_eq!(
+        html.matches("<li class=\"relative self-start").count(),
+        4,
+        "{html}"
+    );
+    assert!(html.contains("+1"), "{html}");
 }
 
 #[test]

@@ -1,0 +1,127 @@
+//! The shared media grid's painted contract: cap, overflow badge, gallery list and veil.
+
+use leptos::prelude::{Callback, Owner, RenderHtml as _, Signal};
+use nodus_client_core::model::{MediaAttachment, MediaKind};
+
+use super::{MediaGrid, MediaGridProps, gallery_for, pictures};
+
+fn attachment(id: &str, kind: MediaKind, sensitive: bool) -> MediaAttachment {
+    MediaAttachment {
+        id: id.to_owned(),
+        kind,
+        url: Some(format!("https://files.test/{id}.bin")),
+        preview_url: Some(format!("https://files.test/{id}-preview.bin")),
+        description: Some(format!("attachment {id}")),
+        blurhash: None,
+        meta_width: Some(640),
+        meta_height: Some(480),
+        sensitive,
+        processing_state: None,
+        processing_progress: None,
+    }
+}
+
+fn images(count: usize) -> Vec<MediaAttachment> {
+    (0..count)
+        .map(|index| attachment(&format!("{index}"), MediaKind::Image, false))
+        .collect()
+}
+
+fn render(items: Vec<MediaAttachment>, hidden: bool, interactive: bool, revealed: bool) -> String {
+    Owner::new().with(|| {
+        MediaGrid(MediaGridProps {
+            items: Signal::derive(move || items.clone()),
+            hidden,
+            interactive,
+            on_open: Some(Callback::new(move |_| ())),
+            revealed,
+        })
+        .to_html()
+    })
+}
+
+fn tile_count(html: &str) -> usize {
+    html.matches("<li class=\"relative self-start").count()
+}
+
+#[test]
+fn one_to_four_attachments_paint_every_tile_without_an_overflow_badge() {
+    for count in 1..=4 {
+        let html = render(images(count), false, false, false);
+        assert_eq!(tile_count(&html), count, "{count}: {html}");
+        assert!(!html.contains("more attachments"), "{count}: {html}");
+        assert!(!html.contains("+1"), "{count}: {html}");
+    }
+}
+
+#[test]
+fn more_than_four_attachments_paint_four_tiles_and_the_hidden_count() {
+    let html = render(images(10), false, false, false);
+    assert_eq!(tile_count(&html), 4, "{html}");
+    assert!(html.contains("+6"), "{html}");
+    assert!(html.contains("6 more attachments"), "{html}");
+}
+
+#[test]
+fn mixed_attachments_count_towards_the_overflow_total() {
+    let mut items = images(2);
+    items.push(attachment("v", MediaKind::Video, false));
+    items.push(attachment("a", MediaKind::Audio, false));
+    items.push(attachment("g", MediaKind::Gifv, false));
+    items.push(attachment("u", MediaKind::Unknown, false));
+    items.push(attachment("i", MediaKind::Image, false));
+
+    let html = render(items, false, false, false);
+    assert_eq!(tile_count(&html), 4, "{html}");
+    assert!(html.contains("+3"), "seven attachments hide three: {html}");
+    assert!(html.contains("3 more attachments"), "{html}");
+}
+
+#[test]
+fn an_interactive_overflow_tile_offers_an_accessible_gallery_button() {
+    let mut items = images(3);
+    items.push(attachment("v", MediaKind::Video, false));
+    items.push(attachment("hidden", MediaKind::Image, false));
+    items.push(attachment("hidden2", MediaKind::Image, false));
+
+    let html = render(items, false, true, false);
+    assert_eq!(tile_count(&html), 4, "{html}");
+    assert!(html.contains("+2"), "{html}");
+    assert!(
+        html.contains("aria-label=\"Open gallery, 2 more attachments\""),
+        "{html}"
+    );
+}
+
+#[test]
+fn the_gallery_keeps_every_picture_and_opens_on_the_pressed_attachment() {
+    let mut items = images(3);
+    items.push(attachment("hidden", MediaKind::Image, false));
+    items.push(attachment("fifth", MediaKind::Image, false));
+
+    assert_eq!(pictures(&items).len(), 5);
+    let (all, position) = gallery_for(&items, "hidden");
+    assert_eq!(all.len(), 5, "the viewer receives pictures beyond the cap");
+    assert_eq!(all[position].url, "https://files.test/hidden.bin");
+
+    let mut mixed = images(2);
+    mixed.push(attachment("video", MediaKind::Video, false));
+    mixed.push(attachment("hidden-image", MediaKind::Image, false));
+    let (all, position) = gallery_for(&mixed, "video");
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[position].url, "https://files.test/hidden-image.bin");
+}
+
+#[test]
+fn hidden_media_is_veiled_and_a_revealed_attachment_stops_blurring() {
+    let flagged = vec![attachment("m1", MediaKind::Image, true)];
+    let hidden = render(flagged.clone(), true, false, false);
+    assert!(hidden.contains("filter: blur(18px)"), "{hidden}");
+    assert!(hidden.contains("aria-hidden=\"true\""), "{hidden}");
+
+    let unrevealed = render(flagged.clone(), false, false, false);
+    assert!(unrevealed.contains("filter: blur(18px)"), "{unrevealed}");
+
+    let revealed = render(flagged, false, false, true);
+    assert!(!revealed.contains("filter: blur(18px)"), "{revealed}");
+}
