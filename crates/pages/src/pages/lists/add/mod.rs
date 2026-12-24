@@ -68,11 +68,22 @@ pub fn AddPeople(
                         account.display_name.clone()
                     };
                     let emojis = account.emojis.clone();
+                    let roles = account.roles.clone();
                     view! {
                         <li class="flex items-center justify-between gap-2 text-sm">
-                            <span class="truncate">
-                                {format!("@{} · ", account.acct)}
-                                <crate::EmojiText text=name emojis=emojis/>
+                            <span class="flex min-w-0 flex-wrap items-center gap-1">
+                                <span class="truncate">
+                                    {format!("@{} · ", account.acct)}
+                                    <crate::EmojiText text=name emojis=emojis/>
+                                </span>
+                                {nodus_ui::components::account_roles::RoleChips(
+                                    nodus_ui::components::account_roles::RoleChipsProps {
+                                        roles,
+                                        badges_only: true,
+                                        limit: 2,
+                                        chip_class: "badge badge-outline badge-xs gap-1",
+                                    },
+                                )}
                             </span>
                             <button
                                 class="btn btn-ghost btn-sm"

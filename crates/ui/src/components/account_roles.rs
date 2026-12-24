@@ -1,0 +1,341 @@
+//! Role and tag chips an account carries.
+//!
+//! The backend publishes both remote Misskey roles and local profile tags in one
+//! `roles` array. Names and descriptions are plain text, never markup, so every chip
+//! escapes them; a colour is drawn only when it is a CSS hex colour, and an icon only
+//! when it is a safe URL through this origin's image proxy. Every chip keeps its
+//! description in its `title` and accessible name, and a compact row that has to cap
+//! its chips says how many are hidden instead of silently dropping them.
+
+use leptos::prelude::*;
+use nodus_client_core::model::AccountRole;
+
+/// Whether `color` is a CSS hex colour in one of the four accepted lengths.
+///
+/// The backend already sanitises this field, but a chip is painted from data an
+/// instance sent us, so the renderer validates it again before putting it in an
+/// inline style: anything that is not `#` plus 3, 4, 6 or 8 hex digits is refused.
+#[must_use]
+pub fn validated_hex_color(color: &str) -> Option<String> {
+    let raw = color.trim();
+    let digits = raw.strip_prefix('#')?;
+    (matches!(digits.len(), 3 | 4 | 6 | 8) && digits.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then(|| raw.to_owned())
+}
+
+/// The inline style for a role colour, when the colour is a safe hex value.
+///
+/// Only the validated value reaches the style attribute; no other CSS is accepted.
+#[must_use]
+pub fn role_color_style(color: &str) -> Option<String> {
+    let hex = validated_hex_color(color)?;
+    Some(format!(
+        "--role-color: {hex}; border-color: {hex}; color: {hex}"
+    ))
+}
+
+/// The same-origin source for a role icon, when it is safe to load.
+fn role_icon_src(icon_url: &str) -> Option<String> {
+    let trimmed = icon_url.trim();
+    (crate::html::safe_url(trimmed)).then(|| crate::picture::remote_image(trimmed))
+}
+
+/// Whether a badge is one of the age-gate names compact rows must never hide.
+fn is_age_gate_badge(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "18+" | "crossed-18"
+    )
+}
+
+/// The roles a compact row shows and the roles its overflow chip names.
+///
+/// When a profile carries more badges than a compact row has room for, the age-gate
+/// badges (Misskey's `18+` and `crossed-18`) move to the front so a row that shows
+/// only a few chips still says who is behind the gate. Everything else keeps its
+/// order, and the hidden entries stay reachable through the overflow chip's title.
+fn visible_roles(
+    roles: Vec<AccountRole>,
+    badges_only: bool,
+    limit: usize,
+) -> (Vec<AccountRole>, Vec<AccountRole>) {
+    let filtered: Vec<AccountRole> = roles
+        .into_iter()
+        .filter(|role| {
+            let name = role.name.trim();
+            !name.is_empty() && (!badges_only || role.badge)
+        })
+        .collect();
+    if filtered.len() <= limit {
+        return (filtered, Vec::new());
+    }
+    // Keep the age-gate badges ahead of the rest, in their published order.
+    let mut prioritized = Vec::with_capacity(filtered.len());
+    for role in &filtered {
+        if is_age_gate_badge(&role.name) {
+            prioritized.push(role.clone());
+        }
+    }
+    for role in filtered {
+        if !is_age_gate_badge(&role.name) {
+            prioritized.push(role);
+        }
+    }
+    let hidden = prioritized.split_off(limit);
+    (prioritized, hidden)
+}
+
+/// A row of role/tag chips, optionally restricted to badges and capped for compact
+/// contexts.
+///
+/// The profile header passes no cap so every badge is drawn; status headers, account
+/// rows and notification lines cap the row and let the `+N` chip carry the rest. A
+/// chip's description is its tooltip and the accessible context for the visible name.
+#[component]
+pub fn RoleChips(
+    /// The account's roles, in the order the instance published them.
+    roles: Vec<AccountRole>,
+    /// Draw only roles the account marks as badges; false includes descriptive roles.
+    #[prop(default = false)]
+    badges_only: bool,
+    /// The most chips to draw before folding the rest into `+N`.
+    #[prop(default = usize::MAX)]
+    limit: usize,
+    /// The dataset classes each chip carries.
+    #[prop(default = "badge badge-outline badge-sm gap-1")]
+    chip_class: &'static str,
+) -> impl IntoView {
+    let (shown, hidden) = visible_roles(roles, badges_only, limit);
+    if shown.is_empty() {
+        return ().into_any();
+    }
+    let overflow = hidden.len();
+    let hidden_names = hidden
+        .iter()
+        .map(|role| role.name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let overflow_label = format!("{overflow} more: {hidden_names}");
+    let chips = shown
+        .iter()
+        .map(|role| role_chip(role, chip_class))
+        .collect_view();
+    let overflow_view = (overflow > 0).then(|| {
+        view! {
+            <span
+                class=chip_class
+                title=overflow_label.clone()
+                aria-label=overflow_label
+                data-role-overflow=""
+            >
+                {format!("+{overflow}")}
+            </span>
+        }
+    });
+    view! {
+        <span class="inline-flex flex-wrap items-center gap-1" data-role-chips="">
+            {chips}
+            {overflow_view}
+        </span>
+    }
+    .into_any()
+}
+
+/// One chip: optional safe icon, escaped name, description in the tooltip/name.
+fn role_chip(role: &AccountRole, chip_class: &'static str) -> AnyView {
+    let name = role.name.trim().to_owned();
+    if name.is_empty() {
+        return ().into_any();
+    }
+    let description = role.description.trim().to_owned();
+    let label = if description.is_empty() {
+        name.clone()
+    } else {
+        format!("{name}: {description}")
+    };
+    let style = role.color.as_deref().and_then(role_color_style);
+    let icon = role.icon_url.as_deref().and_then(role_icon_src);
+    let text = view! { <span>{name}</span> }.into_any();
+    let picture = icon.map(|src| {
+        view! {
+            <img
+                src=src
+                alt=""
+                width="14"
+                height="14"
+                class="size-3.5 shrink-0 rounded-sm object-cover"
+                loading="lazy"
+                decoding="async"
+                referrerpolicy="no-referrer"
+            />
+        }
+    });
+    if let Some(style) = style {
+        view! {
+            <span
+                class=chip_class
+                style=style
+                title=description
+                aria-label=label
+                data-role-chip=""
+            >
+                {picture}
+                {text}
+            </span>
+        }
+        .into_any()
+    } else {
+        view! {
+            <span
+                class=chip_class
+                title=description
+                aria-label=label
+                data-role-chip=""
+            >
+                {picture}
+                {text}
+            </span>
+        }
+        .into_any()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use leptos::prelude::{Owner, RenderHtml as _};
+    use nodus_client_core::model::AccountRole;
+
+    use super::{RoleChips, RoleChipsProps, validated_hex_color};
+
+    fn role(name: &str, badge: bool) -> AccountRole {
+        AccountRole {
+            name: name.to_owned(),
+            color: None,
+            icon_url: None,
+            description: String::new(),
+            badge,
+        }
+    }
+
+    fn render(roles: Vec<AccountRole>, badges_only: bool, limit: usize) -> String {
+        Owner::new().with(|| {
+            RoleChips(RoleChipsProps {
+                roles,
+                badges_only,
+                limit,
+                chip_class: "badge badge-outline badge-sm gap-1",
+            })
+            .to_html()
+        })
+    }
+
+    #[test]
+    fn empty_and_unnamed_roles_are_skipped() {
+        let html = render(
+            vec![role("", true), role("   ", true), role("Member", true)],
+            true,
+            usize::MAX,
+        );
+        assert!(html.contains("Member"), "{html}");
+        assert_eq!(html.matches("data-role-chip=\"\"").count(), 1, "{html}");
+    }
+
+    #[test]
+    fn names_and_descriptions_are_escaped_plain_text() {
+        let role = AccountRole {
+            name: "<b>18+</b>".to_owned(),
+            color: None,
+            icon_url: None,
+            description: "<script>alert(1)</script>".to_owned(),
+            badge: true,
+        };
+        let html = render(vec![role], true, usize::MAX);
+        assert!(!html.contains("<script"), "{html}");
+        assert!(!html.contains("<b>18+</b>"), "{html}");
+        assert!(
+            html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                "aria-label=\"&lt;b&gt;18+&lt;/b&gt;: &lt;script&gt;alert(1)&lt;/script&gt;\""
+            ),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn colours_must_be_hex_and_never_reach_style_otherwise() {
+        assert_eq!(validated_hex_color("#ff0000").as_deref(), Some("#ff0000"));
+        assert_eq!(validated_hex_color("#fff").as_deref(), Some("#fff"));
+        assert_eq!(validated_hex_color("#f00c").as_deref(), Some("#f00c"));
+        assert_eq!(
+            validated_hex_color("#aabbccdd").as_deref(),
+            Some("#aabbccdd")
+        );
+        for bad in [
+            "red",
+            "#12",
+            "#12345",
+            "#gggggg",
+            "#fff; background:url(javascript:alert(1))",
+        ] {
+            assert_eq!(validated_hex_color(bad), None, "{bad}");
+        }
+
+        let mut bad = role("Bad colour", true);
+        bad.color = Some("#fff; color: red".to_owned());
+        let html = render(vec![bad], true, usize::MAX);
+        assert!(!html.contains("style="), "{html}");
+        assert!(!html.contains("color: red"), "{html}");
+
+        let mut coloured = role("Coloured", true);
+        coloured.color = Some("#ff0000".to_owned());
+        let html = render(vec![coloured], true, usize::MAX);
+        assert!(html.contains("--role-color: #ff0000"), "{html}");
+        assert!(html.contains("border-color: #ff0000"), "{html}");
+    }
+
+    #[test]
+    fn icons_require_a_safe_url() {
+        let mut unsafe_icon = role("Icon", true);
+        unsafe_icon.icon_url = Some("javascript:alert(1)".to_owned());
+        let html = render(vec![unsafe_icon], true, usize::MAX);
+        assert!(!html.contains("javascript:"), "{html}");
+        assert!(!html.contains("<img"), "{html}");
+
+        let mut safe_icon = role("Icon", true);
+        safe_icon.icon_url = Some("https://cdn.test/role.png".to_owned());
+        let html = render(vec![safe_icon], true, usize::MAX);
+        assert!(html.contains("src=\"https://cdn.test/role.png\""), "{html}");
+        assert!(html.contains("alt=\"\""), "{html}");
+    }
+
+    #[test]
+    fn badges_only_filters_descriptive_roles() {
+        let html = render(
+            vec![role("Member", false), role("18+", true)],
+            true,
+            usize::MAX,
+        );
+        assert!(html.contains("18+"), "{html}");
+        assert!(!html.contains("Member"), "{html}");
+    }
+
+    #[test]
+    fn compact_rows_cap_and_keep_age_gate_badges_visible() {
+        let roles = vec![
+            role("Alpha", true),
+            role("Beta", true),
+            role("Gamma", true),
+            role("18+", true),
+            role("crossed-18", true),
+        ];
+        let html = render(roles, true, 3);
+        assert!(html.contains("18+</span>"), "{html}");
+        assert!(html.contains("crossed-18"), "{html}");
+        assert!(html.contains("+2"), "{html}");
+        assert!(html.contains("Beta, Gamma"), "{html}");
+    }
+}

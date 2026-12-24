@@ -105,6 +105,9 @@ pub struct ProfileCardData {
     /// Custom emoji the account declared for its display name.
     #[serde(default)]
     pub emojis: Vec<nodus_client_core::model::CustomEmoji>,
+    /// Roles and profile tags the account carries.
+    #[serde(default)]
+    pub roles: Vec<nodus_client_core::model::AccountRole>,
     /// `@user@host`, ready to print.
     pub handle: String,
     /// Avatar URL; empty draws a placeholder.
@@ -1035,6 +1038,7 @@ pub fn ProfileCard(#[prop(into)] profile: Signal<Option<ProfileCardData>>) -> im
                             card.display_name.clone()
                         };
                         let emojis = card.emojis.clone();
+                        let roles = card.roles.clone();
                         let has_avatar = !card.avatar_url.is_empty();
                         let avatar = crate::picture::avatar(&card.avatar_url);
                         let still = crate::picture::avatar_still(&card.avatar_url);
@@ -1075,6 +1079,14 @@ pub fn ProfileCard(#[prop(into)] profile: Signal<Option<ProfileCardData>>) -> im
                                     <span class="block truncate text-xs opacity-60">
                                         {card.handle}
                                     </span>
+                                    {crate::components::account_roles::RoleChips(
+                                        crate::components::account_roles::RoleChipsProps {
+                                            roles,
+                                            badges_only: true,
+                                            limit: 2,
+                                            chip_class: "badge badge-outline badge-xs gap-1",
+                                        },
+                                    )}
                                 </span>
                             </a>
                         }

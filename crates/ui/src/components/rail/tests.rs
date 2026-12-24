@@ -394,3 +394,49 @@ fn libraries_draws_the_shelf_icon_not_the_settings_gear() {
     assert_eq!(super::icon_of("Libraries"), Icon::Image);
     assert_ne!(super::icon_of("Libraries"), super::icon_of("Settings"));
 }
+
+#[test]
+fn profile_card_shows_badge_roles_and_escapes_them() {
+    use nodus_client_core::model::AccountRole;
+
+    use super::{ProfileCard, ProfileCardData};
+
+    let card = ProfileCardData {
+        display_name: "Ada".to_owned(),
+        emojis: Vec::new(),
+        roles: vec![
+            AccountRole {
+                name: "18+".to_owned(),
+                color: None,
+                icon_url: None,
+                description: "Adults only".to_owned(),
+                badge: true,
+            },
+            AccountRole {
+                name: "<b>Host</b>".to_owned(),
+                color: None,
+                icon_url: None,
+                description: String::new(),
+                badge: true,
+            },
+            AccountRole {
+                name: "Descriptive".to_owned(),
+                color: None,
+                icon_url: None,
+                description: String::new(),
+                badge: false,
+            },
+        ],
+        handle: "@ada@example.org".to_owned(),
+        avatar_url: String::new(),
+        avatar_shape: None,
+        href: "/@ada@example.org".to_owned(),
+    };
+    let html =
+        Owner::new().with(|| view! { <ProfileCard profile=Signal::stored(Some(card))/> }.to_html());
+    assert!(html.contains("18+"), "{html}");
+    assert!(html.contains("title=\"Adults only\""), "{html}");
+    assert!(!html.contains("<b>Host</b>"), "{html}");
+    assert!(html.contains("&lt;b&gt;Host&lt;/b&gt;"), "{html}");
+    assert!(!html.contains("Descriptive"), "{html}");
+}

@@ -216,3 +216,31 @@ fn a_quote_draws_its_own_preview_card_and_reactions_but_not_a_nested_card() {
     assert!(html.contains("aria-label=\"👍 reaction, 2\""), "{html}");
     assert!(html.contains("data-reactions=\"forwarded\""), "{html}");
 }
+
+#[test]
+fn a_quote_author_line_shows_badge_roles_escaped() {
+    use nodus_client_core::model::AccountRole;
+
+    let mut quoted = status("119", "<p>quoted</p>", Vec::new());
+    quoted.account.roles = vec![
+        AccountRole {
+            name: "18+".to_owned(),
+            color: None,
+            icon_url: None,
+            description: "Adults only".to_owned(),
+            badge: true,
+        },
+        AccountRole {
+            name: "<b>Host</b>".to_owned(),
+            color: None,
+            icon_url: None,
+            description: String::new(),
+            badge: true,
+        },
+    ];
+    let html = painted(quoted);
+    assert!(html.contains("18+"), "{html}");
+    assert!(html.contains("title=\"Adults only\""), "{html}");
+    assert!(!html.contains("<b>Host</b>"), "{html}");
+    assert!(html.contains("&lt;b&gt;Host&lt;/b&gt;"), "{html}");
+}

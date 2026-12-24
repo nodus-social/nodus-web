@@ -4,6 +4,7 @@
 //! (`crate::pages`). A component may hold a `ChildrenFn` slot or a `Callback`, but it never
 //! reads state, a clock, storage or the router — those arrive from the screen that owns them.
 
+pub mod account_roles;
 pub mod anchor;
 pub mod card_renderer;
 pub mod charts;

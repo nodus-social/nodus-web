@@ -12,7 +12,7 @@ use nodus_mastodon::rest::RestInstance;
 use nodus_pages::pages::settings::form::ProfileField;
 use serde_json::{Value, json};
 
-use super::{SaveError, write};
+use super::{SaveError, write, write_tags};
 
 /// The update's answer: the rows as the instance stored and verified them. A save reads the
 /// rows from this same response, so the fake instance answers the PATCH with it.
@@ -233,4 +233,82 @@ fn a_422_that_names_no_row_stays_at_form_level() {
     .expect_err("a 422 is a failed save");
 
     assert!(matches!(error, SaveError::Form(_)), "{error:?}");
+}
+
+const TAGS_JSON: &str = r#"{
+    "id": "1",
+    "acct": "alice",
+    "display_name": "Alice",
+    "roles": [
+        {"name": "Rust", "color": null, "icon_url": null, "description": "", "badge": true},
+        {"name": "Art", "color": null, "icon_url": null, "description": "", "badge": true}
+    ]
+}"#;
+
+#[test]
+fn a_tags_save_sends_only_the_tags_as_json() {
+    let (instance, transport) = instance(vec![ok_json(TAGS_JSON)]);
+
+    let stored = block_on(write_tags(
+        &instance,
+        vec![" Rust ".to_owned(), "Art".to_owned()],
+    ))
+    .expect("the fake instance answers");
+
+    let sent = transport.sent.borrow();
+    assert_eq!(sent.len(), 1, "the update's own answer carries the tags");
+    let request = &sent[0];
+    assert_eq!(request.method, "Patch");
+    assert!(
+        request.url.ends_with("/api/v1/accounts/update_credentials"),
+        "{}",
+        request.url
+    );
+    assert_eq!(request.content_type.as_deref(), Some("application/json"));
+    // Only `tags` travels: name, bio and rows are untouched by a tags-only save.
+    assert_eq!(request.body, json!({"tags": ["Rust", "Art"]}));
+    assert_eq!(
+        stored,
+        vec!["Rust".to_owned(), "Art".to_owned()],
+        "the stored tags are read back off the account's roles"
+    );
+}
+
+#[test]
+fn clearing_tags_still_sends_an_empty_list() {
+    let (instance, transport) = instance(vec![ok_json(r#"{"id":"1","acct":"alice","roles":[]}"#)]);
+
+    let stored = block_on(write_tags(&instance, Vec::new())).expect("the fake instance answers");
+
+    let sent = transport.sent.borrow();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].body, json!({"tags": []}));
+    assert!(stored.is_empty());
+}
+
+#[test]
+fn a_refused_tags_write_keeps_the_instances_sentence() {
+    let (instance, _transport) = instance(vec![answer_response(
+        403,
+        r#"{"error":"only local accounts may set tags"}"#,
+    )]);
+
+    let error = block_on(write_tags(&instance, vec!["Rust".to_owned()]))
+        .expect_err("a 403 is a failed save");
+
+    assert_eq!(error, "only local accounts may set tags");
+}
+
+#[test]
+fn a_tag_the_editor_would_refuse_never_reaches_the_wire() {
+    let (instance, transport) = instance(vec![ok_json(ACCOUNT_JSON)]);
+
+    let error = block_on(write_tags(&instance, vec!["a".repeat(33)]))
+        .expect_err("an over-long tag is refused before the request");
+
+    assert!(error.contains("32"), "{error}");
+    assert!(
+        transport.sent.borrow().is_empty(),
+        "no request should be sent for an invalid tag"
+    );
 }

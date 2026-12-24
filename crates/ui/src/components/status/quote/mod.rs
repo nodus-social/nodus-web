@@ -44,6 +44,10 @@ pub fn QuoteCard(
     let account = quote.account.clone();
     let name = crate::display_name(&account.display_name, &account.acct);
     let emojis = account.emojis.clone();
+    let roles = account.roles.clone();
+    let has_badges = roles
+        .iter()
+        .any(|role| role.badge && !role.name.trim().is_empty());
     let handle = format!("@{}", account.acct);
     let avatar = crate::picture::avatar(&account.avatar);
     let still = crate::picture::avatar_still(&account.avatar);
@@ -123,6 +127,21 @@ pub fn QuoteCard(
                         <crate::EmojiText text=name emojis=emojis/>
                     </span>
                     <span class="block truncate text-xs opacity-60">{handle}</span>
+                    {has_badges
+                        .then(|| {
+                            view! {
+                                <span class="mt-1 flex flex-wrap items-center gap-1">
+                                    {crate::components::account_roles::RoleChips(
+                                        crate::components::account_roles::RoleChipsProps {
+                                            roles,
+                                            badges_only: true,
+                                            limit: 2,
+                                            chip_class: "badge badge-outline badge-xs gap-1",
+                                        },
+                                    )}
+                                </span>
+                            }
+                        })}
                 </span>
             </a>
             {has_content

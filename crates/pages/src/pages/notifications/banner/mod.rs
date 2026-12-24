@@ -47,6 +47,7 @@ pub fn RequestBanner(
                             {
                                 let name = display_name(&account.display_name, &account.acct);
                                 let emojis = account.emojis.clone();
+                                let roles = account.roles.clone();
                                 // The handle path keeps the reader on this origin: `/@name`
                                 // for a local account and `/@name@server` for a remote one.
                                 let href = nodus_ui::links::account_path(&account.acct);
@@ -67,15 +68,25 @@ pub fn RequestBanner(
                                                 />
                                             </div>
                                         </a>
-                                        <a
-                                            class="min-w-0 flex-1 truncate text-sm hover:underline"
-                                            href=href
-                                            on:click=move |event| {
-                                                open_account(&event, open_path.clone(), on_open);
-                                            }
-                                        >
-                                            <crate::EmojiText text=name emojis=emojis/>
-                                        </a>
+                                        <div class="min-w-0 flex-1">
+                                            <a
+                                                class="block truncate text-sm hover:underline"
+                                                href=href
+                                                on:click=move |event| {
+                                                    open_account(&event, open_path.clone(), on_open);
+                                                }
+                                            >
+                                                <crate::EmojiText text=name emojis=emojis/>
+                                            </a>
+                                            {nodus_ui::components::account_roles::RoleChips(
+                                                nodus_ui::components::account_roles::RoleChipsProps {
+                                                    roles,
+                                                    badges_only: true,
+                                                    limit: 2,
+                                                    chip_class: "badge badge-outline badge-xs gap-1",
+                                                },
+                                            )}
+                                        </div>
                                         {FollowRequestActions(FollowRequestActionsProps {
                                             account_id: account.id.clone(),
                                             busy,
@@ -105,5 +116,69 @@ fn open_account(event: &leptos::ev::MouseEvent, path: String, on_open: Option<Ca
         #[cfg(target_arch = "wasm32")]
         event.prevent_default();
         on_open.run(path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use leptos::prelude::{Owner, RenderHtml as _, Signal};
+    use nodus_client_core::model::{Account, AccountRole};
+
+    use super::{RequestBanner, RequestBannerProps};
+
+    #[test]
+    fn a_follow_request_row_shows_badge_roles_and_escapes_them() {
+        let account = Account {
+            id: "1".to_owned(),
+            acct: "bob@remote.example".to_owned(),
+            display_name: "Bob".to_owned(),
+            note: String::new(),
+            avatar: String::new(),
+            avatar_meta: None,
+            header: String::new(),
+            header_meta: None,
+            bot: false,
+            locked: false,
+            followers_count: 0,
+            following_count: 0,
+            statuses_count: 0,
+            last_status_at: None,
+            discoverable: None,
+            indexable: None,
+            noindex: None,
+            fields: Vec::new(),
+            also_known_as: Vec::new(),
+            moved_to: None,
+            emojis: Vec::new(),
+            roles: vec![
+                AccountRole {
+                    name: "18+".to_owned(),
+                    color: None,
+                    icon_url: None,
+                    description: "Adults only".to_owned(),
+                    badge: true,
+                },
+                AccountRole {
+                    name: "<b>Host</b>".to_owned(),
+                    color: None,
+                    icon_url: None,
+                    description: String::new(),
+                    badge: true,
+                },
+            ],
+        };
+        let html = Owner::new().with(|| {
+            RequestBanner(RequestBannerProps {
+                requests: Signal::stored(vec![account]),
+                busy: None,
+                on_answer: None,
+                on_open: None,
+            })
+            .to_html()
+        });
+        assert!(html.contains("18+"), "{html}");
+        assert!(html.contains("title=\"Adults only\""), "{html}");
+        assert!(!html.contains("<b>Host</b>"), "{html}");
+        assert!(html.contains("&lt;b&gt;Host&lt;/b&gt;"), "{html}");
     }
 }

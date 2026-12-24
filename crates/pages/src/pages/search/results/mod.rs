@@ -50,6 +50,7 @@ pub fn Results(
                     {
                         let name = display_name(&account.display_name, &account.acct);
                         let emojis = account.emojis.clone();
+                        let roles = account.roles.clone();
                         view! {
                     <li class="card border border-base-300 bg-base-100 shadow-sm">
                         <a
@@ -68,8 +69,16 @@ pub fn Results(
                                 </div>
                             </div>
                             <div class="min-w-0">
-                                <p class="truncate text-sm font-semibold">
+                                <p class="flex flex-wrap items-center gap-1 text-sm font-semibold">
                                     <crate::EmojiText text=name emojis=emojis/>
+                                    {nodus_ui::components::account_roles::RoleChips(
+                                        nodus_ui::components::account_roles::RoleChipsProps {
+                                            roles,
+                                            badges_only: true,
+                                            limit: 3,
+                                            chip_class: "badge badge-outline badge-xs gap-1",
+                                        },
+                                    )}
                                 </p>
                                 <p class="truncate text-xs opacity-60">
                                     {format!("@{}", account.acct)}
@@ -168,7 +177,7 @@ fn read_only_card(status: Status, age: String) -> AnyView {
 #[cfg(test)]
 mod tests {
     use leptos::prelude::{Owner, RenderHtml as _, Signal};
-    use nodus_client_core::model::Tag;
+    use nodus_client_core::model::{Account, AccountRole, Tag};
 
     use super::{Results, ResultsProps};
 
@@ -199,5 +208,75 @@ mod tests {
         assert!(html.contains("<a "), "{html}");
         assert!(html.contains("href=\"/search?q=%23rust\""), "{html}");
         assert!(html.contains("#rust</a>"), "{html}");
+    }
+    #[test]
+    fn account_results_show_badge_roles_as_capped_chips() {
+        let account = Account {
+            id: "1".to_owned(),
+            acct: "alice@example.org".to_owned(),
+            display_name: "Alice".to_owned(),
+            note: String::new(),
+            avatar: String::new(),
+            avatar_meta: None,
+            header: String::new(),
+            header_meta: None,
+            bot: false,
+            locked: false,
+            followers_count: 0,
+            following_count: 0,
+            statuses_count: 0,
+            last_status_at: None,
+            discoverable: None,
+            indexable: None,
+            noindex: None,
+            fields: Vec::new(),
+            also_known_as: Vec::new(),
+            moved_to: None,
+            emojis: Vec::new(),
+            roles: vec![
+                AccountRole {
+                    name: "18+".to_owned(),
+                    color: None,
+                    icon_url: None,
+                    description: "Adults only".to_owned(),
+                    badge: true,
+                },
+                AccountRole {
+                    name: "Alpha".to_owned(),
+                    color: None,
+                    icon_url: None,
+                    description: String::new(),
+                    badge: true,
+                },
+                AccountRole {
+                    name: "Beta".to_owned(),
+                    color: None,
+                    icon_url: None,
+                    description: String::new(),
+                    badge: true,
+                },
+                AccountRole {
+                    name: "Gamma".to_owned(),
+                    color: None,
+                    icon_url: None,
+                    description: String::new(),
+                    badge: true,
+                },
+            ],
+        };
+        let html = Owner::new().with(|| {
+            Results(ResultsProps {
+                accounts: Signal::derive(move || vec![account.clone()]),
+                statuses: Signal::derive(Vec::new),
+                tags: Signal::derive(Vec::new),
+                searched: Signal::derive(|| true),
+                age_of: None,
+                card: None,
+            })
+            .to_html()
+        });
+        assert!(html.contains("18+"), "{html}");
+        assert!(html.contains("+1"), "{html}");
+        assert!(html.contains("data-role-chip"), "{html}");
     }
 }

@@ -15,7 +15,7 @@ use crate::pages::people::Kind;
 use crate::pages::settings::account::{AccountItem, AccountsCard, ModerationLinks, SessionCard};
 use crate::pages::settings::appearance::LayoutEditorCard;
 use crate::pages::settings::feeds::{FeedItem, FeedsCard};
-use crate::pages::settings::form::{ProfileFields, ProfileImages};
+use crate::pages::settings::form::{ProfileFields, ProfileImages, ProfileTags, is_local_account};
 use crate::pages::settings::instance_card::InstanceCard;
 use crate::pages::settings::lists::{
     FeaturedTagsCard, FilterItem, FiltersCard, TagItem, filter_item,
@@ -63,6 +63,7 @@ pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> im
     let acct = Signal::derive(move || {
         current.with_value(|current| current.as_ref().map(|s| s.acct.clone()).unwrap_or_default())
     });
+    let local_account = Signal::derive(move || is_local_account(&acct.get()));
     let accounts = Signal::derive(move || {
         current
             .with_value(|current| {
@@ -126,6 +127,14 @@ pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> im
                             max_note=500
                             busy=idle
                             message=no_error
+                        />
+                        <ProfileTags
+                            tags=Signal::derive(Vec::new)
+                            draft=Signal::derive(String::new)
+                            local=local_account
+                            busy=idle
+                            message=no_error
+                            failed=Signal::derive(|| false)
                         />
                         <ProfileImages
                             avatar=Signal::derive(String::new)

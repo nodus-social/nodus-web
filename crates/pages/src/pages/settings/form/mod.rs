@@ -209,6 +209,7 @@ mod fields;
 mod filter;
 mod metadata;
 mod profile;
+mod tags;
 
 pub use fields::{
     FieldError, MAX_FIELDS, MAX_NAME_CHARS, ProfileField, is_link, parse_field_error,
@@ -217,6 +218,10 @@ pub use fields::{
 pub use filter::{FeaturedTagField, FilterFields};
 pub use metadata::MetadataFields;
 pub use profile::ProfileFields;
+pub use tags::{
+    MAX_PROFILE_TAGS, MAX_TAG_CHARS, ProfileTags, add_profile_tags, is_local_account,
+    tags_from_roles, validate_profile_tags,
+};
 
 #[cfg(test)]
 mod tests {

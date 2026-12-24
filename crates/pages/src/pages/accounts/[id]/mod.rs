@@ -12,7 +12,7 @@
 //! transport behind each verb. They arrive as slots, and the page owns their order — header,
 //! tabs, the status list, then whatever the screen adds under it.
 
-use crate::pages::settings::form::{ProfileField, is_link};
+use crate::pages::settings::form::{ProfileField, is_link, is_local_account};
 use crate::pages::settings::migration::MovedTarget;
 use leptos::prelude::*;
 use nodus_client_core::model::{Account, CustomEmoji, Relationship, Status};
@@ -131,6 +131,58 @@ pub fn ProfilePage(
     let name = display_name(&account.display_name, &account.acct);
     let name_emojis = account.emojis.clone();
     let handle = format!("@{}", account.acct);
+    let local_account = is_local_account(&account.acct);
+    let badge_roles: Vec<nodus_client_core::model::AccountRole> = account
+        .roles
+        .iter()
+        .filter(|role| role.badge)
+        .cloned()
+        .collect();
+    let descriptive_roles: Vec<nodus_client_core::model::AccountRole> = account
+        .roles
+        .iter()
+        .filter(|role| !role.badge)
+        .cloned()
+        .collect();
+    let has_badges = badge_roles.iter().any(|role| !role.name.trim().is_empty());
+    let has_descriptive_roles = descriptive_roles
+        .iter()
+        .any(|role| !role.name.trim().is_empty());
+    let badge_chips = has_badges.then(|| {
+        view! {
+            <div
+                class="mt-1 flex flex-wrap items-center gap-1"
+                role="group"
+                aria-label=if local_account { "Profile tags" } else { "Profile badges" }
+                data-profile-badges=""
+                data-local-account=local_account.to_string()
+            >
+                {nodus_ui::components::account_roles::RoleChips(
+                    nodus_ui::components::account_roles::RoleChipsProps {
+                        roles: badge_roles,
+                        badges_only: true,
+                        limit: usize::MAX,
+                        chip_class: "badge badge-outline badge-sm gap-1",
+                    },
+                )}
+            </div>
+        }
+    });
+    let descriptive_chips = has_descriptive_roles.then(|| {
+        view! {
+            <div class="mt-2 flex flex-wrap items-center gap-1" data-profile-roles="">
+                <span class="text-xs opacity-60">"Roles"</span>
+                {nodus_ui::components::account_roles::RoleChips(
+                    nodus_ui::components::account_roles::RoleChipsProps {
+                        roles: descriptive_roles,
+                        badges_only: false,
+                        limit: usize::MAX,
+                        chip_class: "badge badge-outline badge-sm gap-1",
+                    },
+                )}
+            </div>
+        }
+    });
     // A move is a redirect the reader can choose to follow: the old profile stays, and this
     // notice is the only place the target is named.
     let moved = account.moved_to.as_ref().map(MovedTarget::of);
@@ -231,6 +283,7 @@ pub fn ProfilePage(
                             <h1 class="truncate text-lg font-semibold">
                                 <crate::EmojiText text=name emojis=name_emojis/>
                             </h1>
+                            {badge_chips}
                             <p class="truncate text-sm opacity-60">{handle}</p>
                             {moved
                                 .map(|target| {
@@ -270,6 +323,7 @@ pub fn ProfilePage(
                                 ></p>
                             }
                         })}
+                    {descriptive_chips}
                     {fields.map(|fields| metadata(fields, field_emojis))}
                     <Show when=move || show_verbs>
                         <div class="flex flex-wrap items-center gap-2">
@@ -483,7 +537,7 @@ fn default_card(status: Status, age_of: Option<Callback<String, String>>) -> Any
 #[cfg(test)]
 mod tests {
     use leptos::prelude::{Owner, RenderHtml as _, Signal};
-    use nodus_client_core::model::{Account, MovedAccount};
+    use nodus_client_core::model::{Account, AccountRole, MovedAccount};
 
     use super::{ProfilePage, ProfilePageProps};
 
@@ -811,5 +865,90 @@ mod tests {
                 "{label} on a stranger's profile: {html}"
             );
         }
+    }
+    fn role(
+        name: &str,
+        badge: bool,
+        color: Option<&str>,
+        icon_url: Option<&str>,
+        description: &str,
+    ) -> AccountRole {
+        AccountRole {
+            name: name.to_owned(),
+            color: color.map(str::to_owned),
+            icon_url: icon_url.map(str::to_owned),
+            description: description.to_owned(),
+            badge,
+        }
+    }
+
+    #[test]
+    fn profile_shows_remote_badges_including_age_gates_and_keeps_roles_distinct() {
+        let mut account = account_with_picture();
+        account.acct = "ada@remote.example".to_owned();
+        account.roles = vec![
+            role(
+                "18+",
+                true,
+                Some("#ff0000"),
+                Some("https://cdn.test/18.png"),
+                "Adults only",
+            ),
+            role("crossed-18", true, None, None, "Crossed 18"),
+            role(
+                "<b>Bad</b>",
+                true,
+                Some("#fff; background:url(javascript:alert(1))"),
+                Some("javascript:alert(1)"),
+                "<script>alert(1)</script>",
+            ),
+            role("", true, None, None, ""),
+            role("Moderator", false, None, None, "Guides the community"),
+        ];
+        let html = render_profile(account);
+        assert!(html.contains("aria-label=\"Profile badges\""), "{html}");
+        assert!(html.contains("data-profile-badges"), "{html}");
+        assert!(html.contains("18+"), "{html}");
+        assert!(html.contains("crossed-18"), "{html}");
+        assert!(html.contains("title=\"Adults only\""), "{html}");
+        assert!(html.contains("src=\"https://cdn.test/18.png\""), "{html}");
+        assert!(html.contains("--role-color: #ff0000"), "{html}");
+        assert!(html.contains("data-profile-roles"), "{html}");
+        assert!(html.contains("Moderator"), "{html}");
+        assert!(html.contains("Guides the community"), "{html}");
+        // Plain text is escaped and untrusted colours/icons never reach the document.
+        assert!(!html.contains("<script"), "{html}");
+        assert!(!html.contains("<b>Bad</b>"), "{html}");
+        assert!(html.contains("&lt;b&gt;Bad&lt;/b&gt;"), "{html}");
+        assert!(!html.contains("javascript:"), "{html}");
+        assert!(!html.contains("background:url"), "{html}");
+    }
+
+    #[test]
+    fn profile_shows_every_local_tag_as_a_tag_badge() {
+        let mut account = account_with_picture();
+        account.acct = "ada".to_owned();
+        account.roles = vec![
+            role("Rust", true, None, None, ""),
+            role("Art", true, None, None, ""),
+            role("Community", true, None, None, ""),
+        ];
+        let html = render_profile(account);
+        assert!(html.contains("aria-label=\"Profile tags\""), "{html}");
+        assert!(html.contains("data-local-account=\"true\""), "{html}");
+        for tag in ["Rust", "Art", "Community"] {
+            assert!(html.contains(tag), "{tag} missing: {html}");
+        }
+        assert!(!html.contains("+1"), "the profile caps no tags: {html}");
+        assert!(!html.contains("aria-label=\"Profile badges\""), "{html}");
+    }
+
+    #[test]
+    fn profile_skips_empty_roles_and_draws_no_badge_wrapper_without_them() {
+        let mut account = account_with_picture();
+        account.roles = vec![role("   ", true, None, None, "")];
+        let html = render_profile(account);
+        assert!(!html.contains("data-profile-badges"), "{html}");
+        assert!(!html.contains("data-role-chip"), "{html}");
     }
 }

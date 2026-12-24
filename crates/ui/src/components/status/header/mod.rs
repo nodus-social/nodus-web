@@ -11,6 +11,7 @@
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
+use crate::components::account_roles::{RoleChips, RoleChipsProps};
 use crate::display_name;
 
 /// Who wrote a status, and when.
@@ -38,6 +39,7 @@ pub fn StatusHeader(
 ) -> impl IntoView {
     let name = display_name(&status.account.display_name, &status.account.acct);
     let emojis = status.account.emojis.clone();
+    let roles = status.account.roles.clone();
     let avatar = crate::picture::avatar(&status.account.avatar);
     let still = crate::picture::avatar_still(&status.account.avatar);
     let shape = crate::picture::avatar_box(status.account.avatar_shape());
@@ -74,6 +76,12 @@ pub fn StatusHeader(
                 >
                     <crate::EmojiText text=name emojis=emojis/>
                 </a>
+                {RoleChips(RoleChipsProps {
+                    roles,
+                    badges_only: true,
+                    limit: 3,
+                    chip_class: "badge badge-outline badge-xs gap-1",
+                })}
                 <a
                     class="max-w-full truncate text-sm opacity-60 hover:underline"
                     href=author_path

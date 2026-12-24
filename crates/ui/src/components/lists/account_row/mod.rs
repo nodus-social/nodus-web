@@ -43,6 +43,7 @@ pub fn AccountRow(
 ) -> impl IntoView {
     let name = display_name(&account.display_name, &account.acct);
     let emojis = account.emojis.clone();
+    let roles = account.roles.clone();
     let acct = account.acct.clone();
     let handle = format!("@{acct}");
     let avatar = crate::picture::avatar(&account.avatar);
@@ -83,13 +84,23 @@ pub fn AccountRow(
                     </div>
                 </a>
                 <div class="min-w-0 flex-1">
-                    <a
-                        class="font-medium hover:underline"
-                        href=href
-                        on:click=move |event| open_account(&event, target, on_open)
-                    >
-                        <crate::EmojiText text=name emojis=emojis/>
-                    </a>
+                    <div class="flex min-w-0 flex-wrap items-center gap-1">
+                        <a
+                            class="font-medium hover:underline"
+                            href=href
+                            on:click=move |event| open_account(&event, target, on_open)
+                        >
+                            <crate::EmojiText text=name emojis=emojis/>
+                        </a>
+                        {crate::components::account_roles::RoleChips(
+                            crate::components::account_roles::RoleChipsProps {
+                                roles,
+                                badges_only: true,
+                                limit: 3,
+                                chip_class: "badge badge-outline badge-xs gap-1",
+                            },
+                        )}
+                    </div>
                     <p class="truncate text-xs opacity-60">{handle}</p>
                     {(!note.is_empty())
                         .then(move || {
@@ -127,7 +138,7 @@ fn open_account(
 #[cfg(test)]
 mod tests {
     use leptos::prelude::{Owner, RenderHtml as _};
-    use nodus_client_core::model::{Account, CustomEmoji};
+    use nodus_client_core::model::{Account, AccountRole, CustomEmoji};
 
     use super::{AccountRow, AccountRowProps};
 
@@ -224,5 +235,81 @@ mod tests {
             2,
             "the name and bio each expand the emoji: {rendered}"
         );
+    }
+    #[test]
+    fn account_row_draws_badge_roles_escaped_and_capped() {
+        let account = Account {
+            id: "1".to_owned(),
+            acct: "alice@example.org".to_owned(),
+            display_name: "Alice".to_owned(),
+            note: String::new(),
+            avatar: String::new(),
+            avatar_meta: None,
+            header: String::new(),
+            header_meta: None,
+            bot: false,
+            locked: false,
+            followers_count: 0,
+            following_count: 0,
+            statuses_count: 0,
+            last_status_at: None,
+            discoverable: None,
+            indexable: None,
+            noindex: None,
+            fields: Vec::new(),
+            also_known_as: Vec::new(),
+            moved_to: None,
+            emojis: Vec::new(),
+            roles: vec![
+                AccountRole {
+                    name: "18+".to_owned(),
+                    color: None,
+                    icon_url: None,
+                    description: "Adults only".to_owned(),
+                    badge: true,
+                },
+                AccountRole {
+                    name: "Alpha".to_owned(),
+                    color: None,
+                    icon_url: None,
+                    description: String::new(),
+                    badge: true,
+                },
+                AccountRole {
+                    name: "Beta".to_owned(),
+                    color: None,
+                    icon_url: None,
+                    description: String::new(),
+                    badge: true,
+                },
+                AccountRole {
+                    name: "Gamma".to_owned(),
+                    color: None,
+                    icon_url: None,
+                    description: String::new(),
+                    badge: true,
+                },
+                AccountRole {
+                    name: "<b>Role</b>".to_owned(),
+                    color: None,
+                    icon_url: None,
+                    description: String::new(),
+                    badge: true,
+                },
+            ],
+        };
+        let rendered = Owner::new().with(|| {
+            AccountRow(AccountRowProps {
+                account,
+                note: String::new(),
+                on_open: None,
+                after: None,
+            })
+            .to_html()
+        });
+        assert!(rendered.contains("18+"), "{rendered}");
+        assert!(rendered.contains("+2"), "{rendered}");
+        assert!(!rendered.contains("<b>Role</b>"), "{rendered}");
+        assert!(rendered.contains("&lt;b&gt;Role&lt;/b&gt;"), "{rendered}");
     }
 }

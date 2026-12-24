@@ -11,7 +11,9 @@ use nodus_client_core::actions::AccountActions;
 use nodus_client_core::model::{Account, ProfileField as SdkField, ProfileUpdate};
 use nodus_client_core::rest::Transport;
 use nodus_mastodon::rest::RestInstance;
-use nodus_pages::pages::settings::form::{ProfileField, parse_field_error};
+use nodus_pages::pages::settings::form::{
+    ProfileField, parse_field_error, tags_from_roles, validate_profile_tags,
+};
 
 #[cfg(test)]
 mod tests;
@@ -109,6 +111,47 @@ async fn write<T: Transport>(
     // The rows the editor paints are the instance's, not the ones this module trimmed: an
     // instance stamps `verified_at` and is free to store something other than what arrived.
     let stored = account_rows(&account);
+    super::dispatch(nodus_client_sdk::Command::AccountsUpserted {
+        accounts: vec![account],
+    });
+    Ok(stored)
+}
+
+/// Saves the local tags as the account's whole tag list and returns the stored names.
+///
+/// An empty list is sent too: the instance reads the list as the account's whole tag
+/// set, so omitting it after the writer removed every chip would leave the old tags on.
+pub async fn save_tags(tags: Vec<String>) -> Result<Vec<String>, String> {
+    let transport = super::instance_transport().ok_or_else(|| "Not signed in.".to_owned())?;
+    write_tags(&transport, tags).await
+}
+
+/// The tag write against any transport, so the wire body can be inspected in a test.
+///
+/// The update carries only `tags`: the display name, bio and metadata rows are left
+/// alone, exactly as `ProfileUpdate`'s absent members tell the instance. The SDK sends
+/// it as JSON because a JSON list cannot ride in this endpoint's form encoding.
+async fn write_tags<T: Transport>(
+    transport: &RestInstance<T>,
+    tags: Vec<String>,
+) -> Result<Vec<String>, String> {
+    // Clean and validate even when a caller bypasses the chip editor: the instance
+    // enforces the same limits, and catching them here names the problem before a
+    // request is spent.
+    let clean = validate_profile_tags(&tags)?;
+    let update = ProfileUpdate::new().tags(clean);
+    let account: Account =
+        transport
+            .update_profile(&update)
+            .await
+            .map_err(|error| match error {
+                nodus_client_core::Error::Status {
+                    status: 422 | 403,
+                    message,
+                } => message,
+                error => error.to_string(),
+            })?;
+    let stored = tags_from_roles(&account.roles);
     super::dispatch(nodus_client_sdk::Command::AccountsUpserted {
         accounts: vec![account],
     });

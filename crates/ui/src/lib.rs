@@ -29,6 +29,7 @@ pub use session_style::*;
 
 pub use capabilities::{Capabilities, Feature, Surface, UnsupportedSurface};
 
+pub use components::account_roles::{RoleChips, validated_hex_color};
 pub use components::anchor::{Anchor, Relative};
 pub use components::chrome;
 pub use components::chrome::tab_list::{Tab, TabList, TabListProps};

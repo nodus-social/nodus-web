@@ -31,6 +31,24 @@ export const otherAccount = {
   display_name: 'Grace',
 }
 
+/**
+ * One role or local tag, as Nodus publishes it on an account document.
+ *
+ * Names and descriptions are plain text, `color` is a CSS hex colour or null and
+ * `icon_url` an http(s) URL or null. Local profile tags are the same shape with
+ * `badge: true`, `color: null`, `icon_url: null` and an empty description.
+ */
+export function role(name, overrides = {}) {
+  return {
+    name,
+    color: null,
+    icon_url: null,
+    description: '',
+    badge: true,
+    ...overrides,
+  }
+}
+
 /** A status, with the minimum an instance sends and the fields a view reads. */
 export function status(overrides = {}) {
   return {

@@ -233,9 +233,10 @@ impl Reader {
                 self.display_name.clone()
             },
             // The server's session row carries the reader's name and avatar, not their
-            // custom emoji: the rail draws the plain name until the browser's account read
-            // fills the emoji list.
+            // custom emoji or roles: the rail draws the plain name until the browser's
+            // account read fills those lists.
             emojis: Vec::new(),
+            roles: Vec::new(),
             handle: format!("@{name}@{host}"),
             avatar_url: self.avatar.clone(),
             avatar_shape: None,

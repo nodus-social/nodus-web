@@ -4,7 +4,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nodus_pages::pages::settings::form::{ProfileField, ProfileFields, validate_fields};
 
-use super::ProfileImagesCard;
+use super::{ProfileImagesCard, ProfileTagsCard};
 use crate::state::alive::Alive;
 use crate::state::bridge::{actions, profile, revision, with_sdk};
 
@@ -185,6 +185,7 @@ pub(crate) fn ProfileCard() -> impl IntoView {
                     on_remove_field=Some(Callback::new(remove_row))
                 />
             </nodus_ui::components::panel::Panel>
+            <ProfileTagsCard/>
             <ProfileImagesCard/>
         </div>
     }

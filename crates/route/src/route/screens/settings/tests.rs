@@ -204,3 +204,47 @@ fn account_settings_draw_no_banner_thumbnail() {
         "Account settings asked for a session style: {html}"
     );
 }
+
+#[test]
+fn profile_settings_paint_the_disabled_local_tag_editor_for_a_local_account() {
+    let runtime = Arc::new(SettingsRuntime::new(Some(SessionView {
+        host: "social.test".to_owned(),
+        account_id: "1".to_owned(),
+        acct: "ada".to_owned(),
+    })));
+    let (html, asked) = render(SettingsSection::Profile, runtime);
+
+    assert!(html.contains("data-profile-tags"), "{html}");
+    assert!(html.contains("data-tags-editable=\"true\""), "{html}");
+    assert!(html.contains("Add a tag"), "{html}");
+    assert!(html.contains("Save tags"), "{html}");
+    assert!(html.contains("0 / 16"), "{html}");
+    assert!(html.contains("disabled"), "{html}");
+    assert!(
+        !asked.load(Ordering::Relaxed),
+        "the tag editor asked for a session style: {html}"
+    );
+}
+
+#[test]
+fn profile_settings_explain_that_remote_accounts_cannot_edit_tags() {
+    let runtime = Arc::new(SettingsRuntime::new(Some(SessionView {
+        host: "social.test".to_owned(),
+        account_id: "1".to_owned(),
+        acct: "ada@remote.example".to_owned(),
+    })));
+    let (html, asked) = render(SettingsSection::Profile, runtime);
+
+    assert!(html.contains("data-profile-tags"), "{html}");
+    assert!(html.contains("data-tags-editable=\"false\""), "{html}");
+    assert!(
+        html.contains("can only be edited on local accounts"),
+        "{html}"
+    );
+    assert!(!html.contains("Add a tag"), "{html}");
+    assert!(!html.contains("Save tags"), "{html}");
+    assert!(
+        !asked.load(Ordering::Relaxed),
+        "the tag editor asked for a session style: {html}"
+    );
+}

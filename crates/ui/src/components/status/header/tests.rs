@@ -1,5 +1,5 @@
 use leptos::prelude::{Owner, RenderHtml as _};
-use nodus_client_core::model::{Account, CustomEmoji, Status, Visibility};
+use nodus_client_core::model::{Account, AccountRole, CustomEmoji, Status, Visibility};
 
 use super::{StatusHeader, StatusHeaderProps};
 
@@ -94,4 +94,58 @@ fn the_author_name_stays_plain_text_without_emojis() {
     let html = render(status_with("Alice & Bob", Vec::new()));
     assert!(html.contains("Alice &amp; Bob"), "{html}");
     assert!(!html.contains("class=\"emoji"), "{html}");
+}
+
+#[test]
+fn the_author_line_shows_badge_roles_and_keeps_18_plus_visible_in_a_compact_row() {
+    let mut status = status_with("Alice", Vec::new());
+    status.account.roles = vec![
+        AccountRole {
+            name: "Member".to_owned(),
+            color: None,
+            icon_url: None,
+            description: String::new(),
+            badge: true,
+        },
+        AccountRole {
+            name: "Artist".to_owned(),
+            color: Some("#ff0000".to_owned()),
+            icon_url: None,
+            description: "Draws things".to_owned(),
+            badge: true,
+        },
+        AccountRole {
+            name: "18+".to_owned(),
+            color: None,
+            icon_url: None,
+            description: "Adults only".to_owned(),
+            badge: true,
+        },
+        AccountRole {
+            name: "Writer".to_owned(),
+            color: None,
+            icon_url: None,
+            description: String::new(),
+            badge: true,
+        },
+        AccountRole {
+            name: "Descriptive".to_owned(),
+            color: None,
+            icon_url: None,
+            description: String::new(),
+            badge: false,
+        },
+    ];
+    let html = render(status);
+    assert!(html.contains("data-role-chips"), "{html}");
+    assert!(html.contains("18+"), "{html}");
+    assert!(html.contains("title=\"Adults only\""), "{html}");
+    assert!(
+        html.contains("+1"),
+        "the compact line caps and counts the rest: {html}"
+    );
+    assert!(
+        !html.contains("Descriptive"),
+        "non-badge roles stay off status lines: {html}"
+    );
 }
