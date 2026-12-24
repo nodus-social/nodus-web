@@ -10,7 +10,7 @@
 //! unknown or unsafe one stays as the literal text the instance sent.
 
 use leptos::prelude::*;
-use nodus_client_core::model::{CustomEmoji, Status};
+use nodus_client_core::model::Status;
 
 /// The display-only chips for `status.reactions`; draws nothing when the list is empty.
 #[component]
@@ -33,11 +33,6 @@ pub fn ReactionChips(
     }
     let mut emojis = status.account.emojis.clone();
     emojis.extend(status.emojis.clone());
-    // Misskey reaction keys name custom emoji as `:name@host:` (or `:name@.:` for the
-    // note's own host). The emoji list a note carries covers its body, not reactions, so a
-    // key whose shortcode is not declared is resolved against the origin's emoji endpoint:
-    // `https://{host}/emoji/{name}.webp`. The image proxy fetches it like any other remote
-    // picture, and a host that does not serve that route leaves the literal key in place.
     let origin_host = status
         .account
         .acct
@@ -53,71 +48,20 @@ pub fn ReactionChips(
         });
     let declared: Vec<(String, String)> = emojis
         .iter()
-        .map(|emoji| (emoji.shortcode.clone(), emoji.url.clone()))
-        .collect();
-    let mut derived: Vec<CustomEmoji> = Vec::new();
-    for (key, _) in &entries {
-        let Some(token) = key
-            .strip_prefix(':')
-            .and_then(|rest| rest.strip_suffix(':'))
-            .filter(|token| !token.is_empty())
-        else {
-            continue;
-        };
-        if declared.iter().any(|(shortcode, _)| shortcode == token)
-            || derived.iter().any(|emoji| emoji.shortcode == token)
-        {
-            continue;
-        }
-        let (name, host) = match token.split_once('@') {
-            Some((name, host)) => (name, Some(host)),
-            None => (token, None),
-        };
-        let safe_name = !name.is_empty()
-            && name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+'));
-        if !safe_name {
-            continue;
-        }
-        if let Some((_, url)) = declared.iter().find(|(shortcode, _)| shortcode == name) {
-            derived.push(CustomEmoji {
-                shortcode: token.to_owned(),
-                url: crate::picture::remote_image(url),
-                static_url: None,
-            });
-            continue;
-        }
-        let target_host = match host {
-            Some(".") | None => origin_host.clone(),
-            Some(host) => Some(host.to_owned()),
-        };
-        let Some(target_host) = target_host.filter(|host| safe_host(host)) else {
-            continue;
-        };
-        derived.push(CustomEmoji {
-            shortcode: token.to_owned(),
-            url: crate::picture::remote_image(&format!("https://{target_host}/emoji/{name}.webp")),
-            static_url: None,
-        });
-    }
-    emojis.extend(derived);
-    let emojis: Vec<CustomEmoji> = emojis
-        .into_iter()
-        .map(|emoji| CustomEmoji {
-            shortcode: emoji.shortcode,
-            url: crate::picture::remote_image(&emoji.url),
-            static_url: emoji
-                .static_url
-                .as_deref()
-                .map(crate::picture::remote_image),
+        .map(|emoji| {
+            let url = if emoji.url.trim().is_empty() {
+                emoji.static_url.clone().unwrap_or_default()
+            } else {
+                emoji.url.clone()
+            };
+            (emoji.shortcode.clone(), crate::picture::remote_image(&url))
         })
         .collect();
     let chips: Vec<AnyView> = entries
         .iter()
         .map(|(key, count)| {
             let label = format!("{key} reaction, {count}");
-            let key_html = crate::html::text_with_emojis(key, &emojis);
+            let glyph = StoredValue::new(reaction_glyph(key, &declared, origin_host.as_deref()));
             view! {
                 <span
                     class="btn btn-ghost btn-sm pointer-events-none h-auto min-h-8 max-w-full min-w-0 cursor-default whitespace-normal px-2 py-1 tabular-nums"
@@ -125,7 +69,9 @@ pub fn ReactionChips(
                     title=label
                     data-reaction-chip=""
                 >
-                    <span class="inline-flex min-w-0 flex-wrap items-center break-all" inner_html=key_html></span>
+                    <span class="inline-flex min-w-0 flex-wrap items-center break-all">
+                        <ReactionGlyph glyph=glyph/>
+                    </span>
                     <span class="ml-1 shrink-0 text-xs">{*count}</span>
                 </span>
             }
@@ -143,8 +89,119 @@ pub fn ReactionChips(
 #[cfg(test)]
 mod tests;
 
+/// The emoji image for a reaction key, or its literal text.
+#[derive(Clone)]
+enum Glyph {
+    /// A Unicode emoji, a literal key with no known emoji, or a key that failed to load.
+    Text(String),
+    /// A custom emoji image, resolved from declarations or the origin's emoji endpoint.
+    Image { token: String, src: String },
+}
+
+/// Resolves one reaction key: Unicode stays text; a `:shortcode:` uses a declared custom
+/// emoji when the status or its author carries one, else Misskey's `:name@host:` (or
+/// `:name@.:` for the note's own host) resolves against `https://{host}/emoji/{name}.webp`.
+fn reaction_glyph(key: &str, declared: &[(String, String)], origin_host: Option<&str>) -> Glyph {
+    let Some(token) = key
+        .strip_prefix(':')
+        .and_then(|rest| rest.strip_suffix(':'))
+        .filter(|token| !token.is_empty())
+    else {
+        return Glyph::Text(key.to_owned());
+    };
+    if let Some((_, src)) = declared.iter().find(|(shortcode, _)| shortcode == token) {
+        return Glyph::Image {
+            token: key.to_owned(),
+            src: src.clone(),
+        };
+    }
+    let (name, host) = match token.split_once('@') {
+        Some((name, host)) => (name, Some(host)),
+        None => (token, None),
+    };
+    if let Some((_, src)) = declared.iter().find(|(shortcode, _)| shortcode == name) {
+        return Glyph::Image {
+            token: key.to_owned(),
+            src: src.clone(),
+        };
+    }
+    let safe_name = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+'));
+    if !safe_name {
+        return Glyph::Text(key.to_owned());
+    }
+    let target_host = match host {
+        Some(".") | None => origin_host,
+        Some(host) => Some(host),
+    };
+    let Some(target_host) = target_host.filter(|host| safe_host(host)) else {
+        return Glyph::Text(key.to_owned());
+    };
+    Glyph::Image {
+        token: key.to_owned(),
+        src: crate::picture::remote_image(&format!(
+            "https://{}/emoji/{name}.webp",
+            target_host.trim()
+        )),
+    }
+}
+
+/// One reaction glyph; a failed image falls back to the key text instead of a broken icon.
+#[component]
+fn ReactionGlyph(glyph: StoredValue<Glyph>) -> AnyView {
+    match glyph.get_value() {
+        Glyph::Text(text) => view! { {text} }.into_any(),
+        Glyph::Image { token, src } => {
+            let failed = RwSignal::new(false);
+            let image = NodeRef::<leptos::html::Img>::new();
+            // An image that already failed before the wasm hydrated fires no error event,
+            // so the mount check catches that case too.
+            Effect::new(move |_| {
+                #[cfg(target_arch = "wasm32")]
+                if let Some(element) = image.get() {
+                    let complete = js_sys::Reflect::get(&element, &"complete".into())
+                        .ok()
+                        .and_then(|value| value.as_bool())
+                        .unwrap_or(false);
+                    let width = js_sys::Reflect::get(&element, &"naturalWidth".into())
+                        .ok()
+                        .and_then(|value| value.as_f64())
+                        .unwrap_or(1.0);
+                    if complete && width <= 0.0 {
+                        failed.set(true);
+                    }
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                let _ = &image;
+            });
+            let alt = token.clone();
+            let title = token.clone();
+            if failed.get() {
+                return view! { {token} }.into_any();
+            }
+            view! {
+                <img
+                    node_ref=image
+                    class="emoji inline-block h-[1.2em] w-auto align-[-0.2em]"
+                    src=src
+                    alt=alt
+                    title=title
+                    loading="lazy"
+                    decoding="async"
+                    referrerpolicy="no-referrer"
+                    on:error=move |_| failed.set(true)
+                />
+            }
+            .into_any()
+        }
+    }
+}
+
 /// Whether `host` is a plain instance host name the emoji endpoint can be built from.
 fn safe_host(host: &str) -> bool {
+    let host = host.trim();
     !host.is_empty()
         && host.contains('.')
         && host

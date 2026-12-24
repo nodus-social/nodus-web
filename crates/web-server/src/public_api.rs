@@ -1217,6 +1217,11 @@ fn names_this_host(target: &reqwest::Url, local_host: Option<&str>) -> bool {
 fn image_content_type(headers: &HeaderMap) -> Option<&'static str> {
     let value = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
     let media_type = value.split(';').next().unwrap_or(value).trim();
+    // Animated PNG is served by some instances (Misskey's own emoji endpoint among them):
+    // it is a PNG as far as a browser is concerned and decodes with the same decoder.
+    if media_type.eq_ignore_ascii_case("image/apng") {
+        return Some("image/png");
+    }
     IMAGE_CONTENT_TYPES
         .into_iter()
         .find(|known| media_type.eq_ignore_ascii_case(known))

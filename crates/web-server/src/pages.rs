@@ -1296,6 +1296,56 @@ pub(crate) fn render_public_thread_with_web(
         id,
         status.url.as_deref(),
     );
+    let handle = format!("@{}", status.account.acct.trim_start_matches('@'));
+    let author = if status.account.display_name.trim().is_empty() {
+        handle.clone()
+    } else {
+        format!("{} ({handle})", status.account.display_name.trim())
+    };
+    let summary = plain_summary(&status.content);
+    let spoiler = status.spoiler_text.trim();
+    let meta_title = if summary.is_empty() {
+        format!("Post by {author}")
+    } else {
+        truncate_summary(&summary, 90)
+    };
+    let meta_description = if status.sensitive {
+        if spoiler.is_empty() {
+            "Sensitive content".to_owned()
+        } else {
+            format!("Sensitive content: {spoiler}")
+        }
+    } else if !summary.is_empty() {
+        truncate_summary(&summary, 300)
+    } else if !spoiler.is_empty() {
+        truncate_summary(spoiler, 300)
+    } else {
+        format!("Post by {author} on Nodus")
+    };
+    let meta_image = if status.sensitive {
+        None
+    } else {
+        status
+            .media_attachments
+            .iter()
+            .filter_map(|media| media.preview_url.clone().or_else(|| media.url.clone()))
+            .find(|url| !url.trim().is_empty())
+            .or_else(|| {
+                (!status.account.avatar.trim().is_empty()).then(|| status.account.avatar.clone())
+            })
+    };
+    let meta_url = status
+        .url
+        .clone()
+        .filter(|url| !url.trim().is_empty())
+        .or_else(|| web_host.map(|host| format!("https://{}{path}", host.trim_end_matches('/'))));
+    let meta = document::SocialMeta {
+        title: Some(meta_title),
+        description: meta_description,
+        image: meta_image,
+        url: meta_url,
+        kind: "article",
+    };
     let inner = painted_with_web_host(web_host, Some(host), || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime: StaticRuntime::thread(status, context),
@@ -1308,7 +1358,49 @@ pub(crate) fn render_public_thread_with_web(
             banner: None,
         })
     });
-    document::page_of_public(assets, &path, "Post", &inner, false)
+    document::page_of_public_meta(
+        assets,
+        &path,
+        &meta.title.clone().unwrap_or_else(|| "Post".to_owned()),
+        &inner,
+        false,
+        Some(&meta),
+    )
+}
+
+/// Plain text for a social card: tags and entities stripped, whitespace collapsed.
+fn plain_summary(html: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for ch in html.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            other if !in_tag => out.push(other),
+            _ => {}
+        }
+    }
+    let decoded = out
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'");
+    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A card-sized cut of a sentence, on a character boundary and never mid-word when it can
+/// be helped.
+fn truncate_summary(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(max).collect();
+    if let Some(space) = cut.rfind(' ') {
+        cut.truncate(space);
+    }
+    cut.push('…');
+    cut
 }
 
 fn public_card_with_web(
@@ -1372,7 +1464,28 @@ pub(crate) fn render_public_account_with_web(
         })
     });
     let noindex = account.noindex == Some(true);
-    document::page_of_public(assets, &path, "Account", &inner, noindex)
+    let handle = format!("@{}", account.acct.trim_start_matches('@'));
+    let display = if account.display_name.trim().is_empty() {
+        handle.clone()
+    } else {
+        format!("{} ({handle})", account.display_name.trim())
+    };
+    let bio = plain_summary(&account.note);
+    let meta_description = if bio.is_empty() {
+        format!("{display} on Nodus")
+    } else {
+        truncate_summary(&bio, 300)
+    };
+    let meta_image = (!account.avatar.trim().is_empty()).then(|| account.avatar.clone());
+    let meta_url = web_host.map(|host| format!("https://{}{path}", host.trim_end_matches('/')));
+    let meta = document::SocialMeta {
+        title: Some(display.clone()),
+        description: meta_description,
+        image: meta_image,
+        url: meta_url,
+        kind: "profile",
+    };
+    document::page_of_public_meta(assets, &path, &display, &inner, noindex, Some(&meta))
 }
 
 /// The last route seam: any path the data readers did not claim is drawn by the same
@@ -2560,6 +2673,67 @@ mod painting {
             assert!(html.contains("aria-label=\":blob: reaction, 3\""), "{html}");
             assert!(html.contains("src=\"https://cdn.test/blob.png\""), "{html}");
         }
+    }
+
+    #[test]
+    fn public_pages_advertise_open_graph_twitter_and_description_metadata() {
+        let mut alice = test_account("1", "Alice Example", "Writer &amp; painter");
+        alice.acct = "alice@pages.example".to_owned();
+        let mut status = test_status("10", "A public post about things", &alice);
+        status.media_attachments = vec![nodus_client_core::model::MediaAttachment {
+            id: "m1".to_owned(),
+            kind: nodus_client_core::model::MediaKind::Image,
+            url: Some("https://files.test/full.png".to_owned()),
+            preview_url: Some("https://files.test/thumb.png".to_owned()),
+            description: None,
+            blurhash: None,
+            meta_width: None,
+            meta_height: None,
+            sensitive: false,
+            processing_state: None,
+            processing_progress: None,
+        }];
+        let thread = super::render_public_thread_with_web(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "10",
+            status,
+            nodus_client_core::model::Context::default(),
+        );
+        for needle in [
+            "<meta name=\"description\"",
+            "<meta property=\"og:title\"",
+            "A public post about things",
+            "<meta property=\"og:description\"",
+            "<meta property=\"og:image\" content=\"https://files.test/thumb.png\"",
+            "<meta property=\"og:url\"",
+            "<meta property=\"og:type\" content=\"article\"",
+            "<meta name=\"twitter:card\" content=\"summary_large_image\"",
+            "<meta name=\"twitter:image\"",
+            "<link rel=\"canonical\"",
+        ] {
+            assert!(thread.contains(needle), "missing {needle}: {thread}");
+        }
+
+        let profile = super::render_public_account_with_web(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "1",
+            alice,
+            Vec::new(),
+        );
+        for needle in [
+            "<meta name=\"description\" content=\"Writer &amp; painter\"",
+            "<meta property=\"og:type\" content=\"profile\"",
+            "Alice Example (@alice@pages.example)",
+            "<meta property=\"og:title\"",
+            "<link rel=\"canonical\"",
+        ] {
+            assert!(profile.contains(needle), "missing {needle}: {profile}");
+        }
+        assert!(!profile.contains("&amp;amp;"), "{profile}");
     }
 
     #[test]

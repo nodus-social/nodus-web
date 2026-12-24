@@ -103,6 +103,28 @@ fn asset_file(dist: &std::path::Path, url_path: &str) -> std::path::PathBuf {
     dist.join(url_path.trim_start_matches('/'))
 }
 
+/// The social metadata a public page advertises to link unfurlers.
+///
+/// Open Graph and Twitter's card tags are what a chat client or another platform reads
+/// when someone pastes a Nodus link; the plain `description` and `canonical` keep the
+/// page legible to search engines too.
+#[derive(Debug, Clone, Default)]
+pub struct SocialMeta {
+    /// The headline shown in a card; the document title is the fallback.
+    pub title: Option<String>,
+    /// One or two sentences of plain text describing the page.
+    pub description: String,
+    /// A picture for the card, when the page has one.
+    pub image: Option<String>,
+    /// The canonical address of the page.
+    pub url: Option<String>,
+    /// Open Graph object type: `article`, `profile` or `website`.
+    pub kind: &'static str,
+}
+
+/// The default description every page without its own carries.
+const DEFAULT_DESCRIPTION: &str = "Nodus — a Mastodon client with a recommendation feed.";
+
 /// Escapes text for HTML attributes and text nodes.
 ///
 /// Status bodies are not escaped here any more: they are rewritten by [`crate::html`],
@@ -925,6 +947,7 @@ pub fn page_of_shell(
         false,
         seed.as_deref(),
         hydrated,
+        None,
     )
 }
 
@@ -936,12 +959,28 @@ pub fn page_of_public(
     inner: &str,
     noindex: bool,
 ) -> String {
-    page(
+    page_of_public_meta(assets, path, title, inner, noindex, None)
+}
+
+/// A public page with its own social metadata.
+pub fn page_of_public_meta(
+    assets: &Assets,
+    path: &str,
+    title: &str,
+    inner: &str,
+    noindex: bool,
+    meta: Option<&SocialMeta>,
+) -> String {
+    page_marked(
         assets,
         title,
         &chrome(false, false, path, inner),
         None,
+        None,
         noindex,
+        None,
+        false,
+        meta,
     )
 }
 
@@ -1092,7 +1131,64 @@ fn page_with_style(
     style: Option<&nodus_ui::session_style::SessionStyle>,
     noindex: bool,
 ) -> String {
-    page_marked(assets, title, body, island, style, noindex, None, false)
+    page_marked(
+        assets, title, body, island, style, noindex, None, false, None,
+    )
+}
+
+/// The Open Graph, Twitter card and standard description/canonical tags for a page.
+///
+/// `meta` carries what a public page knows about its subject; a page without one still
+/// advertises the site's own title and description so a pasted link is never blank.
+fn social_meta_html(title: &str, meta: Option<&SocialMeta>) -> String {
+    let description = meta
+        .map(|meta| meta.description.trim())
+        .filter(|text| !text.is_empty())
+        .unwrap_or(DEFAULT_DESCRIPTION);
+    let headline = meta
+        .and_then(|meta| meta.title.as_deref())
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .unwrap_or(title);
+    let object_type = meta.map_or("website", |meta| meta.kind);
+    let mut out = format!(
+        "<meta name=\"description\" content=\"{description}\">\
+         <meta property=\"og:site_name\" content=\"Nodus\">\
+         <meta property=\"og:type\" content=\"{object_type}\">\
+         <meta property=\"og:title\" content=\"{headline}\">\
+         <meta property=\"og:description\" content=\"{description}\">\
+         <meta name=\"twitter:title\" content=\"{headline}\">\
+         <meta name=\"twitter:description\" content=\"{description}\">",
+        description = escape(description),
+        object_type = escape(object_type),
+        headline = escape(headline),
+    );
+    let image = meta
+        .and_then(|meta| meta.image.as_deref())
+        .map(str::trim)
+        .filter(|url| !url.is_empty());
+    if let Some(image) = image {
+        out.push_str(&format!(
+            "<meta property=\"og:image\" content=\"{image}\">\
+             <meta name=\"twitter:image\" content=\"{image}\">\
+             <meta name=\"twitter:card\" content=\"summary_large_image\">",
+            image = escape(image),
+        ));
+    } else {
+        out.push_str("<meta name=\"twitter:card\" content=\"summary\">");
+    }
+    if let Some(url) = meta
+        .and_then(|meta| meta.url.as_deref())
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+    {
+        out.push_str(&format!(
+            "<meta property=\"og:url\" content=\"{url}\">\
+             <link rel=\"canonical\" href=\"{url}\">",
+            url = escape(url),
+        ));
+    }
+    out
 }
 
 /// The document envelope. `shell` is the shell seed when the body is a shell tree: it emits
@@ -1110,6 +1206,7 @@ fn page_marked(
     noindex: bool,
     shell: Option<&str>,
     hydrated: bool,
+    meta: Option<&SocialMeta>,
 ) -> String {
     let stylesheet = match (&assets.stylesheet_css, &assets.stylesheet) {
         (Some(css), _) => format!("<style>{}</style>", css.replace("</style", "<\\/style")),
@@ -1150,6 +1247,7 @@ fn page_marked(
         script = escape(&assets.script),
         wasm = escape(&assets.wasm),
     );
+    let meta_html = social_meta_html(title, meta);
     format!(
         "<!doctype html>\
          <html lang=\"en\" data-theme=\"light\">\
@@ -1159,6 +1257,7 @@ fn page_marked(
              {instance}\
              <link rel=\"icon\" href=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Ctext x='16' y='23' font-family='system-ui' font-size='20' font-weight='700' text-anchor='middle' fill='%23fff'%3En%3C/text%3E%3C/svg%3E\">\
              <title>{title}</title>\
+             {meta_html}\
              {robots}\
              <script>(function(){{var d=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.dataset.theme=d?'dark':'light';}})()</script>\
              {stylesheet}\
