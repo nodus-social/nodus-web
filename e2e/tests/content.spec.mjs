@@ -199,3 +199,160 @@ test('forwarded reactions draw read-only chips with canonical and unknown shortc
   // Nodus forwards tallies as display data: the chips choose no reaction.
   await expect(chips.locator('button')).toHaveCount(0)
 })
+
+test('account and status preview cards link through handle paths and prefix remote handles', async ({
+  page,
+}) => {
+  const author = {
+    ...account,
+    id: '3',
+    acct: 'carol@remote.example',
+    display_name: 'Carol',
+    emojis: [],
+  }
+  const accountCard = status({
+    id: '101',
+    card: {
+      url: '',
+      title: '',
+      description: 'Account card description',
+      type: 'account',
+      provider_name: '',
+      provider_url: '',
+      image: null,
+      image_description: null,
+      kind: 'account',
+      account: author,
+    },
+  })
+  const statusCard = status({
+    id: '102',
+    card: {
+      url: '',
+      title: '',
+      description: '',
+      type: 'status',
+      provider_name: '',
+      provider_url: '',
+      image: null,
+      image_description: null,
+      kind: 'status',
+      status: {
+        id: '400',
+        uri: 'https://remote.example/notes/400',
+        url: 'https://remote.example/notes/400',
+        created_at: '2026-11-10T00:00:00Z',
+        content: '<p>the target body</p>',
+        content_text: 'the target body :wave:',
+        spoiler_text: '',
+        sensitive: false,
+        visibility: 'public',
+        account: {
+          ...account,
+          id: '4',
+          acct: 'bob@remote.example',
+          display_name: 'Bob',
+          emojis: [
+            {
+              shortcode: 'wave',
+              url: 'https://cdn.test/wave.png',
+              static_url: null,
+            },
+          ],
+        },
+      },
+    },
+  })
+  await stubApi(page, { statuses: [accountCard, statusCard] })
+  await signedIn(page)
+  await page.goto('/home')
+  await hydrated(page)
+
+  const accountPreview = page.locator('[data-preview-card][data-card-kind="account"]')
+  await expect(accountPreview).toContainText('Account card description')
+  await expect(accountPreview.locator('a')).toHaveAttribute('href', '/@carol@remote.example')
+  await expect(accountPreview.locator('a')).toContainText('@carol@remote.example')
+  await expect(accountPreview.locator('a')).not.toHaveAttribute('target', '_blank')
+
+  const statusPreview = page.locator('[data-preview-card][data-card-kind="status"]')
+  await expect(statusPreview.locator('a')).toHaveAttribute('href', '/@bob@remote.example/400')
+  await expect(statusPreview).toContainText('@bob@remote.example')
+  await expect(statusPreview).toContainText('2026-11-10')
+  await expect(statusPreview).toContainText('the target body')
+  await expect(statusPreview.locator('img[alt=":wave:"]')).toHaveAttribute(
+    'src',
+    'https://cdn.test/wave.png',
+  )
+})
+
+test('a long forwarded reaction key wraps inside its chip instead of widening the page', async ({
+  page,
+}) => {
+  const longKey = `:${'emojiname'.repeat(8)}:`
+  const withReactions = status({
+    reactions: [
+      { reaction: longKey, count: 9999 },
+      { reaction: '👍', count: 2 },
+    ],
+  })
+  await stubApi(page, { statuses: [withReactions] })
+  await signedIn(page)
+  await page.goto('/home')
+  await hydrated(page)
+
+  const longChip = page.locator('[data-reactions="forwarded"] [data-reaction-chip]').filter({
+    hasText: '9999',
+  })
+  await expect(longChip).toHaveAttribute('aria-label', `${longKey} reaction, 9999`)
+  await expect(longChip).toContainText(longKey)
+  const metrics = await page.evaluate(() => ({
+    width: window.innerWidth,
+    body: document.body.scrollWidth,
+    rects: [...document.querySelectorAll('[data-reactions="forwarded"] [data-reaction-chip]')].map(
+      (element) => {
+        const rect = element.getBoundingClientRect()
+        return { left: rect.left, right: rect.right }
+      },
+    ),
+  }))
+  expect(metrics.rects).toHaveLength(2)
+  expect(metrics.body).toBeLessThanOrEqual(metrics.width + 1)
+  for (const rect of metrics.rects) {
+    expect(rect.left).toBeGreaterThanOrEqual(-1)
+    expect(rect.right).toBeLessThanOrEqual(metrics.width + 1)
+  }
+})
+
+test('a public post paints its preview card and forwarded reactions with no action verbs', async ({
+  page,
+}) => {
+  const single = status({
+    card: {
+      url: 'https://example.test/article',
+      title: 'Public page',
+      description: 'Public description',
+      type: 'link',
+      provider_name: 'Example',
+      provider_url: 'https://example.test',
+      image: null,
+      image_description: null,
+      kind: 'link',
+    },
+    reactions: [{ reaction: '👍', count: 2 }],
+  })
+  await stubApi(page)
+  await stubPublicApi(page, { status: single })
+  const read = page.waitForRequest((request) => request.url().includes('/public-api/status/'))
+  await page.goto(`/status/${HOST}/100`)
+  await hydrated(page)
+
+  await expect(page.locator('[data-preview-card][data-card-kind="link"]')).toContainText(
+    'Public page',
+  )
+  await expect(
+    page.locator('[data-reactions="forwarded"] [aria-label="👍 reaction, 2"]'),
+  ).toContainText('2')
+  await expect(page.locator('[data-preview-card] button')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /favourite|boost|reply/i })).toHaveCount(0)
+  expect((await read).url()).toContain('/public-api/status/')
+})

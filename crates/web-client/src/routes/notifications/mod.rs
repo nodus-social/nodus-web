@@ -8,6 +8,7 @@
 use leptos::prelude::*;
 use nodus_pages::pages::moderation::appeals::{force_sentence, lifted_sentence};
 use nodus_pages::{PageHeader, Screen};
+use nodus_ui::components::account_roles::{RoleChips, RoleChipsProps};
 use nodus_ui::{EmojiText, display_name, relative_age};
 
 use crate::platform::clock;
@@ -225,6 +226,7 @@ fn NoticeRow(
     let account = notice.account.clone();
     let who = display_name(&account.display_name, &account.acct);
     let who_emojis = account.emojis.clone();
+    let roles = account.roles.clone();
     let profile = nodus_ui::links::account_path(&account.acct);
     let avatar = nodus_ui::picture::avatar(&account.avatar);
     let still = nodus_ui::picture::avatar_still(&account.avatar);
@@ -258,12 +260,18 @@ fn NoticeRow(
                             />
                         </div>
                     </a>
-                    <p class="min-w-0 flex-1 truncate text-sm">
+                    <div class="min-w-0 flex-1 flex flex-wrap items-center gap-x-1 text-sm">
                         <a class="font-semibold hover:underline" href=profile.clone()>
                             <EmojiText text=who emojis=who_emojis/>
                         </a>
+                        {RoleChips(RoleChipsProps {
+                            roles,
+                            badges_only: true,
+                            limit: 2,
+                            chip_class: "badge badge-outline badge-xs gap-1",
+                        })}
                         <span class="opacity-70">{format!(" {verb}")}</span>
-                    </p>
+                    </div>
                     <Show when=move || unread.get()>
                         <span class="badge badge-primary badge-xs" data-unread-dot></span>
                     </Show>

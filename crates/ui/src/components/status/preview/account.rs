@@ -16,11 +16,7 @@ pub(super) fn account_card(card: &CardData) -> AnyView {
     let href = crate::links::account_path(&account.acct);
     let name = crate::display_name(&account.display_name, &account.acct);
     let emojis = account.emojis.clone();
-    let handle = if account.acct.contains('@') {
-        account.acct.clone()
-    } else {
-        format!("@{}", account.acct.trim())
-    };
+    let handle = format!("@{}", account.acct.trim());
     let avatar_src = super::safe_remote_image(&account.avatar);
     let still = avatar_src
         .as_ref()

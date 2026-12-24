@@ -259,7 +259,7 @@ pub fn ProfileTags(
 
 fn remote_tags(tags: Signal<Vec<String>>) -> AnyView {
     view! {
-        <div class="flex flex-col gap-2" data-profile-tags="" data-tags-editable="false">
+        <div class="flex min-w-0 flex-col gap-2" data-profile-tags="" data-tags-editable="false">
             <span class="label-text">"Tags"</span>
             <p class="text-xs opacity-60" data-profile-tags-remote="">
                 "Profile tags can only be edited on local accounts. Badges on a remote account come from its own server."
@@ -269,17 +269,19 @@ fn remote_tags(tags: Signal<Vec<String>>) -> AnyView {
                 (!names.is_empty())
                     .then(|| {
                         view! {
-                            <ul class="flex flex-wrap gap-1" aria-label="Profile tags">
+                            <ul class="flex min-w-0 flex-wrap gap-1" aria-label="Profile tags">
                                 {names
                                     .into_iter()
                                     .map(|tag| {
+                                        let tooltip = tag.clone();
                                         view! {
                                             <li
-                                                class="badge badge-outline badge-sm gap-1"
+                                                class="badge badge-outline badge-sm max-w-full min-w-0 gap-1"
+                                                title=tooltip
                                                 data-profile-tag=""
                                                 data-readonly-tag=""
                                             >
-                                                {tag}
+                                                <span class="min-w-0 truncate">{tag}</span>
                                             </li>
                                         }
                                     })
@@ -316,24 +318,29 @@ fn local_tags(
         }
     };
     view! {
-        <div class="flex flex-col gap-2" data-profile-tags="" data-tags-editable="true">
+        <div class="flex min-w-0 flex-col gap-2" data-profile-tags="" data-tags-editable="true">
             <span class="label-text">"Tags"</span>
             <span class="text-xs opacity-60">
                 "Up to 16 tags, each at most 32 characters of plain text; markup is stripped. They appear beside your name; remove every tag to clear them."
             </span>
-            <ul class="flex flex-wrap gap-1" aria-label="Profile tags">
+            <ul class="flex min-w-0 flex-wrap gap-1" aria-label="Profile tags">
                 {move || {
                     tags.get()
                         .into_iter()
                         .enumerate()
                         .map(|(index, tag)| {
                             let label = format!("Remove tag {tag}");
+                            let tooltip = tag.clone();
                             view! {
-                                <li class="badge badge-outline badge-sm gap-1" data-profile-tag="">
-                                    <span>{tag}</span>
+                                <li
+                                    class="badge badge-outline badge-sm max-w-full min-w-0 gap-1"
+                                    title=tooltip
+                                    data-profile-tag=""
+                                >
+                                    <span class="min-w-0 truncate">{tag}</span>
                                     <button
                                         type="button"
-                                        class="btn btn-ghost btn-xs px-1"
+                                        class="btn btn-ghost btn-xs shrink-0 px-1"
                                         aria-label=label
                                         title="Remove this tag"
                                         disabled=move || busy.get() || on_remove.is_none()
@@ -558,6 +565,8 @@ mod tests {
         assert!(html.contains("Add a tag"), "{html}");
         assert!(html.contains("Save tags"), "{html}");
         assert!(html.contains("btn btn-outline btn-sm"), "{html}");
+        assert!(html.contains("max-w-full min-w-0 gap-1"), "{html}");
+        assert!(html.contains("min-w-0 truncate"), "{html}");
         assert!(
             !html.contains("btn-primary"),
             "Save tags stays secondary beside Save profile: {html}"
@@ -576,6 +585,7 @@ mod tests {
         );
         assert!(html.contains("data-readonly-tag"), "{html}");
         assert!(html.contains("18+"), "{html}");
+        assert!(html.contains("min-w-0 truncate"), "{html}");
         assert!(!html.contains("input"), "{html}");
         assert!(!html.contains("Save tags"), "{html}");
     }

@@ -51,19 +51,20 @@ pub fn ReactionChips(
             let key_html = crate::html::text_with_emojis(key, &emojis);
             view! {
                 <span
-                    class="btn btn-ghost btn-sm pointer-events-none h-8 min-h-8 cursor-default px-2 tabular-nums"
-                    aria-label=label
+                    class="btn btn-ghost btn-sm pointer-events-none h-auto min-h-8 max-w-full min-w-0 cursor-default whitespace-normal px-2 py-1 tabular-nums"
+                    aria-label=label.clone()
+                    title=label
                     data-reaction-chip=""
                 >
-                    <span class="inline-flex items-center" inner_html=key_html></span>
-                    <span class="ml-1 text-xs">{*count}</span>
+                    <span class="inline-flex min-w-0 flex-wrap items-center break-all" inner_html=key_html></span>
+                    <span class="ml-1 shrink-0 text-xs">{*count}</span>
                 </span>
             }
             .into_any()
         })
         .collect();
     view! {
-        <div class="flex w-full flex-wrap items-center gap-1" data-reactions="forwarded">
+        <div class="flex w-full min-w-0 flex-wrap items-center gap-1" data-reactions="forwarded">
             {chips}
         </div>
     }

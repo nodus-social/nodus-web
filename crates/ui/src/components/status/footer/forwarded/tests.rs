@@ -119,3 +119,22 @@ fn empty_reactions_draw_no_chips_and_empty_keys_are_skipped() {
     }]));
     assert!(!blank.contains("data-reactions"), "{blank}");
 }
+
+#[test]
+fn a_long_reaction_key_wraps_inside_a_capped_chip() {
+    let long = format!(":{}:", "emojiname".repeat(8));
+    let html = render(status_with_reactions(vec![ReactionCount {
+        reaction: long.clone(),
+        count: 9,
+    }]));
+    assert!(html.contains("max-w-full min-w-0"), "{html}");
+    assert!(html.contains("break-all"), "{html}");
+    assert!(
+        html.contains(&format!("aria-label=\"{long} reaction, 9\"")),
+        "{html}"
+    );
+    assert!(
+        html.contains(&format!("title=\"{long} reaction, 9\"")),
+        "{html}"
+    );
+}

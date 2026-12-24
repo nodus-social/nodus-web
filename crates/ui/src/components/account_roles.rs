@@ -124,10 +124,11 @@ pub fn RoleChips(
         .iter()
         .map(|role| role_chip(role, chip_class))
         .collect_view();
+    let overflow_class = format!("{chip_class} max-w-full min-w-0");
     let overflow_view = (overflow > 0).then(|| {
         view! {
             <span
-                class=chip_class
+                class=overflow_class
                 title=overflow_label.clone()
                 aria-label=overflow_label
                 data-role-overflow=""
@@ -137,7 +138,7 @@ pub fn RoleChips(
         }
     });
     view! {
-        <span class="inline-flex flex-wrap items-center gap-1" data-role-chips="">
+        <span class="inline-flex max-w-full min-w-0 flex-wrap items-center gap-1" data-role-chips="">
             {chips}
             {overflow_view}
         </span>
@@ -157,10 +158,15 @@ fn role_chip(role: &AccountRole, chip_class: &'static str) -> AnyView {
     } else {
         format!("{name}: {description}")
     };
+    let tooltip = if description.is_empty() {
+        name.clone()
+    } else {
+        description
+    };
     let style = role.color.as_deref().and_then(role_color_style);
     let icon = role.icon_url.as_deref().and_then(role_icon_src);
-    let text = view! { <span>{name}</span> }.into_any();
-    let class = format!("{chip_class} text-base-content");
+    let text = view! { <span class="min-w-0 truncate">{name}</span> }.into_any();
+    let class = format!("{chip_class} max-w-full min-w-0 text-base-content");
     let picture = icon.map(|src| {
         view! {
             <img
@@ -180,7 +186,7 @@ fn role_chip(role: &AccountRole, chip_class: &'static str) -> AnyView {
             <span
                 class=class
                 style=style
-                title=description
+                title=tooltip
                 aria-label=label
                 data-role-chip=""
             >
@@ -193,7 +199,7 @@ fn role_chip(role: &AccountRole, chip_class: &'static str) -> AnyView {
         view! {
             <span
                 class=class
-                title=description
+                title=tooltip
                 aria-label=label
                 data-role-chip=""
             >
@@ -331,6 +337,16 @@ mod tests {
         );
         assert!(html.contains("18+"), "{html}");
         assert!(!html.contains("Member"), "{html}");
+    }
+
+    #[test]
+    fn long_names_truncate_inside_the_chip_and_keep_their_full_label() {
+        let long = "Longbadge".repeat(6);
+        let html = render(vec![role(&long, true)], true, usize::MAX);
+        assert!(html.contains("max-w-full min-w-0"), "{html}");
+        assert!(html.contains("min-w-0 truncate"), "{html}");
+        assert!(html.contains(&format!("aria-label=\"{long}\"")), "{html}");
+        assert!(html.contains(&format!("title=\"{long}\"")), "{html}");
     }
 
     #[test]

@@ -37,6 +37,31 @@ async function roleAccountStub(page, { base = account, roles = [] } = {}) {
   return stored
 }
 
+/**
+ * Every matching chip must fit inside the viewport, and the page itself must not widen
+ * horizontally: a long unbroken role name or tag must truncate inside its chip.
+ */
+async function expectNoHorizontalOverflow(page, selector) {
+  const metrics = await page.evaluate((query) => {
+    const width = window.innerWidth
+    const boxes = [...document.querySelectorAll(query)].map((element) => {
+      const rect = element.getBoundingClientRect()
+      return {
+        left: rect.left,
+        right: rect.right,
+        text: (element.textContent ?? '').trim().slice(0, 40),
+      }
+    })
+    return { width, body: document.body.scrollWidth, boxes }
+  }, selector)
+  expect(metrics.boxes.length, 'the selector matched no chips').toBeGreaterThan(0)
+  expect(metrics.body).toBeLessThanOrEqual(metrics.width + 1)
+  for (const box of metrics.boxes) {
+    expect(box.left, `${box.text} starts off the left edge`).toBeGreaterThanOrEqual(-1)
+    expect(box.right, `${box.text} overflows the viewport`).toBeLessThanOrEqual(metrics.width + 1)
+  }
+}
+
 test('remote account badges render on the profile and a status header, including age gates', async ({
   page,
 }) => {
@@ -122,10 +147,14 @@ test('local tags initialise from roles, validate, save the tags-only body, and c
 test('a remote account gets a read-only tag explanation in Settings with no editor', async ({
   page,
 }) => {
+  const longBadge = 'R'.repeat(48)
   const remote = {
     ...account,
     acct: 'ada@remote.example',
-    roles: [role('18+', { color: '#ff0000', description: 'Adults only' })],
+    roles: [
+      role('18+', { color: '#ff0000', description: 'Adults only' }),
+      role(longBadge),
+    ],
   }
   await stubApi(page, { notifications: [] })
   await roleAccountStub(page, { base: remote, roles: remote.roles })
@@ -136,8 +165,77 @@ test('a remote account gets a read-only tag explanation in Settings with no edit
   const readOnly = page.locator('[data-profile-tags][data-tags-editable="false"]')
   await expect(readOnly).toBeVisible()
   await expect(readOnly).toContainText('can only be edited on local accounts')
-  await expect(readOnly.locator('[data-readonly-tag]')).toHaveCount(1)
+  await expect(readOnly.locator('[data-readonly-tag]')).toHaveCount(2)
   await expect(readOnly.getByText('18+', { exact: true })).toBeVisible()
+  await expect(readOnly.getByText(longBadge, { exact: true })).toBeVisible()
+  await expectNoHorizontalOverflow(page, '[data-readonly-tag]')
   await expect(readOnly.getByLabel('Add a tag')).toHaveCount(0)
   await expect(readOnly.getByRole('button', { name: 'Save tags' })).toHaveCount(0)
+})
+
+test('local tags and profile badges clip long names without widening a narrow page', async ({
+  page,
+}) => {
+  const tags = ['W'.repeat(32), 'M'.repeat(32), 'Badge'.repeat(8)]
+  await stubApi(page, { notifications: [] })
+  await roleAccountStub(page, { roles: tags.map((name) => role(name)) })
+  await signedIn(page)
+
+  await page.goto('/settings/profile')
+  await hydrated(page)
+  const editor = page.locator('[data-profile-tags][data-tags-editable="true"]')
+  await expect(editor.locator('[data-profile-tag]')).toHaveCount(3)
+  await expect(editor.getByText(tags[0], { exact: true })).toBeVisible()
+  await expectNoHorizontalOverflow(page, '[data-profile-tag]')
+
+  await page.goto(`/accounts/${account.id}`)
+  await hydrated(page)
+  const badges = page.locator('[data-profile-badges]')
+  await expect(badges).toHaveAttribute('data-local-account', 'true')
+  await expect(badges.locator('[data-role-chip]')).toHaveCount(3)
+  await expect(badges.getByText(tags[2], { exact: true })).toBeVisible()
+  await expectNoHorizontalOverflow(page, '[data-profile-badges] [data-role-chip]')
+})
+
+test('a notification row paints the actor’s badge roles, prioritising age gates', async ({
+  page,
+}) => {
+  const actor = {
+    ...account,
+    id: '2',
+    acct: 'bob@remote.example',
+    display_name: 'Bob',
+    roles: [
+      role('Writer'),
+      role('Artist'),
+      role('18+', { description: 'Adults only' }),
+      role('Member'),
+    ],
+  }
+  const notice = {
+    id: '9001',
+    type: 'follow',
+    created_at: '2026-11-07T12:00:00.000Z',
+    account: actor,
+    status: null,
+  }
+  await stubApi(page, { notifications: [notice] })
+  await signedIn(page)
+  await page.goto('/notifications')
+  await hydrated(page)
+
+  const row = page.locator('[data-notice-kind="follow"]')
+  await expect(row).toBeVisible()
+  const chips = row.locator('[data-role-chip]')
+  await expect(chips).toHaveCount(2)
+  await expect(chips.first()).toHaveText('18+')
+  await expect(chips.first()).toHaveAttribute('title', 'Adults only')
+  await expect(chips.nth(1)).toHaveText('Writer')
+  const overflow = row.locator('[data-role-overflow]')
+  await expect(overflow).toHaveText('+2')
+  await expect(overflow).toHaveAttribute('title', '2 more: Artist, Member')
+  await expectNoHorizontalOverflow(
+    page,
+    '[data-notice-kind="follow"] [data-role-chip], [data-notice-kind="follow"] [data-role-overflow]',
+  )
 })

@@ -179,6 +179,40 @@ fn a_status_card_draws_the_preview_and_links_to_its_host_aware_thread() {
 }
 
 #[test]
+fn remote_account_and_status_cards_draw_one_leading_at_sign() {
+    let remote = account("alice@remote.example", "Alice");
+    let account_html = render(CardData {
+        kind: PreviewCardKind::Account,
+        account: Some(remote.clone()),
+        ..CardData::default()
+    });
+    assert!(
+        account_html.contains("@alice@remote.example"),
+        "{account_html}"
+    );
+    assert!(
+        !account_html.contains(">alice@remote.example<"),
+        "{account_html}"
+    );
+
+    let mut preview = status_preview();
+    preview.account = remote;
+    let status_html = render(CardData {
+        kind: PreviewCardKind::Status,
+        status: Some(preview),
+        ..CardData::default()
+    });
+    assert!(
+        status_html.contains("@alice@remote.example"),
+        "{status_html}"
+    );
+    assert!(
+        !status_html.contains(">alice@remote.example<"),
+        "{status_html}"
+    );
+}
+
+#[test]
 fn a_sensitive_status_card_hides_content_and_shows_the_warning() {
     let mut preview = status_preview();
     preview.sensitive = true;
