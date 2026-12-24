@@ -151,6 +151,7 @@ fn status_preview() -> PreviewStatus {
         visibility: Visibility::Public,
         account: alice,
         media_attachments: Vec::new(),
+        emojis: Vec::new(),
     }
 }
 
@@ -297,4 +298,27 @@ fn a_status_card_draws_the_previewed_posts_media_and_hides_it_behind_a_warning()
     );
     assert!(!html.contains("data-card-media"), "{html}");
     assert!(html.contains("Sensitive content"), "{html}");
+}
+
+#[test]
+fn a_status_preview_draws_the_status_own_custom_emoji_in_its_snippet() {
+    let mut preview = status_preview();
+    preview.content = None;
+    preview.content_text = Some("hello :blob:".to_owned());
+    preview.emojis = vec![CustomEmoji {
+        shortcode: "blob".to_owned(),
+        url: "https://cdn.test/blob.png".to_owned(),
+        static_url: None,
+    }];
+    let card = CardData {
+        kind: PreviewCardKind::Status,
+        status: Some(preview),
+        ..CardData::default()
+    };
+    let html = render_with_hosts(
+        card,
+        crate::links::LinkHosts::new(Some("nodus.test"), Some("pages.example")),
+    );
+    assert!(html.contains("src=\"https://cdn.test/blob.png\""), "{html}");
+    assert!(html.contains("alt=\":blob:\""), "{html}");
 }
