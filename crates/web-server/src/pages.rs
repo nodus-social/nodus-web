@@ -1200,6 +1200,11 @@ pub fn render_unclaimed(assets: &document::Assets, acct: &str, staff: bool, path
 }
 
 /// Same as `render_unclaimed`, framing the screen with the active account's `SessionStyle`.
+///
+/// The screen is painted with the reader's capability answer in scope, as the shell paints
+/// above are: the settings sidebar, its sections and the door into the layout editor read
+/// that answer, and one that arrives here as the permissive `None` would draw a section or
+/// a link the browser's own frame then takes back.
 pub fn render_unclaimed_with_style(
     assets: &document::Assets,
     acct: &str,
@@ -1212,7 +1217,8 @@ pub fn render_unclaimed_with_style(
         .map(|screen| screen.title.to_owned())
         .unwrap_or_else(|| "Nodus".to_owned());
     let resolved_style = style.cloned().unwrap_or_default();
-    let inner = painted(|| {
+    let reader = document::Reader::of_handle(acct);
+    let inner = painted_shell(&reader, || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime: StaticRuntime::signed_in_with_style(acct, resolved_style),
             route,
@@ -1223,7 +1229,7 @@ pub fn render_unclaimed_with_style(
     });
     document::page_of_with_style(
         assets,
-        &document::Reader::of_handle(acct),
+        &reader,
         staff,
         path,
         title.as_str(),
@@ -1283,6 +1289,54 @@ mod painting {
         );
         assert!(!html.contains(">Settings</h1>"), "{html}");
         assert!(html.contains("aria-label=\"Settings\""), "{html}");
+    }
+
+    /// The Appearance section's door into the layout editor follows the answer the sidebar
+    /// reads: a Nodus host serves the editor, and a Mastodon baseline paints the sentence
+    /// instead of a link that would only repeat it.
+    #[test]
+    fn the_appearance_page_links_to_the_layout_editor_only_where_nodus_is_served() {
+        let assets = crate::document::Assets {
+            script: "/nodus-web.js".to_owned(),
+            wasm: "/nodus-web_bg.wasm".to_owned(),
+            stylesheet: None,
+            stylesheet_css: None,
+        };
+        let nodus_host = "pages-appearance-nodus.test";
+        crate::capabilities::remember_for_test(
+            nodus_host,
+            nodus_ui::capabilities::Capabilities::from_parts("0.1.0", &["sync_token".to_owned()]),
+        );
+        let served = super::render_unclaimed(
+            &assets,
+            &format!("ada@{nodus_host}"),
+            false,
+            "/settings/appearance",
+        );
+        assert!(
+            served.contains(r#"href="/settings/styling/editor"#),
+            "{served}"
+        );
+
+        let mastodon_host = "pages-appearance-mastodon.test";
+        crate::capabilities::remember_for_test(
+            mastodon_host,
+            nodus_ui::capabilities::Capabilities::mastodon(),
+        );
+        let refused = super::render_unclaimed(
+            &assets,
+            &format!("ada@{mastodon_host}"),
+            false,
+            "/settings/appearance",
+        );
+        assert!(
+            !refused.contains(r#"href="/settings/styling/editor"#),
+            "{refused}"
+        );
+        assert!(
+            refused.contains("The visual editor is served by Nodus"),
+            "{refused}"
+        );
     }
 
     /// Every shell route paints its rail from the reader's capability answer, not the

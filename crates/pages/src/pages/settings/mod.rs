@@ -7,9 +7,11 @@
 //!
 //! Only the blocks that are still markup live here so far: the instance's identity and
 //! rules, the background-sync rows and its consent dialog, the account, clock, feed and
-//! list cards, and the tab strip and page shell that hold them.
+//! list cards, the door into the layout editor, and the tab strip and page shell that
+//! hold them.
 
 pub mod account;
+pub mod appearance;
 pub mod feeds;
 pub mod form;
 pub mod instance;

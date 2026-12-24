@@ -13,6 +13,7 @@ use nodus_web::shared::router::Route;
 use crate::Note;
 use crate::pages::people::Kind;
 use crate::pages::settings::account::{AccountItem, AccountsCard, ModerationLinks, SessionCard};
+use crate::pages::settings::appearance::LayoutEditorCard;
 use crate::pages::settings::feeds::{FeedItem, FeedsCard};
 use crate::pages::settings::form::{ProfileFields, ProfileImages};
 use crate::pages::settings::instance_card::InstanceCard;
@@ -146,6 +147,7 @@ pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> im
                         <Note class="text-sm opacity-70">
                             "Appearance preferences here stay in this browser; they are not saved to your account."
                         </Note>
+                        <LayoutEditorCard/>
                         <TranslationCard automatic=Signal::derive(|| false) on_toggle=None/>
                     </div>
                 }.into_any(),

@@ -7,6 +7,7 @@
 
 use leptos::prelude::*;
 use nodus_pages::Note;
+use nodus_pages::pages::settings::appearance::LayoutEditorCard;
 use nodus_pages::pages::settings::nav::SettingsSection;
 use nodus_pages::pages::settings::two_factor::TwoFactorCard;
 
@@ -104,6 +105,7 @@ pub fn SettingsBody(section: SettingsSection) -> impl IntoView {
                 <Note class="text-sm opacity-70">
                     "Appearance preferences here stay in this browser; they are not saved to your account."
                 </Note>
+                <LayoutEditorCard/>
                 <TranslationCard/>
             </Show>
 

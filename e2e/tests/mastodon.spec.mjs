@@ -170,6 +170,11 @@ test('settings keep the cards a Mastodon instance can fill', async ({ page }) =>
   await hydrated(page)
   await expect(page.getByRole('heading', { name: 'Session style', exact: true })).toHaveCount(0)
   await expect(page.locator('[data-edit-session-style]')).toHaveCount(0)
+  // The layout editor is a Nodus surface, so this instance gets the sentence and no door.
+  await expect(
+    page.getByRole('link', { name: 'Open layout & appearance editor' }),
+  ).toHaveCount(0)
+  await expect(page.getByText('The visual editor is served by Nodus')).toBeVisible()
 
   // Timelines and background sync are instance-wide settings, under the instance section.
   await page.goto('/settings/instance')
@@ -195,9 +200,12 @@ test('a Nodus account keeps the recommendation and styling surfaces', async ({ p
   await open(page, '/settings/appearance')
 
   // Account settings no longer draw the session-style summary; the styling editor keeps
-  // its own route.
+  // its own route, and Appearance is where the reader finds it.
   await expect(page.getByRole('heading', { name: 'Session style', exact: true })).toHaveCount(0)
   await expect(page.locator('[data-edit-session-style]')).toHaveCount(0)
+  await expect(
+    page.getByRole('link', { name: 'Open layout & appearance editor' }),
+  ).toHaveAttribute('href', '/settings/styling/editor')
 
   await page.goto('/settings/styling')
   await hydrated(page)

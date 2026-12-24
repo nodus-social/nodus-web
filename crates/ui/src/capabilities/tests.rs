@@ -199,6 +199,16 @@ fn the_absent_surface_paints_an_explanation() {
     assert!(html.contains("href=\"/home\""), "{html}");
 }
 
+/// The layout editor is stored in the Nodus extension surface, so the door to it follows the
+/// extension question: drawn while the answer is unknown, refused by either probed baseline.
+#[test]
+fn the_extension_surface_is_offered_only_where_the_answer_says_nodus() {
+    assert!(admits_extensions(None));
+    assert!(admits_extensions(Some(&nodus(&["admin"]))));
+    assert!(!admits_extensions(Some(&Capabilities::mastodon())));
+    assert!(!admits_extensions(Some(&Capabilities::misskey())));
+}
+
 /// A profile stops at the gate on both sides of the reader: no reader means no transport,
 /// and a Nodus answer without `style_public` means the endpoint would only 404.
 #[test]

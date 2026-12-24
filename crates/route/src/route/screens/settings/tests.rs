@@ -77,6 +77,19 @@ fn render(section: SettingsSection, runtime: Arc<SettingsRuntime>) -> (String, A
     (html, asked)
 }
 
+/// The same screen painted under one capability answer, as `document::with_serves` hands it
+/// over for a reader on a known protocol.
+fn render_under(
+    section: SettingsSection,
+    runtime: Arc<SettingsRuntime>,
+    at: nodus_ui::capabilities::Capabilities,
+) -> String {
+    Owner::new().with(|| {
+        nodus_ui::capabilities::provide_serves(Signal::stored(Some(at)));
+        SettingsScreen(SettingsScreenProps { runtime, section }).to_html()
+    })
+}
+
 #[test]
 fn profile_offers_no_profile_banner_customization() {
     let (html, asked) = render(
@@ -115,10 +128,16 @@ fn appearance_offers_no_session_style_customization() {
     );
     assert!(html.contains("Automatically translate posts"), "{html}");
     assert!(html.contains("disabled"), "{html}");
+    // The layout editor is a page of its own and the section links to it; what it must not
+    // carry is the per-account customization card that used to live here.
+    assert!(html.contains(r#"href="/settings/styling/editor"#), "{html}");
+    assert!(
+        html.contains("Open layout &amp; appearance editor"),
+        "{html}"
+    );
     for absent in [
         "Session style",
         "data-edit-session-style",
-        "/settings/styling",
         "Active session style thumbnail",
     ] {
         assert!(
@@ -129,6 +148,37 @@ fn appearance_offers_no_session_style_customization() {
     assert!(
         !asked.load(Ordering::Relaxed),
         "Appearance settings asked for a session style: {html}"
+    );
+}
+
+/// The editor saves through the Nodus extension surface, so the paint a Mastodon session
+/// gets says so instead of drawing a door the editor would refuse to open.
+#[test]
+fn appearance_gates_the_layout_editor_on_the_extension_surface() {
+    use nodus_ui::capabilities::Capabilities;
+
+    let served = render_under(
+        SettingsSection::Appearance,
+        Arc::new(SettingsRuntime::new(None)),
+        Capabilities::from_parts("0.1.0", &["sync_token".to_owned()]),
+    );
+    assert!(
+        served.contains(r#"href="/settings/styling/editor"#),
+        "{served}"
+    );
+
+    let refused = render_under(
+        SettingsSection::Appearance,
+        Arc::new(SettingsRuntime::new(None)),
+        Capabilities::mastodon(),
+    );
+    assert!(
+        !refused.contains(r#"href="/settings/styling/editor"#),
+        "{refused}"
+    );
+    assert!(
+        refused.contains("The visual editor is served by Nodus"),
+        "{refused}"
     );
 }
 

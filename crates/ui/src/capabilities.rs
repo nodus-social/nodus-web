@@ -68,6 +68,18 @@ pub fn admits_feature(at: Option<&Capabilities>, gate: Option<Feature>) -> bool 
     gate.is_none_or(|gate| at.is_none_or(|at| at.supports(gate)))
 }
 
+/// Whether a door only the Nodus extensions serve is drawn.
+///
+/// The same rule as [`admits_feature`], for the doors no published name gates. Session
+/// styling is stored in `nodus-backend`'s per-account metadata, so "may this paint offer
+/// the editor" is not a row in [`Surface`]: it is the extension question itself, the one
+/// [`Capabilities::knows_extensions`] answers. A paint with no answer draws the door, as
+/// every gate here does; a known Mastodon or Misskey answer is a refusal.
+#[must_use]
+pub fn admits_extensions(at: Option<&Capabilities>) -> bool {
+    at.is_none_or(Capabilities::knows_extensions)
+}
+
 /// Whether a profile should ask for the banners an account published.
 ///
 /// A paint with no reader (the server) has no transport to ask with, and an instance that
