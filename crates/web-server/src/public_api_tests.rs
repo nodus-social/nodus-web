@@ -1,8 +1,8 @@
 use super::{
     BodyReadError, Read, answers_for, context_from_origin, edges_from_origin, from_origin, host_of,
-    host_valid, hydrated_status, image_content_type, names_this_host, read_bounded, read_json,
-    resolve_search_path, row_names_handle, searched_account_id, statuses_from_origin,
-    stored_account_id, stored_lookup_path, valid_image_target,
+    host_valid, hydrated_account, hydrated_status, image_content_type, names_this_host,
+    read_bounded, read_json, resolve_search_path, row_names_handle, searched_account_id,
+    statuses_from_origin, stored_account_id, stored_lookup_path, valid_image_target,
 };
 use axum::body::to_bytes;
 use axum::http::StatusCode;
@@ -26,6 +26,30 @@ fn hydrated_post_without_quote() -> serde_json::Value {
         }),
         &account,
     )
+}
+
+#[test]
+fn hydration_forwards_account_roles_and_defaults_them_empty() {
+    let roles = json!([{
+        "name": "18+",
+        "color": "#ff0000",
+        "icon_url": null,
+        "description": "Adults only",
+        "badge": true
+    }]);
+    let forwarded = hydrated_account(&json!({
+        "id": "1",
+        "acct": "alice@remote.example",
+        "roles": roles
+    }));
+    assert_eq!(forwarded["roles"][0]["name"], json!("18+"));
+    assert_eq!(forwarded["roles"][0]["badge"], json!(true));
+
+    let defaulted = hydrated_account(&json!({
+        "id": "1",
+        "acct": "alice@remote.example"
+    }));
+    assert_eq!(defaulted["roles"], json!([]));
 }
 
 #[test]

@@ -25,12 +25,15 @@ pub fn validated_hex_color(color: &str) -> Option<String> {
 
 /// The inline style for a role colour, when the colour is a safe hex value.
 ///
-/// Only the validated value reaches the style attribute; no other CSS is accepted.
+/// Only the validated value reaches the style attribute; no other CSS is accepted. The
+/// colour paints the border and a low-opacity background tint, while the chip's text keeps
+/// the theme's `text-base-content` colour so a light or dark role colour cannot hide the
+/// label.
 #[must_use]
 pub fn role_color_style(color: &str) -> Option<String> {
     let hex = validated_hex_color(color)?;
     Some(format!(
-        "--role-color: {hex}; border-color: {hex}; color: {hex}"
+        "--role-color: {hex}; border-color: {hex}; background-color: color-mix(in srgb, {hex} 15%, transparent)"
     ))
 }
 
@@ -157,6 +160,7 @@ fn role_chip(role: &AccountRole, chip_class: &'static str) -> AnyView {
     let style = role.color.as_deref().and_then(role_color_style);
     let icon = role.icon_url.as_deref().and_then(role_icon_src);
     let text = view! { <span>{name}</span> }.into_any();
+    let class = format!("{chip_class} text-base-content");
     let picture = icon.map(|src| {
         view! {
             <img
@@ -174,7 +178,7 @@ fn role_chip(role: &AccountRole, chip_class: &'static str) -> AnyView {
     if let Some(style) = style {
         view! {
             <span
-                class=chip_class
+                class=class
                 style=style
                 title=description
                 aria-label=label
@@ -188,7 +192,7 @@ fn role_chip(role: &AccountRole, chip_class: &'static str) -> AnyView {
     } else {
         view! {
             <span
-                class=chip_class
+                class=class
                 title=description
                 aria-label=label
                 data-role-chip=""
@@ -295,6 +299,12 @@ mod tests {
         let html = render(vec![coloured], true, usize::MAX);
         assert!(html.contains("--role-color: #ff0000"), "{html}");
         assert!(html.contains("border-color: #ff0000"), "{html}");
+        assert!(
+            html.contains("background-color: color-mix(in srgb, #ff0000"),
+            "{html}"
+        );
+        assert!(!html.contains("; color: #ff0000"), "{html}");
+        assert!(html.contains("text-base-content"), "{html}");
     }
 
     #[test]

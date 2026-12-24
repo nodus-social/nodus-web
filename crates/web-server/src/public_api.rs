@@ -236,6 +236,7 @@ fn hydrated_account(account: &Value) -> Value {
         "locked": false,
         "created_at": "",
         "emojis": account.get("emojis").cloned().unwrap_or(Value::Array(Vec::new())),
+        "roles": account.get("roles").cloned().unwrap_or(Value::Array(Vec::new())),
         "fields": []
     })
 }

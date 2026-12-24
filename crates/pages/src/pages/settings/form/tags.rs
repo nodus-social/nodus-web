@@ -1,10 +1,12 @@
 //! Local profile tags: the rules the instance applies, and the chip editor that edits them.
 //!
 //! Local tags live in `account.roles` as `badge: true` entries; a remote account's
-//! badges come from its own server and cannot be edited here. The rules match the
-//! backend so a writer learns about a too-long or too-many tag before a round trip:
-//! at most 16 tags, at most 32 characters each, plain text only, and saving an empty
-//! list clears every tag.
+//! badges come from its own server and cannot be edited here. The rules mirror the
+//! backend's plain-text contract so a writer learns about a too-long or too-many tag before
+//! a round trip: each value is split on commas, markup tags are stripped with entities
+//! decoded and control characters removed as plain text, trimmed and deduplicated, then
+//! capped at most 16 tags of at most 32 characters each. Saving an empty list clears every
+//! tag.
 
 use leptos::prelude::*;
 use nodus_client_core::model::AccountRole;
@@ -12,7 +14,7 @@ use nodus_client_core::model::AccountRole;
 /// The most local profile tags one account may carry.
 pub const MAX_PROFILE_TAGS: usize = 16;
 
-/// Characters one local profile tag may hold after trimming.
+/// Characters one local profile tag may hold after cleaning and trimming.
 pub const MAX_TAG_CHARS: usize = 32;
 
 /// Whether `acct` names an account hosted by this instance.
@@ -41,20 +43,121 @@ pub fn tags_from_roles(roles: &[AccountRole]) -> Vec<String> {
 
 /// One tag cleaned to the instance's plain-text rule.
 ///
-/// An empty fragment is not an error; commas split tags on the wire, so an empty
-/// comma-separated piece is ignored the same way the instance ignores it.
+/// Markup tags are stripped (with `script`/`style` bodies dropped), entities are decoded
+/// once and control characters removed, matching the backend's `plain_text`. An empty
+/// fragment is not an error; commas split tags on the wire, so an empty comma-separated
+/// piece is ignored the same way the instance ignores it.
 fn clean_tag(raw: &str) -> Result<Option<String>, String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    let tag = plain_text(raw);
+    if tag.is_empty() {
         return Ok(None);
     }
-    if trimmed.chars().any(char::is_control) || trimmed.contains('<') || trimmed.contains('>') {
-        return Err("Tags must be plain text, without HTML or control characters.".to_owned());
-    }
-    if trimmed.chars().count() > MAX_TAG_CHARS {
+    if tag.chars().count() > MAX_TAG_CHARS {
         return Err(format!("A tag may be at most {MAX_TAG_CHARS} characters."));
     }
-    Ok(Some(trimmed.to_owned()))
+    Ok(Some(tag))
+}
+
+/// Whether `<` at the start of a fragment opens markup rather than a bare angle bracket.
+fn starts_markup(after_lt: &str) -> bool {
+    let bytes = after_lt.as_bytes();
+    match bytes.first() {
+        Some(byte) if byte.is_ascii_alphabetic() || matches!(byte, b'!' | b'?') => true,
+        Some(b'/') => bytes.get(1).is_some_and(u8::is_ascii_alphabetic),
+        _ => false,
+    }
+}
+
+/// The byte offset of a markup tag's closing `>` in the text after its `<`.
+fn tag_end(after_lt: &str) -> Option<usize> {
+    let mut quote = None;
+    for (index, ch) in after_lt.char_indices() {
+        if let Some(open) = quote {
+            if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '>' => return Some(index),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The text after the closing tag that ends the `name` element body, or nothing when the
+/// opening tag is never closed.
+fn skip_element_body<'a>(body: &'a str, name: &str) -> &'a str {
+    let lower = body.to_ascii_lowercase();
+    let needle = format!("</{}", name.to_ascii_lowercase());
+    let mut offset = 0;
+    while let Some(found) = lower[offset..].find(&needle) {
+        let start = offset + found;
+        let after = start + needle.len();
+        let boundary = lower[after..].chars().next();
+        if boundary.is_none_or(|ch| !ch.is_ascii_alphanumeric()) {
+            let from = &body[after..];
+            return tag_end(from).map_or("", |end| &from[end + 1..]);
+        }
+        offset = after;
+    }
+    ""
+}
+
+/// Removes comments, script/style bodies and markup tags, leaving bare angle brackets.
+fn strip_markup(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(open) = rest.find('<') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        if let Some(comment) = after.strip_prefix("!--") {
+            rest = comment.find("-->").map_or("", |end| &comment[end + 3..]);
+            continue;
+        }
+        if !starts_markup(after) {
+            out.push('<');
+            rest = after;
+            continue;
+        }
+        let Some(end) = tag_end(after) else {
+            out.push('<');
+            out.push_str(after);
+            rest = "";
+            break;
+        };
+        let tag = &after[..end];
+        let body = &after[end + 1..];
+        let trimmed = tag.trim_start();
+        let closing = trimmed.starts_with('/');
+        let name = trimmed
+            .trim_start_matches('/')
+            .trim_start()
+            .split(|ch: char| ch.is_whitespace() || ch == '/')
+            .next()
+            .unwrap_or("");
+        if !closing && (name.eq_ignore_ascii_case("script") || name.eq_ignore_ascii_case("style")) {
+            rest = skip_element_body(body, name);
+        } else {
+            rest = body;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The plain text a reader sees for one tag value, mirroring the backend's `plain_text`.
+fn plain_text(raw: &str) -> String {
+    let stripped = strip_markup(raw);
+    let decoded = nodus_ui::html::decode_html_entities(&stripped);
+    decoded
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .collect::<String>()
+        .trim()
+        .to_owned()
 }
 
 /// Adds one input's comma-separated tags to the current list.
@@ -81,21 +184,26 @@ pub fn add_profile_tags(current: &[String], raw: &str) -> Result<Vec<String>, St
 }
 
 /// Validates the whole list before it is sent; an empty list is a valid clear.
+///
+/// Each element is itself split on commas, matching what the instance does with every
+/// value it receives, then cleaned, deduplicated and capped at 16 tags.
 pub fn validate_profile_tags(tags: &[String]) -> Result<Vec<String>, String> {
     let mut clean = Vec::new();
     for raw in tags {
-        let Some(tag) = clean_tag(raw)? else {
-            continue;
-        };
-        if clean.iter().any(|held| held == &tag) {
-            continue;
+        for part in raw.split(',') {
+            let Some(tag) = clean_tag(part)? else {
+                continue;
+            };
+            if clean.iter().any(|held| held == &tag) {
+                continue;
+            }
+            if clean.len() >= MAX_PROFILE_TAGS {
+                return Err(format!(
+                    "An account may carry at most {MAX_PROFILE_TAGS} tags."
+                ));
+            }
+            clean.push(tag);
         }
-        if clean.len() >= MAX_PROFILE_TAGS {
-            return Err(format!(
-                "An account may carry at most {MAX_PROFILE_TAGS} tags."
-            ));
-        }
-        clean.push(tag);
     }
     Ok(clean)
 }
@@ -211,7 +319,7 @@ fn local_tags(
         <div class="flex flex-col gap-2" data-profile-tags="" data-tags-editable="true">
             <span class="label-text">"Tags"</span>
             <span class="text-xs opacity-60">
-                "Up to 16 tags, each at most 32 characters. They appear beside your name; remove every tag to clear them."
+                "Up to 16 tags, each at most 32 characters of plain text; markup is stripped. They appear beside your name; remove every tag to clear them."
             </span>
             <ul class="flex flex-wrap gap-1" aria-label="Profile tags">
                 {move || {
@@ -275,7 +383,7 @@ fn local_tags(
             <div class="flex items-center gap-3">
                 <button
                     type="button"
-                    class="btn btn-primary btn-sm"
+                    class="btn btn-outline btn-sm"
                     disabled=move || busy.get() || on_save.is_none()
                     on:click=move |_| {
                         if let Some(on_save) = on_save {
@@ -368,23 +476,61 @@ mod tests {
     }
 
     #[test]
-    fn a_tag_must_be_plain_text_and_within_the_limits() {
-        let long = "a".repeat(MAX_TAG_CHARS + 1);
-        assert!(add_profile_tags(&[], &long).unwrap_err().contains("32"));
-        assert!(
-            add_profile_tags(&[], "a<b>")
-                .unwrap_err()
-                .contains("plain text")
+    fn markup_and_control_characters_are_stripped_as_plain_text() {
+        assert_eq!(add_profile_tags(&[], "a<b>").unwrap(), vec!["a"]);
+        assert_eq!(
+            add_profile_tags(&[], " <b>Staff</b> & Friends\u{0}\t").unwrap(),
+            vec!["Staff & Friends".to_owned()],
+            "markup and control characters are stripped, matching the backend"
         );
-        assert!(add_profile_tags(&[], "a\u{0007}").is_err());
-        let exact = "a".repeat(MAX_TAG_CHARS);
-        assert_eq!(add_profile_tags(&[], &exact).unwrap(), vec![exact]);
+        assert_eq!(
+            add_profile_tags(&[], "<script>alert(1)</script>pixiv").unwrap(),
+            vec!["pixiv"],
+            "a script body is dropped, not left as text"
+        );
+        assert_eq!(
+            add_profile_tags(&[], "1 < 2 and me <3 you").unwrap(),
+            vec!["1 < 2 and me <3 you"],
+            "a bare angle bracket is text"
+        );
+        assert_eq!(
+            add_profile_tags(&[], "Cats &amp; dogs, Don&#39;t spoil").unwrap(),
+            vec!["Cats & dogs", "Don't spoil"],
+            "entities decode once"
+        );
+        assert_eq!(add_profile_tags(&[], "&amp;lt;").unwrap(), vec!["&lt;"]);
+        assert_eq!(
+            add_profile_tags(&[], "\u{7}").unwrap(),
+            Vec::<String>::new(),
+            "a tag with only control characters is dropped"
+        );
     }
 
     #[test]
-    fn adding_splits_commas_deduplicates_and_caps_at_sixteen() {
+    fn a_tag_is_bounded_after_cleaning() {
+        let long = "a".repeat(MAX_TAG_CHARS + 1);
+        assert!(add_profile_tags(&[], &long).unwrap_err().contains("32"));
+        let exact = "a".repeat(MAX_TAG_CHARS);
+        assert_eq!(add_profile_tags(&[], &exact).unwrap(), vec![exact]);
+        let wrapped = format!("<b>{}</b>", "a".repeat(MAX_TAG_CHARS));
+        assert_eq!(
+            add_profile_tags(&[], &wrapped)
+                .unwrap()
+                .first()
+                .map(String::len),
+            Some(MAX_TAG_CHARS),
+            "stripped markup does not count toward the length cap"
+        );
+    }
+
+    #[test]
+    fn adding_and_validating_split_commas_deduplicate_and_cap_at_sixteen() {
         let tags = add_profile_tags(&[], " Rust, Art , Rust ").unwrap();
         assert_eq!(tags, vec!["Rust".to_owned(), "Art".to_owned()]);
+        assert_eq!(
+            validate_profile_tags(&["Rust, Art".to_owned(), " Rust ".to_owned()]).unwrap(),
+            vec!["Rust".to_owned(), "Art".to_owned()]
+        );
         let many: Vec<String> = (0..MAX_PROFILE_TAGS)
             .map(|index| format!("tag{index}"))
             .collect();
@@ -393,12 +539,17 @@ mod tests {
                 .unwrap_err()
                 .contains("16")
         );
-        assert_eq!(validate_profile_tags(&many).unwrap(), many);
+        let mut with_duplicate = many.clone();
+        with_duplicate.push("tag0".to_owned());
+        assert_eq!(validate_profile_tags(&with_duplicate).unwrap(), many);
+        let mut overflow = many;
+        overflow.push("one more".to_owned());
+        assert!(validate_profile_tags(&overflow).unwrap_err().contains("16"));
         assert_eq!(validate_profile_tags(&[]).unwrap(), Vec::<String>::new());
     }
 
     #[test]
-    fn local_editor_paints_chips_input_and_save() {
+    fn local_editor_paints_chips_input_and_secondary_save() {
         let html = render(vec!["Rust".to_owned(), "Art".to_owned()], true);
         assert!(html.contains("data-tags-editable=\"true\""), "{html}");
         assert!(html.contains(">Rust<"), "{html}");
@@ -406,6 +557,11 @@ mod tests {
         assert!(html.contains("aria-label=\"Remove tag Rust\""), "{html}");
         assert!(html.contains("Add a tag"), "{html}");
         assert!(html.contains("Save tags"), "{html}");
+        assert!(html.contains("btn btn-outline btn-sm"), "{html}");
+        assert!(
+            !html.contains("btn-primary"),
+            "Save tags stays secondary beside Save profile: {html}"
+        );
         assert!(html.contains("disabled"), "{html}");
         assert!(html.contains("2 / 16"), "{html}");
     }

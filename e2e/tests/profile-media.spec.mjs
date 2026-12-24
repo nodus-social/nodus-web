@@ -116,7 +116,9 @@ test('a profile picture uploads once and patches the credentials once', async ({
     buffer: Buffer.from('not really a png, but the stub does not care'),
   })
 
-  await expect(page.getByRole('status')).toHaveText('Profile picture updated.')
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Profile picture updated.' }),
+  ).toHaveText('Profile picture updated.')
   expect(counts.uploads).toBe(1)
   expect(counts.patches).toBe(1)
   // The credentials form names the attachment the upload returned, as the SDK encodes

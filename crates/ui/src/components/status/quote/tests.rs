@@ -243,4 +243,14 @@ fn a_quote_author_line_shows_badge_roles_escaped() {
     assert!(html.contains("title=\"Adults only\""), "{html}");
     assert!(!html.contains("<b>Host</b>"), "{html}");
     assert!(html.contains("&lt;b&gt;Host&lt;/b&gt;"), "{html}");
+
+    let author_start = html.find("data-quote-author").expect("the author anchor");
+    let author_end = author_start
+        + html[author_start..]
+            .find("</a>")
+            .expect("the author anchor closes");
+    let author = &html[author_start..author_end];
+    assert!(!author.contains("data-role-chip"), "{html}");
+    assert!(!author.contains("18+"), "{html}");
+    assert!(html[author_end..].contains("data-role-chip"), "{html}");
 }

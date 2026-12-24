@@ -107,14 +107,14 @@ test('local tags initialise from roles, validate, save the tags-only body, and c
   await expect(editor.getByText('Crafts', { exact: true })).toBeVisible()
 
   await editor.getByRole('button', { name: 'Save tags' }).click()
-  await expect(editor.getByText('Saved.')).toBeVisible()
+  await expect(editor.getByRole('status')).toHaveText('Saved.')
   expect(stored.writes).toEqual([{ tags: ['Rust', 'Crafts'] }])
 
   // Removing every tag and saving sends an explicit empty list to clear them.
   await editor.getByRole('button', { name: 'Remove tag Rust' }).click()
   await editor.getByRole('button', { name: 'Remove tag Crafts' }).click()
   await editor.getByRole('button', { name: 'Save tags' }).click()
-  await expect(editor.getByText('Saved.')).toBeVisible()
+  await expect(editor.getByRole('status')).toHaveText('Saved.')
   await expect(editor.locator('[data-profile-tag]')).toHaveCount(0)
   expect(stored.writes).toEqual([{ tags: ['Rust', 'Crafts'] }, { tags: [] }])
 })

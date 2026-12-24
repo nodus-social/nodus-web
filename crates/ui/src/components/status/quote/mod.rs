@@ -101,49 +101,51 @@ pub fn QuoteCard(
                 on_open.run(open_path.get_value());
             }
         >
-            <a
-                class="flex min-w-0 items-center gap-2 hover:underline"
-                href=href
-                data-quote-author=""
-            >
-                <span class="w-8 shrink-0 rounded-full bg-base-300">
-                    {has_avatar
-                        .then(|| {
-                            view! {
-                                <crate::picture::Picture
-                                    src=avatar
-                                    still=still
-                                    width=32
-                                    height=32
-                                    shape=shape
-                                    class="size-8 rounded-full object-cover"
-                                    alt=String::new()
-                                />
-                            }
-                        })}
-                </span>
-                <span class="min-w-0 flex-1">
-                    <span class="block truncate text-sm font-semibold">
-                        <crate::EmojiText text=name emojis=emojis/>
+            <div class="flex min-w-0 flex-col">
+                <a
+                    class="flex min-w-0 items-start gap-2 hover:underline"
+                    href=href
+                    data-quote-author=""
+                >
+                    <span class="w-8 shrink-0 rounded-full bg-base-300">
+                        {has_avatar
+                            .then(|| {
+                                view! {
+                                    <crate::picture::Picture
+                                        src=avatar
+                                        still=still
+                                        width=32
+                                        height=32
+                                        shape=shape
+                                        class="size-8 rounded-full object-cover"
+                                        alt=String::new()
+                                    />
+                                }
+                            })}
                     </span>
-                    <span class="block truncate text-xs opacity-60">{handle}</span>
-                    {has_badges
-                        .then(|| {
-                            view! {
-                                <span class="mt-1 flex flex-wrap items-center gap-1">
-                                    {crate::components::account_roles::RoleChips(
-                                        crate::components::account_roles::RoleChipsProps {
-                                            roles,
-                                            badges_only: true,
-                                            limit: 2,
-                                            chip_class: "badge badge-outline badge-xs gap-1",
-                                        },
-                                    )}
-                                </span>
-                            }
-                        })}
-                </span>
-            </a>
+                    <span class="min-w-0 flex-1">
+                        <span class="block truncate text-sm font-semibold">
+                            <crate::EmojiText text=name emojis=emojis/>
+                        </span>
+                        <span class="block truncate text-xs opacity-60">{handle}</span>
+                    </span>
+                </a>
+                {has_badges
+                    .then(|| {
+                        view! {
+                            <span class="mt-1 flex flex-wrap items-center gap-1 pl-10">
+                                {crate::components::account_roles::RoleChips(
+                                    crate::components::account_roles::RoleChipsProps {
+                                        roles,
+                                        badges_only: true,
+                                        limit: 2,
+                                        chip_class: "badge badge-outline badge-xs gap-1",
+                                    },
+                                )}
+                            </span>
+                        }
+                    })}
+            </div>
             {has_content
                 .then(|| {
                     view! {
