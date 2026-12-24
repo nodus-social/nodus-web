@@ -114,8 +114,9 @@ pub struct SocialMeta {
     pub title: Option<String>,
     /// One or two sentences of plain text describing the page.
     pub description: String,
-    /// A picture for the card, when the page has one.
-    pub image: Option<String>,
+    /// Pictures for the card: one for most apps, two to four become an image gallery on
+    /// Discord and similar unfurlers that render multiple `og:image` tags.
+    pub images: Vec<String>,
     /// The canonical address of the page.
     pub url: Option<String>,
     /// Open Graph object type: `article`, `profile` or `website`.
@@ -1163,17 +1164,29 @@ fn social_meta_html(title: &str, meta: Option<&SocialMeta>) -> String {
         object_type = escape(object_type),
         headline = escape(headline),
     );
-    let image = meta
-        .and_then(|meta| meta.image.as_deref())
-        .map(str::trim)
-        .filter(|url| !url.is_empty());
-    if let Some(image) = image {
+    let images: Vec<&str> = meta
+        .map(|meta| {
+            meta.images
+                .iter()
+                .map(String::as_str)
+                .map(str::trim)
+                .filter(|url| !url.is_empty())
+                .take(4)
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(first) = images.first() {
         out.push_str(&format!(
-            "<meta property=\"og:image\" content=\"{image}\">\
-             <meta name=\"twitter:image\" content=\"{image}\">\
+            "<meta name=\"twitter:image\" content=\"{first}\">\
              <meta name=\"twitter:card\" content=\"summary_large_image\">",
-            image = escape(image),
+            first = escape(first),
         ));
+        for image in images {
+            out.push_str(&format!(
+                "<meta property=\"og:image\" content=\"{image}\">",
+                image = escape(image),
+            ));
+        }
     } else {
         out.push_str("<meta name=\"twitter:card\" content=\"summary\">");
     }

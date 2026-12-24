@@ -1322,17 +1322,25 @@ pub(crate) fn render_public_thread_with_web(
     } else {
         format!("Post by {author} on Nodus")
     };
-    let meta_image = if status.sensitive {
-        None
+    let meta_images: Vec<String> = if status.sensitive {
+        Vec::new()
     } else {
-        status
+        let mut images: Vec<String> = status
             .media_attachments
             .iter()
-            .filter_map(|media| media.preview_url.clone().or_else(|| media.url.clone()))
-            .find(|url| !url.trim().is_empty())
-            .or_else(|| {
-                (!status.account.avatar.trim().is_empty()).then(|| status.account.avatar.clone())
+            .filter_map(|media| match media.kind {
+                nodus_client_core::model::MediaKind::Image => {
+                    media.url.clone().or_else(|| media.preview_url.clone())
+                }
+                _ => media.preview_url.clone().or_else(|| media.url.clone()),
             })
+            .filter(|url| !url.trim().is_empty())
+            .take(4)
+            .collect();
+        if images.is_empty() && !status.account.avatar.trim().is_empty() {
+            images.push(status.account.avatar.clone());
+        }
+        images
     };
     let meta_url = status
         .url
@@ -1342,7 +1350,7 @@ pub(crate) fn render_public_thread_with_web(
     let meta = document::SocialMeta {
         title: Some(meta_title),
         description: meta_description,
-        image: meta_image,
+        images: meta_images,
         url: meta_url,
         kind: "article",
     };
@@ -1476,12 +1484,16 @@ pub(crate) fn render_public_account_with_web(
     } else {
         truncate_summary(&bio, 300)
     };
-    let meta_image = (!account.avatar.trim().is_empty()).then(|| account.avatar.clone());
+    let meta_images = if account.avatar.trim().is_empty() {
+        Vec::new()
+    } else {
+        vec![account.avatar.clone()]
+    };
     let meta_url = web_host.map(|host| format!("https://{}{path}", host.trim_end_matches('/')));
     let meta = document::SocialMeta {
         title: Some(display.clone()),
         description: meta_description,
-        image: meta_image,
+        images: meta_images,
         url: meta_url,
         kind: "profile",
     };
@@ -2706,7 +2718,7 @@ mod painting {
             "<meta property=\"og:title\"",
             "A public post about things",
             "<meta property=\"og:description\"",
-            "<meta property=\"og:image\" content=\"https://files.test/thumb.png\"",
+            "<meta property=\"og:image\" content=\"https://files.test/full.png\"",
             "<meta property=\"og:url\"",
             "<meta property=\"og:type\" content=\"article\"",
             "<meta name=\"twitter:card\" content=\"summary_large_image\"",
