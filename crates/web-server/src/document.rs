@@ -804,7 +804,7 @@ pub fn feed_with_style(
 #[must_use]
 pub fn thread_page_with_style(
     assets: &Assets,
-    acct: &str,
+    reader: &Reader,
     staff: bool,
     status: &Status,
     context: &Context,
@@ -821,7 +821,7 @@ pub fn thread_page_with_style(
     };
     crate::pages::render_thread_with_style(
         assets,
-        acct,
+        reader,
         staff,
         &paint(status),
         &painted_context,
@@ -1004,7 +1004,7 @@ pub fn shell_with_style(
         );
     };
 
-    crate::pages::render_unclaimed_with_style(assets, &reader.acct, staff, path, style)
+    crate::pages::render_unclaimed_with_style(assets, reader, staff, path, style)
 }
 
 #[cfg(test)]

@@ -29,6 +29,124 @@ fn hydrated_post_without_quote() -> serde_json::Value {
 }
 
 #[test]
+fn hydration_forwards_the_account_members_the_origin_sent() {
+    let forwarded = hydrated_account(&json!({
+        "id": "1",
+        "acct": "alice@remote.example",
+        "display_name": "Alice",
+        "statuses_count": 42,
+        "last_status_at": "2026-01-02T00:00:00Z",
+        "bot": true,
+        "locked": true,
+        "discoverable": true,
+        "indexable": false,
+        "noindex": false,
+        "moved_to": {"acct": "alice2@remote.example"},
+        "alsoKnownAs": ["2"],
+        "fields": [{"name": "Blog", "value": "https://example.test"}],
+        "avatar_meta": {"original": {"width": 64, "height": 64}}
+    }));
+    assert_eq!(forwarded["display_name"], json!("Alice"));
+    assert_eq!(forwarded["statuses_count"], json!(42));
+    assert_eq!(forwarded["last_status_at"], json!("2026-01-02T00:00:00Z"));
+    assert_eq!(forwarded["bot"], json!(true));
+    assert_eq!(forwarded["locked"], json!(true));
+    assert_eq!(forwarded["discoverable"], json!(true));
+    assert_eq!(forwarded["indexable"], json!(false));
+    assert_eq!(forwarded["noindex"], json!(false));
+    assert_eq!(
+        forwarded["moved_to"]["acct"],
+        json!("alice2@remote.example")
+    );
+    assert_eq!(forwarded["also_known_as"], json!(["2"]));
+    assert_eq!(forwarded["fields"][0]["name"], json!("Blog"));
+    assert_eq!(forwarded["avatar_meta"]["original"]["width"], json!(64));
+
+    let defaulted = hydrated_account(&json!({"id": "1", "acct": "alice@remote.example"}));
+    assert_eq!(defaulted["statuses_count"], json!(0));
+    assert_eq!(defaulted["bot"], json!(false));
+    assert_eq!(defaulted["fields"], json!([]));
+    assert_eq!(defaulted["also_known_as"], json!([]));
+}
+
+#[test]
+fn hydration_forwards_status_members_and_media_when_the_origin_sends_them() {
+    let account = json!({"id": "1", "acct": "alice@remote.example"});
+    let post = json!({
+        "id": "123",
+        "published": "2026-01-01T00:00:00Z",
+        "content": "<p>media</p>",
+        "visibility": "unlisted",
+        "favourites_count": 7,
+        "reblogs_count": 3,
+        "replies_count": 2,
+        "favourited": true,
+        "reblogged": true,
+        "bookmarked": true,
+        "in_reply_to_id": "120",
+        "language": "en",
+        "edited_at": "2026-01-02T00:00:00Z",
+        "pinned": true,
+        "mentions": [{"id": "2", "acct": "bob@remote.example"}],
+        "tags": [{"name": "rust", "url": "https://remote.example/tags/rust"}],
+        "poll": {"id": "p1", "expires_at": null, "expired": false, "multiple": false, "votes_count": 1, "voters_count": 1, "voted": false, "own_votes": [], "options": [], "emojis": []},
+        "reblog": {"id": "119", "content": "<p>boosted</p>"},
+        "media": [{
+            "id": "m1",
+            "kind": "image",
+            "url": "https://remote.example/m1.png",
+            "preview_url": "https://remote.example/m1-small.png",
+            "description": "a diagram",
+            "width": 640,
+            "height": 480,
+            "blurhash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
+            "sensitive": true
+        }]
+    });
+    let forwarded = hydrated_status(&post, &account);
+    assert_eq!(forwarded["visibility"], json!("unlisted"));
+    assert_eq!(forwarded["favourites_count"], json!(7));
+    assert_eq!(forwarded["reblogs_count"], json!(3));
+    assert_eq!(forwarded["favourited"], json!(true));
+    assert_eq!(forwarded["reblogged"], json!(true));
+    assert_eq!(forwarded["bookmarked"], json!(true));
+    assert_eq!(forwarded["in_reply_to_id"], json!("120"));
+    assert_eq!(forwarded["language"], json!("en"));
+    assert_eq!(forwarded["edited_at"], json!("2026-01-02T00:00:00Z"));
+    assert_eq!(forwarded["pinned"], json!(true));
+    assert_eq!(
+        forwarded["mentions"][0]["acct"],
+        json!("bob@remote.example")
+    );
+    assert_eq!(forwarded["tags"][0]["name"], json!("rust"));
+    assert_eq!(forwarded["poll"]["id"], json!("p1"));
+    assert_eq!(forwarded["reblog"]["id"], json!("119"));
+    assert_eq!(forwarded["media_attachments"][0]["id"], json!("m1"));
+    assert_eq!(forwarded["media_attachments"][0]["sensitive"], json!(true));
+    assert_eq!(
+        forwarded["media_attachments"][0]["blurhash"],
+        json!("LEHV6nWB2yk8pyo0adR*.7kCMdnj")
+    );
+    assert_eq!(forwarded["media_attachments"][0]["type"], json!("image"));
+
+    let plain = hydrated_status(
+        &json!({"id": "124", "published": "2026-01-01T00:00:00Z", "content": "<p>plain</p>"}),
+        &account,
+    );
+    assert_eq!(plain["visibility"], json!("public"));
+    assert_eq!(plain["favourites_count"], json!(0));
+    assert_eq!(plain["reblogs_count"], json!(0));
+    assert_eq!(plain["favourited"], json!(false));
+    assert_eq!(plain["reblogged"], json!(false));
+    assert_eq!(plain["bookmarked"], json!(false));
+    assert_eq!(plain["reblog"], serde_json::Value::Null);
+    assert_eq!(plain["in_reply_to_id"], serde_json::Value::Null);
+    assert_eq!(plain["mentions"], json!([]));
+    assert_eq!(plain["tags"], json!([]));
+    assert_eq!(plain["poll"], serde_json::Value::Null);
+}
+
+#[test]
 fn hydration_forwards_account_roles_and_defaults_them_empty() {
     let roles = json!([{
         "name": "18+",

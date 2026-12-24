@@ -48,24 +48,6 @@ fn painted<V: leptos::IntoView>(view: impl FnOnce() -> V) -> String {
     painted_with_web(document::instance_host().as_deref(), None, None, view)
 }
 
-/// Paints with the deployment host and source instance supplied explicitly.
-///
-/// `source_host` is the instance the account data was read from: the session host for a
-/// signed-in paint or the public page's host for an unsigned one. `reader` supplies the
-/// signed-in session host when there is one.
-fn painted_for<R: leptos::IntoView>(
-    reader: Option<&document::Reader>,
-    source_host: Option<&str>,
-    view: impl FnOnce() -> R,
-) -> String {
-    painted_with_web(
-        document::instance_host().as_deref(),
-        reader,
-        source_host,
-        view,
-    )
-}
-
 fn painted_with_web<V: leptos::IntoView>(
     web_host: Option<&str>,
     reader: Option<&document::Reader>,
@@ -113,7 +95,7 @@ fn painted_shell<V: leptos::IntoView>(
 )]
 fn render_shell_pages_with_style(
     assets: &document::Assets,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     title: &str,
@@ -124,8 +106,7 @@ fn render_shell_pages_with_style(
     style: Option<&SessionStyle>,
     hydrated: bool,
 ) -> String {
-    let reader = document::Reader::of_handle(acct);
-    let (staff, notices) = document::shell_answers(&reader, staff);
+    let (staff, notices) = document::shell_answers(reader, staff);
     let seed = nodus_shell::ShellSeed {
         signed_in: true,
         path: path.to_owned(),
@@ -137,7 +118,7 @@ fn render_shell_pages_with_style(
     };
     let runtime = StaticRuntime::pages([(kind, entry)]);
     let viewer = reader.account_id.clone();
-    let body = painted_shell(&reader, || {
+    let body = painted_shell(reader, || {
         let card: nodus_ui::components::card_renderer::CardRenderer =
             Arc::new(move |status, gallery| {
                 crate::rows::status_card_view(&status, Some(&viewer), gallery)
@@ -170,7 +151,7 @@ fn render_shell_pages_with_style(
     });
     document::page_of_shell(
         assets,
-        &reader,
+        reader,
         title,
         &body,
         Some(island.to_string()),
@@ -188,12 +169,19 @@ pub(crate) fn render_thread(
     status: &nodus_client_core::model::Status,
     context: &nodus_client_core::model::Context,
 ) -> String {
-    render_thread_with_style(assets, acct, staff, status, context, None)
+    render_thread_with_style(
+        assets,
+        &document::Reader::of_handle(acct),
+        staff,
+        status,
+        context,
+        None,
+    )
 }
 
 pub(crate) fn render_thread_with_style(
     assets: &document::Assets,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     status: &nodus_client_core::model::Status,
     context: &nodus_client_core::model::Context,
@@ -208,8 +196,7 @@ pub(crate) fn render_thread_with_style(
     for descendant in &mut context.descendants {
         nodus_ui::html::sanitize_status(descendant);
     }
-    let reader = document::Reader::of_handle(acct);
-    render_thread_for_reader(assets, staff, &reader, &status, &context, style, None)
+    render_thread_for_reader(assets, staff, reader, &status, &context, style, None)
 }
 
 /// The signed-in thread paint with an explicit Nodus host for a test.
@@ -302,7 +289,7 @@ fn render_thread_for_reader(
 )]
 pub fn render_lists_with_style(
     assets: &document::Assets,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     title: &str,
@@ -310,8 +297,7 @@ pub fn render_lists_with_style(
     style: Option<&SessionStyle>,
     hydrated: bool,
 ) -> String {
-    let reader = document::Reader::of_handle(acct);
-    let (staff, notices) = document::shell_answers(&reader, staff);
+    let (staff, notices) = document::shell_answers(reader, staff);
     let seed = nodus_shell::ShellSeed {
         signed_in: true,
         path: path.to_owned(),
@@ -322,7 +308,7 @@ pub fn render_lists_with_style(
         ..nodus_shell::ShellSeed::default()
     };
     let runtime = StaticRuntime::lists(items.clone());
-    let body = painted_shell(&reader, || {
+    let body = painted_shell(reader, || {
         nodus_shell::ShellPage(nodus_shell::ShellPageProps {
             seed: seed.clone(),
             runtime,
@@ -350,7 +336,7 @@ pub fn render_lists_with_style(
     });
     document::page_of_shell(
         assets,
-        &reader,
+        reader,
         title,
         &body,
         Some(serde_json::json!({ "kind": "lists", "items": items, "cursor": null }).to_string()),
@@ -364,31 +350,25 @@ pub fn render_lists_with_style(
 pub(crate) async fn read_page(
     client: &Client,
     assets: &document::Assets,
-    session_host: &str,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     query: Option<&str>,
 ) -> Option<String> {
-    read_page_with_style(client, assets, session_host, acct, staff, path, query, None).await
+    read_page_with_style(client, assets, reader, staff, path, query, None).await
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one route reader threads the request facts and the session style to every screen"
-)]
 pub(crate) async fn read_page_with_style(
     client: &Client,
     assets: &document::Assets,
-    session_host: &str,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     query: Option<&str>,
     style: Option<&SessionStyle>,
 ) -> Option<String> {
     let Some(screen) = Screen::of_path(path) else {
-        return read_entity(client, assets, session_host, acct, staff, path, style).await;
+        return read_entity(client, assets, reader, staff, path, style).await;
     };
 
     let page = match screen.kind {
@@ -399,7 +379,7 @@ pub(crate) async fn read_page_with_style(
             .map(|(items, cursor)| {
                 render_notifications_with_style(
                     assets,
-                    acct,
+                    reader,
                     staff,
                     path,
                     screen.title,
@@ -416,7 +396,7 @@ pub(crate) async fn read_page_with_style(
             .map(|(items, cursor)| {
                 render_conversations_with_style(
                     assets,
-                    acct,
+                    reader,
                     staff,
                     path,
                     screen.title,
@@ -431,7 +411,7 @@ pub(crate) async fn read_page_with_style(
             read_saved(
                 client,
                 assets,
-                acct,
+                reader,
                 staff,
                 path,
                 bookmarks,
@@ -449,7 +429,7 @@ pub(crate) async fn read_page_with_style(
             .map(|items| {
                 render_lists_with_style(
                     assets,
-                    acct,
+                    reader,
                     staff,
                     path,
                     screen.title,
@@ -465,7 +445,7 @@ pub(crate) async fn read_page_with_style(
             .map(|items| {
                 render_scheduled_with_style(
                     assets,
-                    acct,
+                    reader,
                     staff,
                     path,
                     screen.title,
@@ -481,7 +461,7 @@ pub(crate) async fn read_page_with_style(
             .map(|items| {
                 render_directory_with_style(
                     assets,
-                    acct,
+                    reader,
                     staff,
                     path,
                     screen.title,
@@ -491,16 +471,16 @@ pub(crate) async fn read_page_with_style(
                 )
             })
             .ok(),
-        ScreenKind::Search => read_search(client, assets, acct, staff, path, query, style).await,
+        ScreenKind::Search => read_search(client, assets, reader, staff, path, query, style).await,
         ScreenKind::Settings => Some(render_unclaimed_with_style(
-            assets, acct, staff, path, style,
+            assets, reader, staff, path, style,
         )),
         _ => None,
     };
     if page.is_some() {
         return page;
     }
-    read_entity(client, assets, session_host, acct, staff, path, style).await
+    read_entity(client, assets, reader, staff, path, style).await
 }
 
 /// Before the routes with a name in them: one account, or one thread.
@@ -516,7 +496,16 @@ pub fn render_account(
     statuses: &[nodus_client_core::model::Status],
     cursor: Option<&str>,
 ) -> String {
-    render_account_with_style(assets, acct, staff, account, None, statuses, cursor, None)
+    render_account_with_style(
+        assets,
+        &document::Reader::of_handle(acct),
+        staff,
+        account,
+        None,
+        statuses,
+        cursor,
+        None,
+    )
 }
 
 #[must_use]
@@ -526,7 +515,7 @@ pub fn render_account(
 )]
 pub fn render_account_with_style(
     assets: &document::Assets,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     account: &nodus_client_core::model::Account,
     relationship: Option<&nodus_client_core::model::Relationship>,
@@ -545,15 +534,17 @@ pub fn render_account_with_style(
         })
         .collect();
     let path = format!("/accounts/{}", account.id);
-    let title = format!("{} · {acct}", account.acct);
-    let runtime = StaticRuntime::profile(
+    let title = format!("{} · {}", account.acct, reader.acct);
+    // The account screen asks the runtime who is signed in to tell the reader's own profile
+    // from somebody else's, so the paint carries the session's own account id.
+    let runtime = StaticRuntime::profile_for(
+        reader,
         account.clone(),
         relationship.cloned(),
         statuses.clone(),
         cursor.map(std::borrow::ToOwned::to_owned),
     );
-    let source_host = nodus_web::shared::handles::host_of_acct(acct).map(str::to_owned);
-    let painted = painted_for(None, source_host.as_deref(), || {
+    let painted = painted_shell(reader, || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime,
             route: Route::Account(account.id.clone()),
@@ -571,7 +562,7 @@ pub fn render_account_with_style(
     });
     document::page_of_with_style(
         assets,
-        &document::Reader::of_handle(acct),
+        reader,
         staff,
         &path,
         &title,
@@ -591,7 +582,17 @@ fn render_notifications(
     items: Vec<nodus_client_core::model::Notification>,
     cursor: Option<String>,
 ) -> String {
-    render_notifications_with_style(assets, acct, staff, path, title, items, cursor, None, false)
+    render_notifications_with_style(
+        assets,
+        &document::Reader::of_handle(acct),
+        staff,
+        path,
+        title,
+        items,
+        cursor,
+        None,
+        false,
+    )
 }
 
 /// `/notifications`, painted from the shared shell tree.
@@ -606,7 +607,7 @@ fn render_notifications(
 )]
 fn render_notifications_with_style(
     assets: &document::Assets,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     title: &str,
@@ -618,8 +619,7 @@ fn render_notifications_with_style(
     for item in &mut items {
         nodus_ui::html::sanitize_notification(item);
     }
-    let reader = document::Reader::of_handle(acct);
-    let (staff, notices) = document::shell_answers(&reader, staff);
+    let (staff, notices) = document::shell_answers(reader, staff);
     let seed = nodus_shell::ShellSeed {
         signed_in: true,
         path: path.to_owned(),
@@ -638,7 +638,7 @@ fn render_notifications_with_style(
         },
     )]);
     let viewer = reader.account_id.clone();
-    let body = painted_shell(&reader, || {
+    let body = painted_shell(reader, || {
         let card: nodus_ui::components::card_renderer::CardRenderer =
             Arc::new(move |status, gallery| {
                 crate::rows::status_card_view(&status, Some(&viewer), gallery)
@@ -671,7 +671,7 @@ fn render_notifications_with_style(
     });
     document::page_of_shell(
         assets,
-        &reader,
+        reader,
         title,
         &body,
         Some(
@@ -695,7 +695,7 @@ fn render_notifications_with_style(
 )]
 fn render_conversations_with_style(
     assets: &document::Assets,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     title: &str,
@@ -714,7 +714,7 @@ fn render_conversations_with_style(
     });
     render_shell_pages_with_style(
         assets,
-        acct,
+        reader,
         staff,
         path,
         title,
@@ -742,7 +742,7 @@ fn render_conversations_with_style(
 )]
 pub fn render_scheduled_with_style(
     assets: &document::Assets,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     title: &str,
@@ -752,7 +752,7 @@ pub fn render_scheduled_with_style(
 ) -> String {
     render_shell_pages_with_style(
         assets,
-        acct,
+        reader,
         staff,
         path,
         title,
@@ -780,7 +780,7 @@ pub fn render_scheduled_with_style(
 )]
 pub fn render_directory_with_style(
     assets: &document::Assets,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     title: &str,
@@ -793,7 +793,7 @@ pub fn render_directory_with_style(
     }
     render_shell_pages_with_style(
         assets,
-        acct,
+        reader,
         staff,
         path,
         title,
@@ -879,13 +879,12 @@ impl EntityReads for Client {
 pub(crate) async fn read_entity(
     client: &Client,
     assets: &document::Assets,
-    session_host: &str,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     style: Option<&SessionStyle>,
 ) -> Option<String> {
-    read_entity_with(client, assets, session_host, acct, staff, path, style).await
+    read_entity_with(client, assets, reader, staff, path, style).await
 }
 
 /// A host without its port, so two spellings of one instance compare equal.
@@ -916,17 +915,19 @@ fn without_port(host: &str) -> &str {
 async fn read_entity_with<R: EntityReads>(
     reads: &R,
     assets: &document::Assets,
-    session_host: &str,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     style: Option<&SessionStyle>,
 ) -> Option<String> {
-    // The host the document is painted for is the host the session is signed into: a
-    // local acct has no `@host`, and falling back to `""` would gate every local reader
-    // out of the pages endpoints. A remote handle keeps its own host, because that is the
-    // instance that knows the account.
-    let instance_host = acct.split_once('@').map_or(session_host, |(_, host)| host);
+    // A remote-qualified session acct names the instance that knows the account; a bare
+    // Mastodon acct has no `@host`, so the session's own host — which the reader carries —
+    // is the one whose pages endpoints answer. Reading the host out of a bare handle would
+    // gate every local reader out of the pages endpoints.
+    let instance_host = reader
+        .acct
+        .split_once('@')
+        .map_or(reader.host.as_str(), |(_, host)| host);
     let pages = crate::capabilities::serves_pages(instance_host);
     if let Some(rest) = path.strip_prefix("/accounts/") {
         if rest.is_empty() {
@@ -957,7 +958,7 @@ async fn read_entity_with<R: EntityReads>(
             .ok()?;
             return Some(render_account_with_style(
                 assets,
-                acct,
+                reader,
                 staff,
                 &page.account,
                 page.relationship.as_ref(),
@@ -986,7 +987,7 @@ async fn read_entity_with<R: EntityReads>(
                 })?
                 .id
         };
-        return read_entity_pre_pages(reads, assets, acct, staff, PrePages::Account(&id), style)
+        return read_entity_pre_pages(reads, assets, reader, staff, PrePages::Account(&id), style)
             .await;
     }
     let id = path.strip_prefix("/status/")?;
@@ -1001,14 +1002,14 @@ async fn read_entity_with<R: EntityReads>(
         };
         return Some(document::thread_page_with_style(
             assets,
-            acct,
+            reader,
             staff,
             &page.status,
             &context,
             style,
         ));
     }
-    read_entity_pre_pages(reads, assets, acct, staff, PrePages::Status(id), style).await
+    read_entity_pre_pages(reads, assets, reader, staff, PrePages::Status(id), style).await
 }
 
 /// Which entity an instance without `pages` has to assemble.
@@ -1025,7 +1026,7 @@ enum PrePages<'a> {
 async fn read_entity_pre_pages<R: EntityReads>(
     reads: &R,
     assets: &document::Assets,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     entity: PrePages<'_>,
     style: Option<&SessionStyle>,
@@ -1036,7 +1037,7 @@ async fn read_entity_pre_pages<R: EntityReads>(
             let (statuses, cursor) = reads.account_statuses(id, PAGE).await.ok()?;
             Some(render_account_with_style(
                 assets,
-                acct,
+                reader,
                 staff,
                 &account,
                 None,
@@ -1049,7 +1050,7 @@ async fn read_entity_pre_pages<R: EntityReads>(
             let status = reads.status(id).await.ok()?;
             let context = reads.context(id).await.ok()?;
             Some(document::thread_page_with_style(
-                assets, acct, staff, &status, &context, style,
+                assets, reader, staff, &status, &context, style,
             ))
         }
     }
@@ -1063,7 +1064,7 @@ async fn read_entity_pre_pages<R: EntityReads>(
 pub(crate) async fn read_saved(
     client: &Client,
     assets: &document::Assets,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     bookmarks: bool,
@@ -1072,7 +1073,7 @@ pub(crate) async fn read_saved(
 ) -> Option<String> {
     let (statuses, cursor) = client.saved(bookmarks, PAGE).await.ok()?;
     Some(render_saved_with_style(
-        assets, acct, staff, path, bookmarks, statuses, cursor, style, hydrated,
+        assets, reader, staff, path, bookmarks, statuses, cursor, style, hydrated,
     ))
 }
 
@@ -1083,7 +1084,7 @@ pub(crate) async fn read_saved(
 )]
 pub fn render_saved_with_style(
     assets: &document::Assets,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     bookmarks: bool,
@@ -1109,7 +1110,7 @@ pub fn render_saved_with_style(
     };
     render_shell_pages_with_style(
         assets,
-        acct,
+        reader,
         staff,
         path,
         shelf.label(),
@@ -1138,7 +1139,7 @@ pub fn render_saved_with_style(
 pub(crate) async fn read_search(
     client: &Client,
     assets: &document::Assets,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     query: Option<&str>,
@@ -1156,20 +1157,44 @@ pub(crate) async fn read_search(
         return None;
     }
     let mut results = client.search(&query).await.ok()?;
-    nodus_ui::html::sanitize_search_results(&mut results);
+    Some(render_search_with_style(
+        assets,
+        reader,
+        staff,
+        path,
+        &query,
+        &mut results,
+        style,
+    ))
+}
+
+/// A search answer, painted from the shared route view.
+///
+/// Split out of [`read_search`] so a render test can pin the document without a network
+/// instance. The paint carries the reader's capability answer, so a surface the instance
+/// refuses is drawn as the refusal the browser's own frame would draw.
+pub(crate) fn render_search_with_style(
+    assets: &document::Assets,
+    reader: &document::Reader,
+    staff: bool,
+    path: &str,
+    query: &str,
+    results: &mut nodus_client_core::model::SearchResults,
+    style: Option<&SessionStyle>,
+) -> String {
+    nodus_ui::html::sanitize_search_results(results);
     let runtime = StaticRuntime::pages_with_query(
         [(
-            PageKind::Search(query.clone()),
+            PageKind::Search(query.to_owned()),
             PageEntry {
                 items: PageItems::Search(Box::new(results.clone())),
                 cursor: None,
                 fetched_at: None,
             },
         )],
-        [("q".to_owned(), query.clone())],
+        [("q".to_owned(), query.to_owned())],
     );
-    let source_host = nodus_web::shared::handles::host_of_acct(acct).map(str::to_owned);
-    let inner = painted_for(None, source_host.as_deref(), || {
+    let inner = painted_shell(reader, || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime,
             route: Route::Search,
@@ -1185,16 +1210,16 @@ pub(crate) async fn read_search(
         "cursor": null,
     })
     .to_string();
-    Some(document::page_of_with_style(
+    document::page_of_with_style(
         assets,
-        &document::Reader::of_handle(acct),
+        reader,
         staff,
         path,
         "Search",
         &inner,
         Some(island),
         style,
-    ))
+    )
 }
 
 /// Percent-decoding for the one query parameter this host reads. `+` is a space because a
@@ -1350,7 +1375,13 @@ pub(crate) fn render_public_account_with_web(
 /// `RouteView` the browser will mount, with no prefetched answers.
 #[allow(dead_code)]
 pub fn render_unclaimed(assets: &document::Assets, acct: &str, staff: bool, path: &str) -> String {
-    render_unclaimed_with_style(assets, acct, staff, path, None)
+    render_unclaimed_with_style(
+        assets,
+        &document::Reader::of_handle(acct),
+        staff,
+        path,
+        None,
+    )
 }
 
 /// Same as `render_unclaimed`, framing the screen with the active account's `SessionStyle`.
@@ -1361,7 +1392,7 @@ pub fn render_unclaimed(assets: &document::Assets, acct: &str, staff: bool, path
 /// a link the browser's own frame then takes back.
 pub fn render_unclaimed_with_style(
     assets: &document::Assets,
-    acct: &str,
+    reader: &document::Reader,
     staff: bool,
     path: &str,
     style: Option<&SessionStyle>,
@@ -1371,10 +1402,9 @@ pub fn render_unclaimed_with_style(
         .map(|screen| screen.title.to_owned())
         .unwrap_or_else(|| "Nodus".to_owned());
     let resolved_style = style.cloned().unwrap_or_default();
-    let reader = document::Reader::of_handle(acct);
-    let inner = painted_shell(&reader, || {
+    let inner = painted_shell(reader, || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
-            runtime: StaticRuntime::signed_in_with_style(acct, resolved_style),
+            runtime: StaticRuntime::signed_in_with_style(reader, resolved_style),
             route,
             card: card(),
             header: None,
@@ -1383,7 +1413,7 @@ pub fn render_unclaimed_with_style(
     });
     document::page_of_with_style(
         assets,
-        &reader,
+        reader,
         staff,
         path,
         title.as_str(),
@@ -1515,7 +1545,7 @@ mod painting {
                 "lists",
                 super::render_lists_with_style(
                     &assets,
-                    &acct,
+                    &reader(&acct),
                     false,
                     "/lists",
                     "Lists",
@@ -1528,7 +1558,7 @@ mod painting {
                 "notifications",
                 super::render_notifications_with_style(
                     &assets,
-                    &acct,
+                    &reader(&acct),
                     false,
                     "/notifications",
                     "Notifications",
@@ -1542,7 +1572,7 @@ mod painting {
                 "conversations",
                 super::render_conversations_with_style(
                     &assets,
-                    &acct,
+                    &reader(&acct),
                     false,
                     "/messages",
                     "Messages",
@@ -1556,7 +1586,7 @@ mod painting {
                 "saved",
                 super::render_saved_with_style(
                     &assets,
-                    &acct,
+                    &reader(&acct),
                     false,
                     "/saved/favourites",
                     false,
@@ -1592,7 +1622,7 @@ mod painting {
         };
         let plain = super::render_lists_with_style(
             &assets,
-            "ada",
+            &reader("ada"),
             false,
             "/lists",
             "Lists",
@@ -1607,7 +1637,7 @@ mod painting {
 
         let marked = super::render_lists_with_style(
             &assets,
-            "ada",
+            &reader("ada"),
             false,
             "/lists",
             "Lists",
@@ -1636,7 +1666,7 @@ mod painting {
         };
         let plain = super::render_notifications_with_style(
             &assets,
-            "ada",
+            &reader("ada"),
             false,
             "/notifications",
             "Notifications",
@@ -1652,7 +1682,7 @@ mod painting {
 
         let marked = super::render_notifications_with_style(
             &assets,
-            "ada",
+            &reader("ada"),
             false,
             "/notifications",
             "Notifications",
@@ -1689,7 +1719,7 @@ mod painting {
         ] {
             let plain = super::render_saved_with_style(
                 &assets,
-                "ada",
+                &reader("ada"),
                 false,
                 path,
                 bookmarks,
@@ -1709,7 +1739,7 @@ mod painting {
 
             let marked = super::render_saved_with_style(
                 &assets,
-                "ada",
+                &reader("ada"),
                 false,
                 path,
                 bookmarks,
@@ -1746,7 +1776,7 @@ mod painting {
 
         let plain = super::render_conversations_with_style(
             &assets,
-            "ada",
+            &reader("ada"),
             false,
             "/messages",
             "Messages",
@@ -1762,7 +1792,7 @@ mod painting {
 
         let marked = super::render_conversations_with_style(
             &assets,
-            "ada",
+            &reader("ada"),
             false,
             "/messages",
             "Messages",
@@ -1801,7 +1831,7 @@ mod painting {
 
         let plain = super::render_scheduled_with_style(
             &assets,
-            "ada",
+            &reader("ada"),
             false,
             "/scheduled",
             "Scheduled",
@@ -1815,7 +1845,7 @@ mod painting {
 
         let marked = super::render_scheduled_with_style(
             &assets,
-            "ada",
+            &reader("ada"),
             false,
             "/scheduled",
             "Scheduled",
@@ -1844,7 +1874,7 @@ mod painting {
 
         let plain = super::render_directory_with_style(
             &assets,
-            "ada",
+            &reader("ada"),
             false,
             "/directory",
             "Directory",
@@ -1858,7 +1888,7 @@ mod painting {
 
         let marked = super::render_directory_with_style(
             &assets,
-            "ada",
+            &reader("ada"),
             false,
             "/directory",
             "Directory",
@@ -1997,6 +2027,20 @@ mod painting {
             wasm: "/nodus-web_bg.wasm".to_owned(),
             stylesheet: None,
             stylesheet_css: None,
+        }
+    }
+
+    /// A reader known only by its handle, for fixtures that model no session.
+    fn reader(acct: &str) -> crate::document::Reader {
+        crate::document::Reader::of_handle(acct)
+    }
+
+    /// A reader as sign-in records it: its handle plus the instance it signed into.
+    fn session_reader(host: &str, acct: &str) -> crate::document::Reader {
+        crate::document::Reader {
+            host: host.to_owned(),
+            acct: acct.to_owned(),
+            ..crate::document::Reader::of_handle(acct)
         }
     }
 
@@ -2225,8 +2269,7 @@ mod painting {
         let html = super::read_entity_with(
             &reads,
             &test_assets(),
-            "pages.example",
-            "viewer@pages.example",
+            &reader("viewer@pages.example"),
             false,
             "/accounts/1",
             None,
@@ -2259,8 +2302,7 @@ mod painting {
         let html = super::read_entity_with(
             &reads,
             &test_assets(),
-            "pages.example",
-            "viewer@pages.example",
+            &reader("viewer@pages.example"),
             false,
             "/accounts/pages.example/alice",
             None,
@@ -2295,8 +2337,7 @@ mod painting {
         let html = super::read_entity_with(
             &reads,
             &test_assets(),
-            "legacy.example",
-            "viewer@legacy.example",
+            &reader("viewer@legacy.example"),
             false,
             "/accounts/legacy.example/alice",
             None,
@@ -2330,8 +2371,7 @@ mod painting {
         let pages_miss = super::read_entity_with(
             &pages,
             &test_assets(),
-            "pages.example",
-            "viewer@pages.example",
+            &reader("viewer@pages.example"),
             false,
             "/accounts/pages.example/nobody",
             None,
@@ -2343,8 +2383,7 @@ mod painting {
         let lookup_miss = super::read_entity_with(
             &legacy,
             &test_assets(),
-            "legacy.example",
-            "viewer@legacy.example",
+            &reader("viewer@legacy.example"),
             false,
             "/accounts/legacy.example/nobody",
             None,
@@ -2382,8 +2421,7 @@ mod painting {
         let html = super::read_entity_with(
             &reads,
             &test_assets(),
-            "thread.example",
-            "viewer@thread.example",
+            &reader("viewer@thread.example"),
             false,
             "/status/10",
             None,
@@ -2405,8 +2443,7 @@ mod painting {
         let html = super::read_entity_with(
             &reads,
             &test_assets(),
-            "legacy.example",
-            "viewer@legacy.example",
+            &reader("viewer@legacy.example"),
             false,
             "/accounts/1",
             None,
@@ -2653,7 +2690,7 @@ mod painting {
 
         let html = super::render_thread_with_style(
             &assets,
-            "viewer@thread.example",
+            &reader("viewer@thread.example"),
             false,
             &status,
             &context,
@@ -2821,7 +2858,7 @@ mod painting {
 
         let conversations_html = super::render_conversations_with_style(
             &assets,
-            "me@example.org",
+            &reader("me@example.org"),
             false,
             "/messages",
             "Messages",
@@ -2872,8 +2909,7 @@ mod painting {
         let html = super::read_entity_with(
             &reads,
             &test_assets(),
-            "local-session.test",
-            "ada",
+            &session_reader("local-session.test", "ada"),
             false,
             "/accounts/1",
             None,
@@ -2917,8 +2953,7 @@ mod painting {
         let html = super::read_entity_with(
             &reads,
             &test_assets(),
-            "port-pages.test:18443",
-            "ada@port-pages.test",
+            &session_reader("port-pages.test:18443", "ada@port-pages.test"),
             false,
             "/accounts/port-pages.test:18443/ada",
             None,
@@ -2950,8 +2985,7 @@ mod painting {
         let html = super::read_entity_with(
             &reads,
             &test_assets(),
-            "local-session.test",
-            "alice@remote-handle.test",
+            &session_reader("local-session.test", "alice@remote-handle.test"),
             false,
             "/accounts/1",
             None,
@@ -3220,5 +3254,372 @@ mod painting {
             "field text is escaped, not interpreted as markup: {html}"
         );
         assert!(html.contains("&lt;b&gt;Not markup&lt;/b&gt;"), "{html}");
+    }
+
+    /// The reader as sign-in records a Mastodon session: the account id, bare handle, name
+    /// and picture the session row carries, plus the instance the session is signed into.
+    fn session_account(host: &str) -> crate::document::Reader {
+        crate::document::Reader {
+            host: host.to_owned(),
+            account_id: "1".to_owned(),
+            acct: "ada".to_owned(),
+            display_name: "Ada Example".to_owned(),
+            avatar: "https://cdn.test/ada.png".to_owned(),
+        }
+    }
+
+    /// A relationship answer with no verb set, so every label reads its base form.
+    fn relationship(id: &str) -> nodus_client_core::model::Relationship {
+        nodus_client_core::model::Relationship {
+            id: nodus_client_core::model::LocalId(id.to_owned()),
+            following: false,
+            requested: false,
+            followed_by: false,
+            blocking: false,
+            blocked_by: false,
+            muting: false,
+            muting_notifications: false,
+            domain_blocking: false,
+            endorsed: false,
+        }
+    }
+
+    /// SSR paints the reader's own profile the way the client does: no follow, mute or
+    /// block verbs, and the one door into Settings. Somebody else's profile keeps the
+    /// verbs and has no door. Both decisions are the account screen's own, read from the
+    /// runtime's session — so the paint must carry the session's account id, not just its
+    /// handle.
+    #[test]
+    fn the_own_profile_paints_the_settings_door_instead_of_relationship_verbs() {
+        let host = "parity-own-profile.test";
+        crate::capabilities::remember_for_test(
+            host,
+            nodus_ui::capabilities::Capabilities::mastodon(),
+        );
+        let assets = test_assets();
+        let mut ada = test_account("1", "Ada", "bio");
+        ada.acct = "ada".to_owned();
+        let status = test_status("10", "First post", &ada);
+        let reader = session_account(host);
+
+        let own = super::render_account_with_style(
+            &assets,
+            &reader,
+            false,
+            &ada,
+            Some(&relationship("1")),
+            std::slice::from_ref(&status),
+            None,
+            None,
+        );
+        assert!(own.contains("data-profile-owner-door"), "{own}");
+        assert!(own.contains("href=\"/settings/profile\""), "{own}");
+        assert!(!own.contains(">Follow</button>"), "{own}");
+        assert!(!own.contains(">Mute</button>"), "{own}");
+        assert!(!own.contains(">Block</button>"), "{own}");
+
+        let bob = test_account("2", "Bob", "bio");
+        let theirs = super::render_account_with_style(
+            &assets,
+            &reader,
+            false,
+            &bob,
+            Some(&relationship("2")),
+            &[],
+            None,
+            None,
+        );
+        assert!(!theirs.contains("data-profile-owner-door"), "{theirs}");
+        assert!(theirs.contains(">Follow</button>"), "{theirs}");
+        assert!(theirs.contains(">Mute</button>"), "{theirs}");
+        assert!(theirs.contains(">Block</button>"), "{theirs}");
+    }
+
+    /// A signed-in profile paints through the session's link rule and carries the
+    /// reader's capability answer: a local handle stays bare on the session's own host, a
+    /// remote handle keeps its instance, and the island is the answer the client's first
+    /// render gates on.
+    #[test]
+    fn the_signed_in_profile_paints_bare_local_links_and_carries_its_capability_answer() {
+        let host = "parity-profile-links.test";
+        crate::capabilities::remember_for_test(
+            host,
+            nodus_ui::capabilities::Capabilities::mastodon(),
+        );
+        let assets = test_assets();
+        let mut ada = test_account("1", "Ada", "bio");
+        ada.acct = "ada".to_owned();
+        let local = test_status("10", "Local post", &ada);
+        let mut remote_author = test_account("2", "Bob", "bio");
+        remote_author.acct = "bob@remote.example".to_owned();
+        let remote = test_status("11", "Remote post", &remote_author);
+        let reader = session_account(host);
+
+        let html = super::render_account_with_style(
+            &assets,
+            &reader,
+            false,
+            &ada,
+            Some(&relationship("1")),
+            &[local, remote],
+            None,
+            None,
+        );
+        assert!(html.contains("href=\"/@ada/10\""), "{html}");
+        assert!(html.contains("href=\"/@bob@remote.example/11\""), "{html}");
+        assert!(!html.contains("/@ada@parity-profile-links.test"), "{html}");
+
+        let (_, after) = html
+            .split_once("<script id=\"nodus-page\" type=\"application/json\">")
+            .expect("the profile document carries an island");
+        let (island, _) = after.split_once("</script>").expect("closing script");
+        let island: serde_json::Value = serde_json::from_str(island).expect("valid island json");
+        assert!(
+            island["capabilities"]["features"].is_array(),
+            "the signed-in paint's island must carry the capability answer: {island}"
+        );
+    }
+
+    /// The shell pages paint the rail card and the viewer's own controls from the session,
+    /// not from the handle: the card carries the session's display name and picture, and
+    /// the author's menu appears only on statuses the session's account wrote.
+    #[test]
+    fn the_shell_paint_reads_the_reader_card_and_own_status_menu_from_the_session() {
+        let host = "parity-rail.test";
+        crate::capabilities::remember_for_test(
+            host,
+            nodus_ui::capabilities::Capabilities::mastodon(),
+        );
+        let assets = test_assets();
+        let reader = session_account(host);
+        let mut ada = test_account("1", "Ada", "bio");
+        ada.acct = "ada".to_owned();
+        let mine = test_status("10", "My post", &ada);
+        let bob = test_account("2", "Bob", "bio");
+        let theirs = test_status("11", "Their post", &bob);
+
+        let own = super::render_saved_with_style(
+            &assets,
+            &reader,
+            false,
+            "/saved/favourites",
+            false,
+            vec![mine.clone(), theirs.clone()],
+            None,
+            None,
+            true,
+        );
+        assert!(
+            own.contains("\"display_name\":\"Ada Example\""),
+            "the seed must carry the session's display name: {own}"
+        );
+        assert!(
+            own.contains("\"avatar_url\":\"https://cdn.test/ada.png\""),
+            "the seed must carry the session's picture: {own}"
+        );
+        assert_eq!(
+            own.matches("aria-label=\"More actions\"").count(),
+            1,
+            "only the session's own status carries the author menu: {own}"
+        );
+        assert!(own.contains("aria-label=\"Copy link\""), "{own}");
+        assert!(own.contains("\"capabilities\""), "{own}");
+
+        let mut other = session_account(host);
+        other.account_id = "9".to_owned();
+        let seen_by_other = super::render_saved_with_style(
+            &assets,
+            &other,
+            false,
+            "/saved/favourites",
+            false,
+            vec![mine, theirs],
+            None,
+            None,
+            true,
+        );
+        assert!(
+            !seen_by_other.contains("aria-label=\"More actions\""),
+            "another session must see no author menu: {seen_by_other}"
+        );
+        assert!(
+            seen_by_other.contains("aria-label=\"Copy link\""),
+            "{seen_by_other}"
+        );
+    }
+
+    /// The settings shell of a Mastodon session paints the instance it is signed into:
+    /// that protocol's handle is bare, so a paint that parsed the host out of the handle
+    /// would show an empty Instance row the browser never shows.
+    #[test]
+    fn the_settings_shell_paints_the_sessions_own_instance() {
+        let host = "parity-settings.test";
+        crate::capabilities::remember_for_test(
+            host,
+            nodus_ui::capabilities::Capabilities::mastodon(),
+        );
+        let reader = crate::document::Reader {
+            host: host.to_owned(),
+            account_id: "2".to_owned(),
+            acct: "user".to_owned(),
+            display_name: "User".to_owned(),
+            avatar: String::new(),
+        };
+        let html = super::render_unclaimed_with_style(
+            &test_assets(),
+            &reader,
+            false,
+            "/settings/account",
+            None,
+        );
+        assert!(
+            html.contains(&format!("<dd class=\"truncate\">{host}</dd>")),
+            "{html}"
+        );
+        assert!(html.contains("<dd class=\"truncate\">user</dd>"), "{html}");
+    }
+
+    /// The signed-in profile paints the forwarded features through the shared components:
+    /// badge and role chips (an `18+` gate keeps its description), profile-field emoji, a
+    /// link preview card, forwarded reaction chips and a quote — the same nodes the public
+    /// profile and the client mount.
+    #[test]
+    fn the_signed_in_profile_paints_roles_fields_cards_reactions_and_quote() {
+        let host = "parity-features.test";
+        crate::capabilities::remember_for_test(
+            host,
+            nodus_ui::capabilities::Capabilities::mastodon(),
+        );
+        let assets = test_assets();
+        let mut ada = test_account("1", "Ada", "bio");
+        ada.acct = "ada".to_owned();
+        ada.emojis = vec![nodus_client_core::model::CustomEmoji {
+            shortcode: "blob".to_owned(),
+            url: "https://cdn.test/blob.png".to_owned(),
+            static_url: None,
+        }];
+        ada.fields = vec![nodus_client_core::model::ProfileField::new(
+            ":blob:",
+            "https://example.test",
+        )];
+        ada.roles = vec![
+            nodus_client_core::model::AccountRole {
+                name: "18+".to_owned(),
+                color: Some("#ff0000".to_owned()),
+                icon_url: None,
+                description: "Adults only".to_owned(),
+                badge: true,
+            },
+            nodus_client_core::model::AccountRole {
+                name: "Moderator".to_owned(),
+                color: None,
+                icon_url: None,
+                description: "Guides the community".to_owned(),
+                badge: false,
+            },
+        ];
+        let mut status = test_status("10", "Everything at once", &ada);
+        status.card = Some(nodus_client_core::model::PreviewCard {
+            url: "https://example.test/article".to_owned(),
+            title: "A page".to_owned(),
+            description: "Page description".to_owned(),
+            card_type: "link".to_owned(),
+            kind: nodus_client_core::model::PreviewCardKind::Link,
+            ..nodus_client_core::model::PreviewCard::default()
+        });
+        status.reactions = vec![nodus_client_core::model::ReactionCount {
+            reaction: ":blob:".to_owned(),
+            count: 3,
+        }];
+        let mut quoted = test_status("9", "Quoted post", &ada);
+        quoted.reactions = Vec::new();
+        status.quote = Some(Box::new(quoted));
+        let reader = session_account(host);
+
+        let html = super::render_account_with_style(
+            &assets,
+            &reader,
+            false,
+            &ada,
+            Some(&relationship("1")),
+            &[status],
+            None,
+            None,
+        );
+        assert!(html.contains("data-profile-badges"), "{html}");
+        assert!(html.contains("data-profile-roles"), "{html}");
+        assert!(html.contains("aria-label=\"18+: Adults only\""), "{html}");
+        assert!(html.contains("--role-color: #ff0000"), "{html}");
+        assert!(
+            html.contains("aria-label=\"Moderator: Guides the community\""),
+            "{html}"
+        );
+        assert!(html.contains("src=\"https://cdn.test/blob.png\""), "{html}");
+        assert!(html.contains("data-preview-card"), "{html}");
+        assert!(html.contains("A page"), "{html}");
+        assert!(html.contains("aria-label=\":blob: reaction, 3\""), "{html}");
+        assert!(html.contains("data-reactions=\"forwarded\""), "{html}");
+        assert!(html.contains("data-quote"), "{html}");
+        assert!(html.contains("Quoted post"), "{html}");
+    }
+
+    /// A search paint gates on the reader's capability answer the way the browser's frame
+    /// does: an instance that does not publish `search` gets the refusal page, and one
+    /// that does gets the results. The answer must be in scope for the route view, which
+    /// it was not while the paint ran outside the shell's capability context.
+    #[test]
+    fn the_search_paint_gates_on_the_readers_capability_answer() {
+        let host = "parity-search.test";
+        let reader = session_account(host);
+        let assets = test_assets();
+        let ada = test_account("1", "Ada", "bio");
+        let mut results = nodus_client_core::model::SearchResults {
+            statuses: vec![test_status("10", "Found post", &ada)],
+            ..nodus_client_core::model::SearchResults::default()
+        };
+
+        crate::capabilities::remember_for_test(
+            host,
+            nodus_ui::capabilities::Capabilities::from_published(&[]),
+        );
+        let refused = super::render_search_with_style(
+            &assets,
+            &reader,
+            false,
+            "/search",
+            "rust",
+            &mut results,
+            None,
+        );
+        let (refused_body, _) = refused
+            .split_once("<script id=\"nodus-page\"")
+            .expect("the search document carries an island");
+        assert!(
+            refused_body.contains("This instance does not serve a search API."),
+            "{refused}"
+        );
+        assert!(!refused_body.contains("Found post"), "{refused}");
+
+        crate::capabilities::remember_for_test(
+            host,
+            nodus_ui::capabilities::Capabilities::from_published(&["search".to_owned()]),
+        );
+        let found = super::render_search_with_style(
+            &assets,
+            &reader,
+            false,
+            "/search",
+            "rust",
+            &mut results,
+            None,
+        );
+        let (found_body, _) = found
+            .split_once("<script id=\"nodus-page\"")
+            .expect("the search document carries an island");
+        assert!(found_body.contains("Found post"), "{found}");
+        assert!(
+            !found_body.contains("Not served by this instance"),
+            "{found}"
+        );
     }
 }

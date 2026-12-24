@@ -214,12 +214,27 @@ async fn hydrate(path: &str) -> Option<Value> {
     read_json(response, MAX_RELAY_BYTES).await
 }
 
+/// One member of `source`, or `default` when the document does not carry it.
+///
+/// The hydrator relays an account or post as the origin published it, so every member it
+/// did send is forwarded and only the absent ones fall back. Dropping a member the origin
+/// sent is what left a hydrated profile without its metadata rows or a hydrated status
+/// without its counts.
+fn forwarded(source: &Value, key: &str, default: Value) -> Value {
+    source.get(key).cloned().unwrap_or(default)
+}
+
 fn hydrated_account(account: &Value) -> Value {
     let acct = account
         .get("acct")
         .and_then(Value::as_str)
         .unwrap_or_default();
     let username = acct.split('@').next().unwrap_or(acct);
+    let also_known_as = account
+        .get("also_known_as")
+        .or_else(|| account.get("alsoKnownAs"))
+        .cloned()
+        .unwrap_or_else(|| Value::Array(Vec::new()));
     serde_json::json!({
         "id": account.get("id").cloned().unwrap_or(Value::Null),
         "username": username,
@@ -228,16 +243,24 @@ fn hydrated_account(account: &Value) -> Value {
         "note": account.get("note").cloned().unwrap_or(Value::Null),
         "url": account.get("url").cloned().unwrap_or(Value::Null),
         "avatar": account.get("avatar").cloned().unwrap_or(Value::Null),
+        "avatar_meta": forwarded(account, "avatar_meta", Value::Null),
         "header": account.get("header").cloned().unwrap_or(Value::Null),
+        "header_meta": forwarded(account, "header_meta", Value::Null),
         "followers_count": account.get("followers_count").cloned().unwrap_or(Value::Null),
         "following_count": account.get("following_count").cloned().unwrap_or(Value::Null),
-        "statuses_count": 0,
-        "bot": false,
-        "locked": false,
-        "created_at": "",
+        "statuses_count": forwarded(account, "statuses_count", Value::from(0)),
+        "last_status_at": forwarded(account, "last_status_at", Value::Null),
+        "bot": forwarded(account, "bot", Value::Bool(false)),
+        "locked": forwarded(account, "locked", Value::Bool(false)),
+        "created_at": forwarded(account, "created_at", Value::String(String::new())),
+        "discoverable": forwarded(account, "discoverable", Value::Null),
+        "indexable": forwarded(account, "indexable", Value::Null),
+        "noindex": forwarded(account, "noindex", Value::Null),
+        "moved_to": forwarded(account, "moved_to", Value::Null),
+        "also_known_as": also_known_as,
         "emojis": account.get("emojis").cloned().unwrap_or(Value::Array(Vec::new())),
         "roles": account.get("roles").cloned().unwrap_or(Value::Array(Vec::new())),
-        "fields": []
+        "fields": account.get("fields").cloned().unwrap_or(Value::Array(Vec::new()))
     })
 }
 
@@ -250,11 +273,17 @@ fn hydrated_status(post: &Value, account: &Value) -> Value {
                 .iter()
                 .map(|media| {
                     serde_json::json!({
-                        "id": media.get("url").and_then(Value::as_str).unwrap_or_default(),
+                        "id": media
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .or_else(|| media.get("url").and_then(Value::as_str))
+                            .unwrap_or_default(),
                         "type": media.get("kind").and_then(Value::as_str).unwrap_or("unknown"),
                         "url": media.get("url").cloned().unwrap_or(Value::Null),
                         "preview_url": media.get("preview_url").cloned().unwrap_or(Value::Null),
                         "description": media.get("description").cloned().unwrap_or(Value::Null),
+                        "blurhash": forwarded(media, "blurhash", Value::Null),
+                        "sensitive": forwarded(media, "sensitive", Value::Bool(false)),
                         "meta": {
                             "original": {
                                 "width": media.get("width").cloned().unwrap_or(Value::Null),
@@ -268,29 +297,37 @@ fn hydrated_status(post: &Value, account: &Value) -> Value {
         .unwrap_or_default();
     serde_json::json!({
         "id": post.get("id").cloned().unwrap_or(Value::Null),
-        "created_at": post.get("published").cloned().unwrap_or(Value::Null),
+        "created_at": post
+            .get("published")
+            .or_else(|| post.get("created_at"))
+            .cloned()
+            .unwrap_or(Value::Null),
         "content": post.get("content").cloned().unwrap_or(Value::Null),
         "url": post.get("url").cloned().unwrap_or(Value::Null),
-        "visibility": "public",
+        "visibility": forwarded(post, "visibility", Value::String("public".to_owned())),
         "sensitive": post.get("sensitive").cloned().unwrap_or(Value::Bool(false)),
         "spoiler_text": post.get("spoiler_text").cloned().unwrap_or(Value::Null),
-        "favourites_count": 0,
-        "reblogs_count": 0,
+        "favourites_count": forwarded(post, "favourites_count", Value::from(0)),
+        "reblogs_count": forwarded(post, "reblogs_count", Value::from(0)),
         "replies_count": post.get("replies_count").cloned().unwrap_or(Value::Null),
-        "favourited": false,
-        "reblogged": false,
-        "bookmarked": false,
-        "reblog": null,
+        "favourited": forwarded(post, "favourited", Value::Bool(false)),
+        "reblogged": forwarded(post, "reblogged", Value::Bool(false)),
+        "bookmarked": forwarded(post, "bookmarked", Value::Bool(false)),
+        "reblog": forwarded(post, "reblog", Value::Null),
         "quote": post.get("quote").cloned().unwrap_or(Value::Null),
-        "in_reply_to_id": null,
+        "in_reply_to_id": forwarded(post, "in_reply_to_id", Value::Null),
+        "language": forwarded(post, "language", Value::Null),
+        "content_format": forwarded(post, "content_format", Value::Null),
+        "content_source": forwarded(post, "content_source", Value::Null),
         "media_attachments": media,
         "emojis": post.get("emojis").cloned().unwrap_or(Value::Array(Vec::new())),
-        "mentions": [],
-        "tags": [],
+        "mentions": forwarded(post, "mentions", Value::Array(Vec::new())),
+        "tags": forwarded(post, "tags", Value::Array(Vec::new())),
         "card": post.get("card").cloned().unwrap_or(Value::Null),
         "reactions": post.get("reactions").cloned().unwrap_or(Value::Array(Vec::new())),
-        "poll": null,
-        "edited_at": null,
+        "poll": forwarded(post, "poll", Value::Null),
+        "pinned": forwarded(post, "pinned", Value::Null),
+        "edited_at": forwarded(post, "edited_at", Value::Null),
         "account": hydrated_account(account)
     })
 }

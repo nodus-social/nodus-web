@@ -29,17 +29,29 @@ pub struct StaticRuntime {
     style: SessionStyle,
 }
 
+/// The session a screen reads, as the request's reader describes it.
+///
+/// One builder for every signed-in runtime so a screen that asks "who is signed in" gets
+/// the session's own host and account id rather than a value guessed from the handle: a
+/// Mastodon handle is bare (no `@host`), and a guessed host would lose the capability
+/// answer and the bare-handle link rule.
+fn session_of(reader: &crate::document::Reader) -> SessionView {
+    SessionView {
+        host: reader.host.clone(),
+        account_id: reader.account_id.clone(),
+        acct: reader.acct.clone(),
+    }
+}
+
 impl StaticRuntime {
     /// A runtime with the signed-in reader, active session style, and no prefetched reads.
     #[must_use]
-    pub fn signed_in_with_style(acct: &str, style: SessionStyle) -> Arc<dyn Runtime> {
-        let host = acct.rsplit_once('@').map_or("", |(_, host)| host);
+    pub fn signed_in_with_style(
+        reader: &crate::document::Reader,
+        style: SessionStyle,
+    ) -> Arc<dyn Runtime> {
         Arc::new(Self {
-            session: Some(SessionView {
-                host: host.to_owned(),
-                account_id: String::new(),
-                acct: acct.to_owned(),
-            }),
+            session: Some(session_of(reader)),
             style,
             ..Self::default()
         })
@@ -57,11 +69,7 @@ impl StaticRuntime {
         Arc::new(Self {
             statuses,
             cursor,
-            session: Some(SessionView {
-                host: reader.host.clone(),
-                account_id: reader.account_id.clone(),
-                acct: reader.acct.clone(),
-            }),
+            session: Some(session_of(reader)),
             ..Self::default()
         })
     }
@@ -127,16 +135,12 @@ impl StaticRuntime {
         Arc::new(Self {
             statuses_by_id: HashMap::from([(id.clone(), status)]),
             contexts: HashMap::from([(id, context)]),
-            session: Some(SessionView {
-                host: reader.host.clone(),
-                account_id: reader.account_id.clone(),
-                acct: reader.acct.clone(),
-            }),
+            session: Some(session_of(reader)),
             ..Self::default()
         })
     }
 
-    /// One account, its relationship, and the posts already fetched for it.
+    /// One account, its relationship, and the posts already fetched for it, for a visitor.
     #[must_use]
     pub fn profile(
         account: Account,
@@ -151,6 +155,31 @@ impl StaticRuntime {
                 .collect(),
             accounts: HashMap::from([(account.id.clone(), account)]),
             profile_statuses: Some((statuses, cursor)),
+            ..Self::default()
+        })
+    }
+
+    /// The same profile painted as `reader`.
+    ///
+    /// The account screen reads the runtime's session to tell the reader's own profile —
+    /// which offers no follow/mute/block verbs and one door into Settings — from somebody
+    /// else's, exactly as the browser does from its own store.
+    #[must_use]
+    pub fn profile_for(
+        reader: &crate::document::Reader,
+        account: Account,
+        relationship: Option<Relationship>,
+        statuses: Vec<Status>,
+        cursor: Option<String>,
+    ) -> Arc<dyn Runtime> {
+        Arc::new(Self {
+            relationships: relationship
+                .map(|relationship| (relationship.id.0.clone(), relationship))
+                .into_iter()
+                .collect(),
+            accounts: HashMap::from([(account.id.clone(), account)]),
+            profile_statuses: Some((statuses, cursor)),
+            session: Some(session_of(reader)),
             ..Self::default()
         })
     }

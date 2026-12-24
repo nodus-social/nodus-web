@@ -922,13 +922,17 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
     let staff = resolve_staff(&app, &session).await;
     let style = resolve_style(&app, &session).await;
     let assets = app.bundle();
+    // The reader the chrome and the paint both draw: the session's own account, so the
+    // rail's card, the capability answer and the link hosts name the same instance the
+    // browser will read back from its store.
+    let reader = document::Reader::from(&session);
     // This process reads through Mastodon's client API. A Misskey session was proven
     // against `/api/*`, which serves none of those reads, so painting the chrome avoids a
     // wasted read per route and still hands the screen to the client that can fill it.
     if !session.protocol.reads_mastodon_api() {
         return Html(document::shell_with_style(
             &assets,
-            Some(&document::Reader::from(&session)),
+            Some(&reader),
             staff,
             path,
             Some(&style),
@@ -940,8 +944,7 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
             read_page_with_style(
                 &client,
                 &assets,
-                &session.host,
-                &session.acct,
+                &reader,
                 staff,
                 path,
                 uri.query(),

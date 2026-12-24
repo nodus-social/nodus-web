@@ -172,10 +172,9 @@ fn remember(host: &str, at: Capabilities, names: Option<Vec<String>>) {
 
 /// Cache the same answer under the account's own host too.
 ///
-/// The document layer builds a [`crate::document::Reader`] from the account handle for some
-/// pages, so its host is the handle's instance rather than the session's normalized host.
-/// For a local account those are the same; for a remote one they are not, and both spellings
-/// should find the answer the session already has.
+/// A session's `acct` may name its host qualified (`name@host`, as Misskey reports it) while
+/// the session row keeps the normalized `host:port` it signed in on. Both spellings should
+/// find the answer the session already has.
 fn remember_account(acct: &str, at: Capabilities, names: Option<Vec<String>>) {
     if let Some((_, host)) = acct.rsplit_once('@') {
         let host = key(host);
