@@ -74,34 +74,34 @@ impl StaticRuntime {
         })
     }
 
-    /// A runtime that can paint the pages already fetched for this request.
+    /// A runtime that can paint the pages already fetched for this request as `reader`.
+    ///
+    /// The session is not optional here: the nested `RouteView` chooses the link rule from
+    /// the runtime's session host, and a sessionless runtime drops the outer paint's
+    /// session context, qualifying local handles that the reader's own host resolves.
     #[must_use]
-    pub fn pages(pages: impl IntoIterator<Item = (PageKind, PageEntry)>) -> Arc<dyn Runtime> {
+    pub fn pages_for(
+        reader: &crate::document::Reader,
+        pages: impl IntoIterator<Item = (PageKind, PageEntry)>,
+    ) -> Arc<dyn Runtime> {
         Arc::new(Self {
-            statuses: Vec::new(),
-            cursor: None,
             pages: pages.into_iter().collect(),
-            query: HashMap::new(),
-            statuses_by_id: HashMap::new(),
-            contexts: HashMap::new(),
-            accounts: HashMap::new(),
-            relationships: HashMap::new(),
-            profile_statuses: None,
-            lists: None,
-            session: None,
-            style: SessionStyle::default(),
+            session: Some(session_of(reader)),
+            ..Self::default()
         })
     }
 
     /// The same, with the request's query string available to routes that take one.
     #[must_use]
-    pub fn pages_with_query(
+    pub fn pages_with_query_for(
+        reader: &crate::document::Reader,
         pages: impl IntoIterator<Item = (PageKind, PageEntry)>,
         query: impl IntoIterator<Item = (String, String)>,
     ) -> Arc<dyn Runtime> {
         Arc::new(Self {
             pages: pages.into_iter().collect(),
             query: query.into_iter().collect(),
+            session: Some(session_of(reader)),
             ..Self::default()
         })
     }
@@ -184,11 +184,12 @@ impl StaticRuntime {
         })
     }
 
-    /// The lists already fetched for this request.
+    /// The lists already fetched for this request, painted as `reader`.
     #[must_use]
-    pub fn lists(lists: Vec<List>) -> Arc<dyn Runtime> {
+    pub fn lists_for(reader: &crate::document::Reader, lists: Vec<List>) -> Arc<dyn Runtime> {
         Arc::new(Self {
             lists: Some(lists),
+            session: Some(session_of(reader)),
             ..Self::default()
         })
     }
@@ -348,5 +349,43 @@ impl Runtime for StaticRuntime {
 
     fn query(&self, key: &str) -> Option<String> {
         self.query.get(key).cloned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StaticRuntime;
+    use crate::document::Reader;
+
+    /// Every page-bearing constructor carries the reader's session, so the nested
+    /// `RouteView` keeps the session's link rule instead of falling back to an unsigned one.
+    #[test]
+    fn session_aware_page_constructors_keep_the_readers_host() {
+        let reader = Reader {
+            host: "parity-session-constructors.test".to_owned(),
+            account_id: "1".to_owned(),
+            acct: "ada".to_owned(),
+            display_name: "Ada".to_owned(),
+            avatar: String::new(),
+        };
+        let runtimes = [
+            StaticRuntime::pages_for(&reader, Vec::new()),
+            StaticRuntime::pages_with_query_for(
+                &reader,
+                Vec::new(),
+                [("q".to_owned(), "rust".to_owned())],
+            ),
+            StaticRuntime::lists_for(&reader, Vec::new()),
+        ];
+        for runtime in runtimes {
+            assert_eq!(
+                runtime.session_host().as_deref(),
+                Some(reader.host.as_str())
+            );
+            assert_eq!(
+                runtime.session().map(|session| session.account_id),
+                Some("1".to_owned())
+            );
+        }
     }
 }

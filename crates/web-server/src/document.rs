@@ -186,6 +186,17 @@ fn with_capabilities(json: String, host: &str) -> String {
     serde_json::to_string(&island).unwrap_or(json)
 }
 
+/// The minimal `#nodus-page` seed for a hand-painted signed-in page.
+///
+/// The hand-painted shell and error pages gate their chrome on the answer server-side, but
+/// carry no adoptable page data. Seeding only the capability answer keeps the browser's
+/// first render on the same answer the paint used instead of probing again and drawing
+/// different doors; a public paint, or a host with no answer yet, gets no island at all.
+pub(crate) fn capability_seed(host: &str) -> Option<String> {
+    let capabilities = capabilities_island(host)?;
+    Some(serde_json::json!({ "capabilities": capabilities }).to_string())
+}
+
 /// The signed-in reader, as a painted page needs them.
 ///
 /// The server holds no SDK account for the reader: what it has is the session it proved at
@@ -1025,11 +1036,12 @@ pub fn error_with_style(
         })
         .to_html()
     });
+    let island = reader.and_then(|reader| capability_seed(&reader.host));
     page_with_style(
         assets,
         "Timeline unavailable",
         &chrome_with_style(true, staff, "/home", &inner, style, reader),
-        None,
+        island.as_deref(),
         style,
         false,
     )

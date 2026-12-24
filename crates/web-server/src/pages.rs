@@ -116,7 +116,7 @@ fn render_shell_pages_with_style(
         notices,
         ..nodus_shell::ShellSeed::default()
     };
-    let runtime = StaticRuntime::pages([(kind, entry)]);
+    let runtime = StaticRuntime::pages_for(reader, [(kind, entry)]);
     let viewer = reader.account_id.clone();
     let body = painted_shell(reader, || {
         let card: nodus_ui::components::card_renderer::CardRenderer =
@@ -307,7 +307,7 @@ pub fn render_lists_with_style(
         notices,
         ..nodus_shell::ShellSeed::default()
     };
-    let runtime = StaticRuntime::lists(items.clone());
+    let runtime = StaticRuntime::lists_for(reader, items.clone());
     let body = painted_shell(reader, || {
         nodus_shell::ShellPage(nodus_shell::ShellPageProps {
             seed: seed.clone(),
@@ -629,14 +629,17 @@ fn render_notifications_with_style(
         notices,
         ..nodus_shell::ShellSeed::default()
     };
-    let runtime = StaticRuntime::pages([(
-        PageKind::Notifications,
-        PageEntry {
-            items: PageItems::Notifications(items.clone()),
-            cursor: cursor.clone(),
-            fetched_at: None,
-        },
-    )]);
+    let runtime = StaticRuntime::pages_for(
+        reader,
+        [(
+            PageKind::Notifications,
+            PageEntry {
+                items: PageItems::Notifications(items.clone()),
+                cursor: cursor.clone(),
+                fetched_at: None,
+            },
+        )],
+    );
     let viewer = reader.account_id.clone();
     let body = painted_shell(reader, || {
         let card: nodus_ui::components::card_renderer::CardRenderer =
@@ -1183,7 +1186,8 @@ pub(crate) fn render_search_with_style(
     style: Option<&SessionStyle>,
 ) -> String {
     nodus_ui::html::sanitize_search_results(results);
-    let runtime = StaticRuntime::pages_with_query(
+    let runtime = StaticRuntime::pages_with_query_for(
+        reader,
         [(
             PageKind::Search(query.to_owned()),
             PageEntry {
@@ -1418,7 +1422,7 @@ pub fn render_unclaimed_with_style(
         path,
         title.as_str(),
         &inner,
-        None,
+        document::capability_seed(&reader.host),
         style,
     )
 }
@@ -2852,8 +2856,8 @@ mod painting {
         assert_eq!(notif_island["kind"], "notifications");
         assert_eq!(notif_island["cursor"], "notif-next-42");
         assert!(
-            notifications_html.contains("href=\"/@alice@example.org/10\""),
-            "the notification status link uses the handle path: {notifications_html}"
+            notifications_html.contains("href=\"/@alice/10\""),
+            "the notification status link stays bare on the reader's own host: {notifications_html}"
         );
 
         let conversations_html = super::render_conversations_with_style(
@@ -3621,5 +3625,188 @@ mod painting {
             !found_body.contains("Not served by this instance"),
             "{found}"
         );
+    }
+
+    /// Signed-in shell, notifications, search and lists paints keep the session's link
+    /// rule through the nested `RouteView`: an account on the session's host stays bare and
+    /// an account on another instance keeps its host, matching what the browser's own
+    /// runtime draws from the same session.
+    #[test]
+    fn signed_in_pages_keep_local_handles_bare_and_remote_handles_qualified() {
+        let host = "parity-session-links.test";
+        crate::capabilities::remember_for_test(
+            host,
+            nodus_ui::capabilities::Capabilities::mastodon(),
+        );
+        let assets = test_assets();
+        let reader = session_account(host);
+        let mut ada = test_account("1", "Ada", "bio");
+        ada.acct = "ada".to_owned();
+        let local = test_status("10", "Local post", &ada);
+        let mut bob = test_account("2", "Bob", "bio");
+        bob.acct = "bob@remote.example".to_owned();
+        let remote = test_status("11", "Remote post", &bob);
+        let local_link = "href=\"/@ada/10\"";
+        let remote_link = "href=\"/@bob@remote.example/11\"";
+        let qualified_local = format!("/@ada@{host}");
+
+        let shell = super::render_saved_with_style(
+            &assets,
+            &reader,
+            false,
+            "/saved/favourites",
+            false,
+            vec![local.clone(), remote.clone()],
+            None,
+            None,
+            true,
+        );
+        assert!(shell.contains(local_link), "{shell}");
+        assert!(shell.contains(remote_link), "{shell}");
+        assert!(!shell.contains(&qualified_local), "{shell}");
+
+        let notifications = super::render_notifications_with_style(
+            &assets,
+            &reader,
+            false,
+            "/notifications",
+            "Notifications",
+            vec![
+                nodus_client_core::model::Notification {
+                    id: "n1".to_owned(),
+                    kind: nodus_client_core::model::NotificationKind::Favourite,
+                    created_at: "2026-01-01T00:00:00Z".to_owned(),
+                    account: ada.clone(),
+                    status: Some(local.clone()),
+                },
+                nodus_client_core::model::Notification {
+                    id: "n2".to_owned(),
+                    kind: nodus_client_core::model::NotificationKind::Favourite,
+                    created_at: "2026-01-01T00:00:00Z".to_owned(),
+                    account: bob.clone(),
+                    status: Some(remote.clone()),
+                },
+            ],
+            None,
+            None,
+            true,
+        );
+        assert!(notifications.contains(local_link), "{notifications}");
+        assert!(notifications.contains(remote_link), "{notifications}");
+        assert!(!notifications.contains(&qualified_local), "{notifications}");
+
+        let mut results = nodus_client_core::model::SearchResults {
+            accounts: vec![ada.clone(), bob.clone()],
+            statuses: vec![local.clone(), remote.clone()],
+            ..nodus_client_core::model::SearchResults::default()
+        };
+        let search = super::render_search_with_style(
+            &assets,
+            &reader,
+            false,
+            "/search",
+            "rust",
+            &mut results,
+            None,
+        );
+        assert!(search.contains(local_link), "{search}");
+        assert!(search.contains(remote_link), "{search}");
+        assert!(!search.contains(&qualified_local), "{search}");
+
+        let lists = super::render_lists_with_style(
+            &assets,
+            &reader,
+            false,
+            "/lists",
+            "Lists",
+            vec![nodus_client_core::model::List {
+                id: "l1".to_owned(),
+                title: "Friends".to_owned(),
+                replies_policy: "list".to_owned(),
+                exclusive: None,
+            }],
+            None,
+            true,
+        );
+        assert!(lists.contains("href=\"/@ada\""), "{lists}");
+        assert!(!lists.contains(&qualified_local), "{lists}");
+
+        let mut remote_reader = reader.clone();
+        remote_reader.acct = "bob@remote.example".to_owned();
+        let remote_lists = super::render_lists_with_style(
+            &assets,
+            &remote_reader,
+            false,
+            "/lists",
+            "Lists",
+            Vec::new(),
+            None,
+            true,
+        );
+        assert!(
+            remote_lists.contains("href=\"/@bob@remote.example\""),
+            "{remote_lists}"
+        );
+    }
+
+    /// The hand-painted signed-in shell and error pages gate on the reader's capability
+    /// answer, so they seed the same answer into `#nodus-page` for the client's first
+    /// render. Public paints keep drawing no island at all.
+    #[test]
+    fn signed_in_hand_painted_pages_seed_the_capability_island() {
+        let host = "parity-handpainted-island.test";
+        crate::capabilities::remember_for_test(
+            host,
+            nodus_ui::capabilities::Capabilities::mastodon(),
+        );
+        let assets = test_assets();
+        let session = session_account(host);
+        for (name, html) in [
+            (
+                "unclaimed",
+                super::render_unclaimed_with_style(
+                    &assets,
+                    &session,
+                    false,
+                    "/settings/account",
+                    None,
+                ),
+            ),
+            (
+                "error",
+                crate::document::error_with_style(
+                    &assets,
+                    Some(&session),
+                    false,
+                    "unavailable",
+                    None,
+                ),
+            ),
+        ] {
+            let (_, after) = html
+                .split_once("<script id=\"nodus-page\" type=\"application/json\">")
+                .unwrap_or_else(|| panic!("{name} carries a capability island: {html}"));
+            let (island, _) = after
+                .split_once("</script>")
+                .unwrap_or_else(|| panic!("{name} closes its island: {html}"));
+            let island: serde_json::Value =
+                serde_json::from_str(island).unwrap_or_else(|_| panic!("{name} valid island"));
+            assert!(
+                island["capabilities"]["features"].is_array(),
+                "{name} island must carry the capability answer: {island}"
+            );
+        }
+
+        let public_error =
+            crate::document::error_with_style(&assets, None, false, "unavailable", None);
+        assert!(!public_error.contains("nodus-page"), "{public_error}");
+        let public_shell = super::render_unclaimed_with_style(
+            &assets,
+            &reader("ada"),
+            false,
+            "/settings/account",
+            None,
+        );
+        assert!(!public_shell.contains("nodus-page"), "{public_shell}");
     }
 }

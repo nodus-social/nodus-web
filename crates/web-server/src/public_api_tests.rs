@@ -6,12 +6,64 @@ use super::{
 };
 use axum::body::to_bytes;
 use axum::http::StatusCode;
+use nodus_client_core::model::{Account, MediaKind, Status, Visibility};
 use serde_json::json;
+
+/// A complete origin account, including the members the SDK model requires.
+fn origin_account() -> serde_json::Value {
+    json!({
+        "id": "1",
+        "acct": "alice@remote.example",
+        "display_name": "Alice",
+        "note": "<p>bio</p>",
+        "url": "https://remote.example/@alice",
+        "avatar": "https://remote.example/a.png",
+        "header": "https://remote.example/h.png",
+        "avatar_meta": {"original": {"width": 64, "height": 64}},
+        "header_meta": {
+            "original": {"width": 1500, "height": 500, "size": "1500x500", "aspect": 3.0},
+            "small": null
+        },
+        "followers_count": 10,
+        "following_count": 5,
+        "statuses_count": 42,
+        "last_status_at": "2026-01-02T00:00:00Z",
+        "bot": true,
+        "locked": true,
+        "created_at": "2020-01-01T00:00:00Z",
+        "discoverable": true,
+        "indexable": false,
+        "noindex": false,
+        "moved_to": {
+            "id": "2",
+            "uri": "https://remote.example/users/alice2",
+            "url": "https://remote.example/@alice2",
+            "username": "alice2",
+            "acct": "alice2@remote.example",
+            "domain": "remote.example"
+        },
+        "alsoKnownAs": ["2"],
+        "fields": [{"name": "Blog", "value": "https://example.test"}],
+        "emojis": [{
+            "shortcode": "blob",
+            "url": "https://remote.example/emoji/blob.png",
+            "static_url": null
+        }],
+        "roles": [{
+            "name": "18+",
+            "color": "#ff0000",
+            "icon_url": null,
+            "description": "Adults only",
+            "badge": true
+        }]
+    })
+}
 
 fn hydrated_post_without_quote() -> serde_json::Value {
     let account = json!({
         "id": "1",
         "acct": "alice@remote.example",
+        "display_name": "Alice",
         "emojis": [{
             "shortcode": "blob",
             "url": "https://remote.example/emoji/blob.png",
@@ -30,52 +82,62 @@ fn hydrated_post_without_quote() -> serde_json::Value {
 
 #[test]
 fn hydration_forwards_the_account_members_the_origin_sent() {
-    let forwarded = hydrated_account(&json!({
-        "id": "1",
-        "acct": "alice@remote.example",
-        "display_name": "Alice",
-        "statuses_count": 42,
-        "last_status_at": "2026-01-02T00:00:00Z",
-        "bot": true,
-        "locked": true,
-        "discoverable": true,
-        "indexable": false,
-        "noindex": false,
-        "moved_to": {"acct": "alice2@remote.example"},
-        "alsoKnownAs": ["2"],
-        "fields": [{"name": "Blog", "value": "https://example.test"}],
-        "avatar_meta": {"original": {"width": 64, "height": 64}}
-    }));
-    assert_eq!(forwarded["display_name"], json!("Alice"));
-    assert_eq!(forwarded["statuses_count"], json!(42));
-    assert_eq!(forwarded["last_status_at"], json!("2026-01-02T00:00:00Z"));
-    assert_eq!(forwarded["bot"], json!(true));
-    assert_eq!(forwarded["locked"], json!(true));
-    assert_eq!(forwarded["discoverable"], json!(true));
-    assert_eq!(forwarded["indexable"], json!(false));
-    assert_eq!(forwarded["noindex"], json!(false));
+    let forwarded = hydrated_account(&origin_account());
+    let decoded: Account = serde_json::from_value(forwarded.clone())
+        .expect("forwarded account decodes as the SDK model");
+    assert_eq!(decoded.id, "1");
+    assert_eq!(decoded.acct, "alice@remote.example");
+    assert_eq!(decoded.display_name, "Alice");
+    assert_eq!(decoded.statuses_count, 42);
+    assert_eq!(decoded.followers_count, 10);
+    assert_eq!(decoded.following_count, 5);
     assert_eq!(
-        forwarded["moved_to"]["acct"],
-        json!("alice2@remote.example")
+        decoded.last_status_at.as_deref(),
+        Some("2026-01-02T00:00:00Z")
     );
-    assert_eq!(forwarded["also_known_as"], json!(["2"]));
-    assert_eq!(forwarded["fields"][0]["name"], json!("Blog"));
-    assert_eq!(forwarded["avatar_meta"]["original"]["width"], json!(64));
+    assert!(decoded.bot);
+    assert!(decoded.locked);
+    assert_eq!(decoded.discoverable, Some(true));
+    assert_eq!(decoded.indexable, Some(false));
+    assert_eq!(decoded.noindex, Some(false));
+    assert_eq!(
+        decoded.moved_to.as_ref().map(|moved| moved.acct.as_str()),
+        Some("alice2@remote.example")
+    );
+    assert_eq!(decoded.also_known_as, vec!["2".to_owned()]);
+    assert_eq!(decoded.fields[0].name, "Blog");
+    assert_eq!(decoded.fields[0].value, "https://example.test");
+    assert_eq!(decoded.emojis[0].shortcode, "blob");
+    assert_eq!(decoded.roles[0].name, "18+");
+    assert!(decoded.roles[0].badge);
+    // The origin reported width and height only; the SDK model also needs size and aspect.
+    assert_eq!(decoded.avatar_shape(), Some((64, 64)));
+    assert_eq!(decoded.header_shape(), Some((1500, 500)));
+    assert_eq!(forwarded["avatar_meta"]["original"]["size"], json!("64x64"));
+    assert_eq!(
+        forwarded["header_meta"]["original"]["size"],
+        json!("1500x500")
+    );
 
     let defaulted = hydrated_account(&json!({"id": "1", "acct": "alice@remote.example"}));
-    assert_eq!(defaulted["statuses_count"], json!(0));
-    assert_eq!(defaulted["bot"], json!(false));
-    assert_eq!(defaulted["fields"], json!([]));
-    assert_eq!(defaulted["also_known_as"], json!([]));
+    let decoded: Account =
+        serde_json::from_value(defaulted).expect("a minimal origin account still decodes");
+    assert_eq!(decoded.statuses_count, 0);
+    assert_eq!(decoded.followers_count, 0);
+    assert!(!decoded.bot);
+    assert!(decoded.fields.is_empty());
+    assert!(decoded.also_known_as.is_empty());
+    assert_eq!(decoded.avatar_shape(), None);
 }
 
 #[test]
 fn hydration_forwards_status_members_and_media_when_the_origin_sends_them() {
-    let account = json!({"id": "1", "acct": "alice@remote.example"});
+    let account = origin_account();
     let post = json!({
         "id": "123",
         "published": "2026-01-01T00:00:00Z",
         "content": "<p>media</p>",
+        "url": "https://remote.example/@alice/123",
         "visibility": "unlisted",
         "favourites_count": 7,
         "reblogs_count": 3,
@@ -87,9 +149,20 @@ fn hydration_forwards_status_members_and_media_when_the_origin_sends_them() {
         "language": "en",
         "edited_at": "2026-01-02T00:00:00Z",
         "pinned": true,
-        "mentions": [{"id": "2", "acct": "bob@remote.example"}],
-        "tags": [{"name": "rust", "url": "https://remote.example/tags/rust"}],
-        "poll": {"id": "p1", "expires_at": null, "expired": false, "multiple": false, "votes_count": 1, "voters_count": 1, "voted": false, "own_votes": [], "options": [], "emojis": []},
+        "mentions": [{"id": "2", "username": "bob", "acct": "bob@remote.example", "url": "https://remote.example/@bob"}],
+        "tags": [{"id": "t1", "name": "rust", "url": "https://remote.example/tags/rust"}],
+        "poll": {
+            "id": "p1",
+            "expires_at": null,
+            "expired": false,
+            "multiple": false,
+            "votes_count": 1,
+            "voters_count": 1,
+            "voted": false,
+            "own_votes": [],
+            "options": [{"title": "Yes", "votes_count": 1}],
+            "emojis": []
+        },
         "reblog": {"id": "119", "content": "<p>boosted</p>"},
         "media": [{
             "id": "m1",
@@ -104,46 +177,72 @@ fn hydration_forwards_status_members_and_media_when_the_origin_sends_them() {
         }]
     });
     let forwarded = hydrated_status(&post, &account);
-    assert_eq!(forwarded["visibility"], json!("unlisted"));
-    assert_eq!(forwarded["favourites_count"], json!(7));
-    assert_eq!(forwarded["reblogs_count"], json!(3));
-    assert_eq!(forwarded["favourited"], json!(true));
-    assert_eq!(forwarded["reblogged"], json!(true));
-    assert_eq!(forwarded["bookmarked"], json!(true));
-    assert_eq!(forwarded["in_reply_to_id"], json!("120"));
-    assert_eq!(forwarded["language"], json!("en"));
-    assert_eq!(forwarded["edited_at"], json!("2026-01-02T00:00:00Z"));
-    assert_eq!(forwarded["pinned"], json!(true));
+    let decoded: Status = serde_json::from_value(forwarded.clone())
+        .expect("forwarded status with a boost decodes as the SDK model");
+    assert_eq!(decoded.id, "123");
+    assert_eq!(decoded.visibility, Visibility::Unlisted);
+    assert_eq!(decoded.favourites_count, 7);
+    assert_eq!(decoded.reblogs_count, 3);
+    assert_eq!(decoded.replies_count, 2);
+    assert!(decoded.favourited);
+    assert!(decoded.reblogged);
+    assert!(decoded.bookmarked);
+    assert_eq!(decoded.in_reply_to_id.as_deref(), Some("120"));
+    assert_eq!(decoded.language.as_deref(), Some("en"));
+    assert_eq!(decoded.edited_at.as_deref(), Some("2026-01-02T00:00:00Z"));
+    assert_eq!(decoded.pinned, Some(true));
+    assert_eq!(decoded.mentions[0].username, "bob");
+    assert_eq!(decoded.mentions[0].acct, "bob@remote.example");
+    assert_eq!(decoded.tags[0].name, "rust");
     assert_eq!(
-        forwarded["mentions"][0]["acct"],
-        json!("bob@remote.example")
+        decoded.poll.as_ref().map(|poll| poll.id.as_str()),
+        Some("p1")
     );
-    assert_eq!(forwarded["tags"][0]["name"], json!("rust"));
-    assert_eq!(forwarded["poll"]["id"], json!("p1"));
-    assert_eq!(forwarded["reblog"]["id"], json!("119"));
-    assert_eq!(forwarded["media_attachments"][0]["id"], json!("m1"));
-    assert_eq!(forwarded["media_attachments"][0]["sensitive"], json!(true));
     assert_eq!(
-        forwarded["media_attachments"][0]["blurhash"],
-        json!("LEHV6nWB2yk8pyo0adR*.7kCMdnj")
+        decoded
+            .poll
+            .as_ref()
+            .and_then(|poll| poll.options.first())
+            .map(|option| option.title.as_str()),
+        Some("Yes")
     );
+    let reblog = decoded
+        .reblog
+        .as_deref()
+        .expect("the boost survives conversion");
+    assert_eq!(reblog.id, "119");
+    assert_eq!(reblog.account.id, "1");
+    assert_eq!(reblog.visibility, Visibility::Public);
+    assert_eq!(decoded.media_attachments[0].id, "m1");
+    assert_eq!(decoded.media_attachments[0].kind, MediaKind::Image);
+    assert_eq!(decoded.media_attachments[0].meta_width, Some(640));
+    assert_eq!(decoded.media_attachments[0].meta_height, Some(480));
+    assert!(decoded.media_attachments[0].sensitive);
+    assert_eq!(
+        decoded.media_attachments[0].blurhash.as_deref(),
+        Some("LEHV6nWB2yk8pyo0adR*.7kCMdnj")
+    );
+    assert_eq!(forwarded["reblog"]["created_at"], json!(""));
     assert_eq!(forwarded["media_attachments"][0]["type"], json!("image"));
 
     let plain = hydrated_status(
         &json!({"id": "124", "published": "2026-01-01T00:00:00Z", "content": "<p>plain</p>"}),
         &account,
     );
-    assert_eq!(plain["visibility"], json!("public"));
-    assert_eq!(plain["favourites_count"], json!(0));
-    assert_eq!(plain["reblogs_count"], json!(0));
-    assert_eq!(plain["favourited"], json!(false));
-    assert_eq!(plain["reblogged"], json!(false));
-    assert_eq!(plain["bookmarked"], json!(false));
+    let decoded: Status =
+        serde_json::from_value(plain.clone()).expect("a plain hydrated status decodes");
+    assert_eq!(decoded.visibility, Visibility::Public);
+    assert_eq!(decoded.favourites_count, 0);
+    assert_eq!(decoded.reblogs_count, 0);
+    assert!(!decoded.favourited);
+    assert!(!decoded.reblogged);
+    assert!(!decoded.bookmarked);
+    assert!(decoded.reblog.is_none());
+    assert!(decoded.in_reply_to_id.is_none());
+    assert!(decoded.mentions.is_empty());
+    assert!(decoded.tags.is_empty());
+    assert!(decoded.poll.is_none());
     assert_eq!(plain["reblog"], serde_json::Value::Null);
-    assert_eq!(plain["in_reply_to_id"], serde_json::Value::Null);
-    assert_eq!(plain["mentions"], json!([]));
-    assert_eq!(plain["tags"], json!([]));
-    assert_eq!(plain["poll"], serde_json::Value::Null);
 }
 
 #[test]
@@ -160,26 +259,28 @@ fn hydration_forwards_account_roles_and_defaults_them_empty() {
         "acct": "alice@remote.example",
         "roles": roles
     }));
-    assert_eq!(forwarded["roles"][0]["name"], json!("18+"));
-    assert_eq!(forwarded["roles"][0]["badge"], json!(true));
+    let decoded: Account = serde_json::from_value(forwarded).expect("roles decode");
+    assert_eq!(decoded.roles[0].name, "18+");
+    assert!(decoded.roles[0].badge);
 
     let defaulted = hydrated_account(&json!({
         "id": "1",
         "acct": "alice@remote.example"
     }));
-    assert_eq!(defaulted["roles"], json!([]));
+    let decoded: Account = serde_json::from_value(defaulted).expect("empty roles decode");
+    assert!(decoded.roles.is_empty());
 }
 
 #[test]
 fn hydration_forwards_a_quote_or_answers_null_and_forwards_account_emojis() {
     let without = hydrated_post_without_quote();
+    let decoded: Status =
+        serde_json::from_value(without.clone()).expect("a status without a quote decodes");
+    assert!(decoded.quote.is_none());
+    assert_eq!(decoded.account.emojis[0].shortcode, "blob");
     assert_eq!(without["quote"], serde_json::Value::Null);
-    assert_eq!(
-        without["account"]["emojis"][0]["shortcode"],
-        serde_json::json!("blob")
-    );
 
-    let account = json!({"id": "1", "acct": "alice@remote.example"});
+    let account = origin_account();
     let with = hydrated_status(
         &json!({
             "id": "120",
@@ -189,12 +290,19 @@ fn hydration_forwards_a_quote_or_answers_null_and_forwards_account_emojis() {
         }),
         &account,
     );
-    assert_eq!(with["quote"]["id"], serde_json::json!("119"));
+    let decoded: Status =
+        serde_json::from_value(with).expect("a status with a partial quote still decodes");
+    let quote = decoded
+        .quote
+        .as_deref()
+        .expect("the quote survives conversion");
+    assert_eq!(quote.id, "119");
+    assert_eq!(quote.account.id, "1");
 }
 
 #[test]
 fn hydration_forwards_preview_cards_and_reactions_and_defaults_them_empty() {
-    let account = json!({"id": "1", "acct": "alice@remote.example"});
+    let account = origin_account();
     let without = hydrated_status(
         &json!({
             "id": "121",
@@ -203,6 +311,9 @@ fn hydration_forwards_preview_cards_and_reactions_and_defaults_them_empty() {
         }),
         &account,
     );
+    let decoded: Status = serde_json::from_value(without.clone()).expect("plain status decodes");
+    assert!(decoded.card.is_none());
+    assert!(decoded.reactions.is_empty());
     assert_eq!(without["card"], serde_json::Value::Null);
     assert_eq!(without["reactions"], serde_json::json!([]));
 
@@ -223,9 +334,13 @@ fn hydration_forwards_preview_cards_and_reactions_and_defaults_them_empty() {
         }),
         &account,
     );
-    assert_eq!(with["card"]["title"], serde_json::json!("A page"));
-    assert_eq!(with["reactions"][0]["reaction"], serde_json::json!("👍"));
-    assert_eq!(with["reactions"][0]["count"], serde_json::json!(2));
+    let decoded: Status = serde_json::from_value(with).expect("card and reactions decode");
+    assert_eq!(
+        decoded.card.as_ref().map(|card| card.title.as_str()),
+        Some("A page")
+    );
+    assert_eq!(decoded.reactions[0].reaction, "👍");
+    assert_eq!(decoded.reactions[0].count, 2);
 }
 
 /// A post this origin copied from `host`: its own links name the instance that holds it.

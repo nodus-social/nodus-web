@@ -217,11 +217,183 @@ async fn hydrate(path: &str) -> Option<Value> {
 /// One member of `source`, or `default` when the document does not carry it.
 ///
 /// The hydrator relays an account or post as the origin published it, so every member it
-/// did send is forwarded and only the absent ones fall back. Dropping a member the origin
-/// sent is what left a hydrated profile without its metadata rows or a hydrated status
-/// without its counts.
+/// did send is forwarded and only the absent ones fall back. An explicit `null` is treated
+/// as absent: the SDK's typed fields default on a missing member, not on a `null` value.
 fn forwarded(source: &Value, key: &str, default: Value) -> Value {
-    source.get(key).cloned().unwrap_or(default)
+    source
+        .get(key)
+        .filter(|value| !value.is_null())
+        .cloned()
+        .unwrap_or(default)
+}
+
+/// A string member, or the empty string when the origin omitted it or sent `null`.
+fn string_member(source: &Value, key: &str) -> Value {
+    source
+        .get(key)
+        .filter(|value| value.is_string())
+        .cloned()
+        .unwrap_or_else(|| Value::String(String::new()))
+}
+
+/// An array member as a vector of entries; absent or `null` is empty.
+fn array_entries(source: &Value, key: &str) -> Vec<Value> {
+    source
+        .get(key)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// One picture rendition in the SDK's `PictureShape` shape.
+///
+/// The hydrator reports only width and height for a rendition, while the SDK's model also
+/// requires the `"WxH"` size and the aspect ratio. Completing those here keeps the forwarded
+/// picture metadata decodable instead of turning the whole account into a parse failure.
+fn picture_shape(value: Option<&Value>) -> Value {
+    let Some(shape) = value.and_then(Value::as_object) else {
+        return Value::Null;
+    };
+    let width = shape
+        .get("width")
+        .and_then(Value::as_u64)
+        .and_then(|width| u32::try_from(width).ok());
+    let height = shape
+        .get("height")
+        .and_then(Value::as_u64)
+        .and_then(|height| u32::try_from(height).ok());
+    let (Some(width), Some(height)) = (width, height) else {
+        return Value::Null;
+    };
+    let size = shape
+        .get("size")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{width}x{height}"));
+    let aspect = shape
+        .get("aspect")
+        .and_then(Value::as_f64)
+        .unwrap_or_else(|| {
+            if height == 0 {
+                0.0
+            } else {
+                f64::from(width) / f64::from(height)
+            }
+        });
+    serde_json::json!({
+        "width": width,
+        "height": height,
+        "size": size,
+        "aspect": aspect
+    })
+}
+
+/// Picture metadata normalized to the SDK's `PictureMeta` shape.
+fn picture_meta(value: Option<&Value>) -> Value {
+    let Some(meta) = value.and_then(Value::as_object) else {
+        return Value::Null;
+    };
+    serde_json::json!({
+        "original": picture_shape(meta.get("original")),
+        "small": picture_shape(meta.get("small"))
+    })
+}
+
+/// The mentions in a status, normalized to the SDK's minimal mention fields.
+fn hydrated_mentions(post: &Value) -> Value {
+    let items = array_entries(post, "mentions")
+        .into_iter()
+        .filter_map(|mention| {
+            mention.as_object().cloned().map(|mention| {
+                let mention = Value::Object(mention);
+                let acct = mention
+                    .get("acct")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let username = mention
+                    .get("username")
+                    .and_then(Value::as_str)
+                    .unwrap_or_else(|| acct.split('@').next().unwrap_or(acct));
+                serde_json::json!({
+                    "id": string_member(&mention, "id"),
+                    "username": username,
+                    "acct": acct,
+                    "url": string_member(&mention, "url")
+                })
+            })
+        })
+        .collect();
+    Value::Array(items)
+}
+
+/// The tags in a status, with the fields the SDK model requires present.
+fn hydrated_tags(post: &Value) -> Value {
+    let items = array_entries(post, "tags")
+        .into_iter()
+        .filter_map(|tag| {
+            tag.as_object().cloned().map(|tag| {
+                let tag = Value::Object(tag);
+                serde_json::json!({
+                    "id": forwarded(&tag, "id", Value::Null),
+                    "name": string_member(&tag, "name"),
+                    "url": string_member(&tag, "url"),
+                    "history": Value::Array(array_entries(&tag, "history")),
+                    "following": forwarded(&tag, "following", Value::Bool(false)),
+                    "statuses_count": forwarded(&tag, "statuses_count", Value::Null),
+                    "following_count": forwarded(&tag, "following_count", Value::Null)
+                })
+            })
+        })
+        .collect();
+    Value::Array(items)
+}
+
+/// The poll in a status, with option titles the SDK's `PollOption` requires.
+fn hydrated_poll(post: &Value) -> Value {
+    let Some(poll) = post.get("poll").filter(|poll| poll.is_object()) else {
+        return Value::Null;
+    };
+    let options: Vec<Value> = array_entries(poll, "options")
+        .into_iter()
+        .filter_map(|option| {
+            option.as_object().cloned().map(|option| {
+                let option = Value::Object(option);
+                serde_json::json!({
+                    "title": string_member(&option, "title"),
+                    "votes_count": forwarded(&option, "votes_count", Value::Null)
+                })
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "id": string_member(poll, "id"),
+        "expires_at": forwarded(poll, "expires_at", Value::Null),
+        "expired": forwarded(poll, "expired", Value::Bool(false)),
+        "multiple": forwarded(poll, "multiple", Value::Bool(false)),
+        "votes_count": forwarded(poll, "votes_count", Value::from(0)),
+        "voters_count": forwarded(poll, "voters_count", Value::Null),
+        "voted": forwarded(poll, "voted", Value::Bool(false)),
+        "own_votes": Value::Array(array_entries(poll, "own_votes")),
+        "options": options,
+        "emojis": Value::Array(array_entries(poll, "emojis"))
+    })
+}
+
+/// One nested status (boost or quote) converted to a complete SDK `Status`.
+///
+/// Forwarding the nested document raw left a partial object that failed the browser's
+/// `Status` decode and dropped the hydrated page; converting it through the same builder,
+/// with its own author when the origin sent one and the outer account otherwise, keeps the
+/// nested post complete.
+fn hydrated_nested_status(value: Option<&Value>, account: &Value) -> Value {
+    let Some(value) = value.filter(|value| value.is_object()) else {
+        return Value::Null;
+    };
+    let nested_account = value
+        .get("account")
+        .filter(|account| account.is_object())
+        .unwrap_or(account);
+    hydrated_status(value, nested_account)
 }
 
 fn hydrated_account(account: &Value) -> Value {
@@ -233,21 +405,34 @@ fn hydrated_account(account: &Value) -> Value {
     let also_known_as = account
         .get("also_known_as")
         .or_else(|| account.get("alsoKnownAs"))
+        .filter(|value| value.is_array())
         .cloned()
         .unwrap_or_else(|| Value::Array(Vec::new()));
+    let fields: Vec<Value> = array_entries(account, "fields")
+        .into_iter()
+        .filter_map(|field| {
+            field.as_object().cloned().map(|field| {
+                let field = Value::Object(field);
+                serde_json::json!({
+                    "name": string_member(&field, "name"),
+                    "value": string_member(&field, "value")
+                })
+            })
+        })
+        .collect();
     serde_json::json!({
-        "id": account.get("id").cloned().unwrap_or(Value::Null),
+        "id": string_member(account, "id"),
         "username": username,
         "acct": acct,
-        "display_name": account.get("display_name").cloned().unwrap_or(Value::Null),
-        "note": account.get("note").cloned().unwrap_or(Value::Null),
-        "url": account.get("url").cloned().unwrap_or(Value::Null),
-        "avatar": account.get("avatar").cloned().unwrap_or(Value::Null),
-        "avatar_meta": forwarded(account, "avatar_meta", Value::Null),
-        "header": account.get("header").cloned().unwrap_or(Value::Null),
-        "header_meta": forwarded(account, "header_meta", Value::Null),
-        "followers_count": account.get("followers_count").cloned().unwrap_or(Value::Null),
-        "following_count": account.get("following_count").cloned().unwrap_or(Value::Null),
+        "display_name": string_member(account, "display_name"),
+        "note": string_member(account, "note"),
+        "url": string_member(account, "url"),
+        "avatar": string_member(account, "avatar"),
+        "avatar_meta": picture_meta(account.get("avatar_meta")),
+        "header": string_member(account, "header"),
+        "header_meta": picture_meta(account.get("header_meta")),
+        "followers_count": forwarded(account, "followers_count", Value::from(0)),
+        "following_count": forwarded(account, "following_count", Value::from(0)),
         "statuses_count": forwarded(account, "statuses_count", Value::from(0)),
         "last_status_at": forwarded(account, "last_status_at", Value::Null),
         "bot": forwarded(account, "bot", Value::Bool(false)),
@@ -258,32 +443,53 @@ fn hydrated_account(account: &Value) -> Value {
         "noindex": forwarded(account, "noindex", Value::Null),
         "moved_to": forwarded(account, "moved_to", Value::Null),
         "also_known_as": also_known_as,
-        "emojis": account.get("emojis").cloned().unwrap_or(Value::Array(Vec::new())),
-        "roles": account.get("roles").cloned().unwrap_or(Value::Array(Vec::new())),
-        "fields": account.get("fields").cloned().unwrap_or(Value::Array(Vec::new()))
+        "emojis": Value::Array(array_entries(account, "emojis")),
+        "roles": Value::Array(array_entries(account, "roles")),
+        "fields": Value::Array(fields)
     })
 }
 
 fn hydrated_status(post: &Value, account: &Value) -> Value {
     let media: Vec<Value> = post
         .get("media")
+        .or_else(|| post.get("media_attachments"))
         .and_then(Value::as_array)
         .map(|items| {
             items
                 .iter()
                 .map(|media| {
+                    let width = media
+                        .get("width")
+                        .or_else(|| media.pointer("/meta/original/width"))
+                        .or_else(|| media.get("meta_width"))
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    let height = media
+                        .get("height")
+                        .or_else(|| media.pointer("/meta/original/height"))
+                        .or_else(|| media.get("meta_height"))
+                        .cloned()
+                        .unwrap_or(Value::Null);
                     serde_json::json!({
                         "id": media
                             .get("id")
                             .and_then(Value::as_str)
                             .or_else(|| media.get("url").and_then(Value::as_str))
                             .unwrap_or_default(),
-                        "type": media.get("kind").and_then(Value::as_str).unwrap_or("unknown"),
-                        "url": media.get("url").cloned().unwrap_or(Value::Null),
-                        "preview_url": media.get("preview_url").cloned().unwrap_or(Value::Null),
-                        "description": media.get("description").cloned().unwrap_or(Value::Null),
+                        "type": media
+                            .get("kind")
+                            .or_else(|| media.get("type"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("unknown"),
+                        "url": forwarded(media, "url", Value::Null),
+                        "preview_url": forwarded(media, "preview_url", Value::Null),
+                        "description": forwarded(media, "description", Value::Null),
                         "blurhash": forwarded(media, "blurhash", Value::Null),
+                        "meta_width": width,
+                        "meta_height": height,
                         "sensitive": forwarded(media, "sensitive", Value::Bool(false)),
+                        "processing_state": forwarded(media, "processing_state", Value::Null),
+                        "processing_progress": forwarded(media, "processing_progress", Value::Null),
                         "meta": {
                             "original": {
                                 "width": media.get("width").cloned().unwrap_or(Value::Null),
@@ -295,37 +501,39 @@ fn hydrated_status(post: &Value, account: &Value) -> Value {
                 .collect()
         })
         .unwrap_or_default();
+    let created_at = post
+        .get("published")
+        .or_else(|| post.get("created_at"))
+        .filter(|value| value.is_string())
+        .cloned()
+        .unwrap_or_else(|| Value::String(String::new()));
     serde_json::json!({
-        "id": post.get("id").cloned().unwrap_or(Value::Null),
-        "created_at": post
-            .get("published")
-            .or_else(|| post.get("created_at"))
-            .cloned()
-            .unwrap_or(Value::Null),
-        "content": post.get("content").cloned().unwrap_or(Value::Null),
-        "url": post.get("url").cloned().unwrap_or(Value::Null),
+        "id": string_member(post, "id"),
+        "created_at": created_at,
+        "content": string_member(post, "content"),
+        "url": forwarded(post, "url", Value::Null),
         "visibility": forwarded(post, "visibility", Value::String("public".to_owned())),
-        "sensitive": post.get("sensitive").cloned().unwrap_or(Value::Bool(false)),
-        "spoiler_text": post.get("spoiler_text").cloned().unwrap_or(Value::Null),
+        "sensitive": forwarded(post, "sensitive", Value::Bool(false)),
+        "spoiler_text": string_member(post, "spoiler_text"),
         "favourites_count": forwarded(post, "favourites_count", Value::from(0)),
         "reblogs_count": forwarded(post, "reblogs_count", Value::from(0)),
-        "replies_count": post.get("replies_count").cloned().unwrap_or(Value::Null),
+        "replies_count": forwarded(post, "replies_count", Value::from(0)),
         "favourited": forwarded(post, "favourited", Value::Bool(false)),
         "reblogged": forwarded(post, "reblogged", Value::Bool(false)),
         "bookmarked": forwarded(post, "bookmarked", Value::Bool(false)),
-        "reblog": forwarded(post, "reblog", Value::Null),
-        "quote": post.get("quote").cloned().unwrap_or(Value::Null),
+        "reblog": hydrated_nested_status(post.get("reblog"), account),
+        "quote": hydrated_nested_status(post.get("quote"), account),
         "in_reply_to_id": forwarded(post, "in_reply_to_id", Value::Null),
         "language": forwarded(post, "language", Value::Null),
         "content_format": forwarded(post, "content_format", Value::Null),
         "content_source": forwarded(post, "content_source", Value::Null),
         "media_attachments": media,
-        "emojis": post.get("emojis").cloned().unwrap_or(Value::Array(Vec::new())),
-        "mentions": forwarded(post, "mentions", Value::Array(Vec::new())),
-        "tags": forwarded(post, "tags", Value::Array(Vec::new())),
-        "card": post.get("card").cloned().unwrap_or(Value::Null),
-        "reactions": post.get("reactions").cloned().unwrap_or(Value::Array(Vec::new())),
-        "poll": forwarded(post, "poll", Value::Null),
+        "emojis": Value::Array(array_entries(post, "emojis")),
+        "mentions": hydrated_mentions(post),
+        "tags": hydrated_tags(post),
+        "card": forwarded(post, "card", Value::Null),
+        "reactions": Value::Array(array_entries(post, "reactions")),
+        "poll": hydrated_poll(post),
         "pinned": forwarded(post, "pinned", Value::Null),
         "edited_at": forwarded(post, "edited_at", Value::Null),
         "account": hydrated_account(account)
