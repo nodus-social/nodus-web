@@ -121,6 +121,10 @@ pub struct SocialMeta {
     pub url: Option<String>,
     /// Open Graph object type: `article`, `profile` or `website`.
     pub kind: &'static str,
+    /// A Discord component-embed JSON payload, when the page carries an image gallery.
+    /// Discord shows up to ten images from its Media Gallery component where plain
+    /// `og:image` tags stop at four.
+    pub discord_component: Option<String>,
 }
 
 /// The default description every page without its own carries.
@@ -1189,6 +1193,16 @@ fn social_meta_html(title: &str, meta: Option<&SocialMeta>) -> String {
         }
     } else {
         out.push_str("<meta name=\"twitter:card\" content=\"summary\">");
+    }
+    if let Some(component) = meta.and_then(|meta| meta.discord_component.as_deref()) {
+        // Discord caps the payload at 3,000 bytes; a payload that would not fit is
+        // dropped so the Open Graph fallback answers instead of a broken embed.
+        if component.len() <= 3000 {
+            out.push_str(&format!(
+                "<script id=\"discord:component-embed\" type=\"application/json\">{}</script>",
+                component.replace("</", "<\\/"),
+            ));
+        }
     }
     if let Some(url) = meta
         .and_then(|meta| meta.url.as_deref())

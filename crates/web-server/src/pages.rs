@@ -1347,12 +1347,40 @@ pub(crate) fn render_public_thread_with_web(
         .clone()
         .filter(|url| !url.trim().is_empty())
         .or_else(|| web_host.map(|host| format!("https://{}{path}", host.trim_end_matches('/'))));
+    let gallery_urls: Vec<String> = if status.sensitive {
+        Vec::new()
+    } else {
+        status
+            .media_attachments
+            .iter()
+            .filter_map(|media| match media.kind {
+                nodus_client_core::model::MediaKind::Image => {
+                    media.url.clone().or_else(|| media.preview_url.clone())
+                }
+                _ => media.preview_url.clone().or_else(|| media.url.clone()),
+            })
+            .filter(|url| !url.trim().is_empty() && url.len() <= 2048)
+            .take(10)
+            .collect()
+    };
+    let discord_component = discord_gallery_component(
+        &meta_title,
+        &meta_description,
+        &gallery_urls,
+        status
+            .media_attachments
+            .iter()
+            .map(|media| media.description.clone().unwrap_or_default())
+            .collect::<Vec<_>>()
+            .as_slice(),
+    );
     let meta = document::SocialMeta {
         title: Some(meta_title),
         description: meta_description,
         images: meta_images,
         url: meta_url,
         kind: "article",
+        discord_component,
     };
     let inner = painted_with_web_host(web_host, Some(host), || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
@@ -1409,6 +1437,63 @@ fn truncate_summary(text: &str, max: usize) -> String {
     }
     cut.push('…');
     cut
+}
+
+/// The Discord component-embed payload for a post with a media gallery.
+///
+/// Discord's Media Gallery component shows up to ten pictures; the container also carries
+/// the author/title line and a trimmed description. The whole document must stay under
+/// 3,000 bytes, so the description is shortened and then dropped, and items are dropped
+/// from the end, until it fits; with no pictures or no fit the payload is `None` and the
+/// Open Graph fallback answers.
+fn discord_gallery_component(
+    title: &str,
+    description: &str,
+    gallery_urls: &[String],
+    descriptions: &[String],
+) -> Option<String> {
+    if gallery_urls.is_empty() {
+        return None;
+    }
+    let build = |heading: &str, note: &str, count: usize| -> Option<String> {
+        let mut components = vec![serde_json::json!({
+            "type": 10,
+            "content": if note.is_empty() { heading.to_owned() } else { format!("{heading}\n{note}") },
+        })];
+        let items: Vec<serde_json::Value> = gallery_urls
+            .iter()
+            .take(count)
+            .enumerate()
+            .map(|(index, url)| {
+                let alt = descriptions
+                    .get(index)
+                    .map(|text| text.trim())
+                    .filter(|text| !text.is_empty());
+                let mut item = serde_json::json!({"media": {"url": url}});
+                if let Some(alt) = alt {
+                    item["description"] = serde_json::json!(truncate_summary(alt, 120));
+                }
+                item
+            })
+            .collect();
+        components.push(serde_json::json!({"type": 12, "items": items}));
+        let value = serde_json::json!({
+            "component": {"type": 17, "accent_color": 5_793_266, "components": components}
+        });
+        let text = serde_json::to_string(&value).ok()?;
+        (text.len() <= 3000).then_some(text)
+    };
+    let heading = format!(
+        "**{}**",
+        truncate_summary(title, 90).replace(['*', '_', '`', '~'], "")
+    );
+    let note = truncate_summary(description, 200);
+    let count = gallery_urls.len();
+    build(&heading, &note, count)
+        .or_else(|| build(&heading, "", count))
+        .or_else(|| build(&heading, "", count.min(4)))
+        .or_else(|| build(&heading, "", count.min(2)))
+        .or_else(|| build(&heading, "", 1))
 }
 
 fn public_card_with_web(
@@ -1496,6 +1581,7 @@ pub(crate) fn render_public_account_with_web(
         images: meta_images,
         url: meta_url,
         kind: "profile",
+        discord_component: None,
     };
     document::page_of_public_meta(assets, &path, &display, &inner, noindex, Some(&meta))
 }
@@ -2727,6 +2813,11 @@ mod painting {
         ] {
             assert!(thread.contains(needle), "missing {needle}: {thread}");
         }
+
+        assert!(
+            thread.contains("id=\"discord:component-embed\"") && thread.contains("\"type\":12"),
+            "a post with media carries a Discord gallery component: {thread}"
+        );
 
         let profile = super::render_public_account_with_web(
             &test_assets(),
