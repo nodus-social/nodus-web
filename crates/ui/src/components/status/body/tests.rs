@@ -273,7 +273,7 @@ fn a_quoted_status_draws_one_sanitized_card_and_never_a_nested_quote() {
         "only one quote level is drawn: {rendered}"
     );
     assert!(
-        rendered.contains("href=\"/status/remote.example/119\""),
+        rendered.contains("href=\"/@bob@remote.example/119\""),
         "{rendered}"
     );
     assert!(rendered.contains("quoted"), "{rendered}");

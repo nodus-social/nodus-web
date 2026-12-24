@@ -1,9 +1,10 @@
 //! In-app addresses for other people's pages.
 //!
-//! Profile links use the handle form readers already know from Mastodon: `/@name` for an
-//! account on this instance and `/@name@server` for one anywhere else. The browser router
-//! and the server both read that form and resolve it to the canonical profile record, so the
-//! link stays on this origin instead of sending the reader to the account's own server.
+//! Profile and status links use the handle form readers already know from Mastodon:
+//! `/@name` and `/@name/{id}` for an account on this instance, and `/@name@server` and
+//! `/@name@server/{id}` for one anywhere else. The browser router and the server both read
+//! that form and resolve it to the canonical record, so the link stays on this origin
+//! instead of sending the reader to the account's own server.
 
 /// The in-app profile path for an account handle.
 ///
@@ -44,20 +45,59 @@ pub fn account_path_for(acct: &str, local_host: Option<&str>) -> String {
     path
 }
 
-/// The in-app path for a status: `/status/{host}/{id}`, or `/status/{id}` with no host.
+/// The in-app path for a status: `/@name@host/{id}` for a remote author and `/@name/{id}`
+/// for a local one.
 ///
-/// The author's handle names their instance when it is remote; a local handle names none, so
-/// the status's own permalink supplies the host when it carries one.
+/// `acct` is the author's handle as the instance returns it: a bare `name` for an account
+/// on this instance and `name@server` for one elsewhere. A leading `@` is decoration, not
+/// part of the handle. When `acct` is empty or names no usable account, the status's own
+/// permalink `url` supplies the instance for the legacy `/status/{host}/{id}` fallback, or
+/// `/status/{id}` when that is unknown too.
 #[must_use]
 pub fn status_path(acct: &str, id: &str, url: Option<&str>) -> String {
-    let host = acct
-        .split_once('@')
-        .map(|(_, host)| host.trim())
+    status_path_for(acct, id, None, url)
+}
+
+/// The in-app status path for `acct`, qualifying a bare local name with `local_host`.
+///
+/// A public page read from `local_host` names that instance so a bare account there keeps
+/// its link on the instance the page came from (`/@name@host/{id}`). Status links on the
+/// reader's own instance pass no host, leaving a local account at `/@name/{id}`.
+#[must_use]
+pub fn status_path_for(
+    acct: &str,
+    id: &str,
+    local_host: Option<&str>,
+    url: Option<&str>,
+) -> String {
+    let id = encode_segment(id.trim());
+    let acct = acct.trim().trim_start_matches('@');
+    let (name, host) = match acct.split_once('@') {
+        Some((name, host)) => (name.trim(), Some(host.trim())),
+        None => (acct.trim(), None),
+    };
+    let host = host
+        .map(|host| host.trim_start_matches('@'))
         .filter(|host| !host.is_empty())
-        .or_else(|| url.and_then(host_of_url));
-    match host {
-        Some(host) => format!("/status/{host}/{}", id.trim()),
-        None => format!("/status/{}", id.trim()),
+        .or_else(|| {
+            local_host
+                .map(|host| host.trim().trim_start_matches('@'))
+                .filter(|host| !host.is_empty())
+        });
+    if !name.is_empty() {
+        let mut path = String::from("/@");
+        path.push_str(&encode_segment(name));
+        if let Some(host) = host {
+            path.push('@');
+            path.push_str(&encode_segment(host));
+        }
+        path.push('/');
+        path.push_str(&id);
+        return path;
+    }
+    match url.and_then(host_of_url).or(host) {
+        Some(host) => format!("/status/{}/{id}", encode_segment(host)),
+        None => format!("/status/{id}"),
     }
 }
 
@@ -112,7 +152,7 @@ fn encode_segment(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{account_path, account_path_for, status_path};
+    use super::{account_path, account_path_for, status_path, status_path_for};
 
     #[test]
     fn local_and_remote_handles_become_mastodon_paths() {
@@ -151,16 +191,42 @@ mod tests {
     }
 
     #[test]
-    fn a_status_keeps_the_host_that_minted_its_id() {
+    fn a_status_uses_the_authors_handle_and_keeps_a_legacy_fallback() {
         assert_eq!(
             status_path("bob@remote.example", "119", None),
-            "/status/remote.example/119"
+            "/@bob@remote.example/119"
         );
         assert_eq!(
             status_path("bob", "119", Some("https://local.example/@bob/119")),
-            "/status/local.example/119"
+            "/@bob/119"
         );
-        assert_eq!(status_path("bob", "119", None), "/status/119");
+        assert_eq!(status_path("bob", "119", None), "/@bob/119");
+        assert_eq!(
+            status_path("", "119", Some("https://remote.example/@bob/119")),
+            "/status/remote.example/119"
+        );
+        assert_eq!(status_path("", "119", None), "/status/119");
+    }
+
+    #[test]
+    fn a_status_handle_and_id_are_encoded_as_path_segments() {
+        assert_eq!(
+            status_path("ada lovelace@example.social", "1/2", None),
+            "/@ada%20lovelace@example.social/1%2F2"
+        );
+    }
+
+    #[test]
+    fn a_status_on_a_public_page_qualifies_only_a_bare_name() {
+        assert_eq!(
+            status_path_for("ada", "119", Some("local.example"), None),
+            "/@ada@local.example/119"
+        );
+        assert_eq!(
+            status_path_for("bob@other.example", "119", Some("local.example"), None),
+            "/@bob@other.example/119"
+        );
+        assert_eq!(status_path_for("ada", "119", Some("  "), None), "/@ada/119");
     }
 
     #[test]

@@ -160,20 +160,23 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
                 }
             };
             // An edit lands on the thread, which shows the new revision; a thread lands on
-            // its first post; a single fresh status has no page of its own, so home.
-            router::navigate(match &editing {
-                Some(id) => Route::Thread {
-                    host: crate::state::bridge::session::remembered_host().unwrap_or_default(),
-                    id: id.clone(),
-                },
-                None => match posted.first() {
-                    Some(status) if posted.len() > 1 => Route::Thread {
-                        host: crate::state::bridge::session::remembered_host().unwrap_or_default(),
-                        id: status.id.clone(),
-                    },
-                    _ => Route::Home,
-                },
-            });
+            // its first post; a single fresh status has no page of its own, so home. The
+            // destination uses the posted status's handle path so the bar keeps it.
+            let target = match &editing {
+                Some(_) => posted.first(),
+                None if posted.len() > 1 => posted.first(),
+                None => None,
+            };
+            if let Some(status) = target {
+                let path = nodus_ui::links::status_path(
+                    &status.account.acct,
+                    &status.id,
+                    status.url.as_deref(),
+                );
+                router::navigate_href(&path);
+            } else {
+                router::navigate(Route::Home);
+            }
             alive.if_alive(|| set_busy.set(false));
         });
     });

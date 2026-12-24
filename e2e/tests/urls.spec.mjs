@@ -1,8 +1,8 @@
 //! Addresses: a handle opens the profile it names, and a shared post keeps its instance.
 //!
-//! The profile links this site writes are handle addresses (`/@name@host`), and a shared
-//! thread link names its host (`/status/{host}/{id}`); the canonical
-//! `/accounts/{host}/{name}` form and pasted `/@name@host/{id}` links have to land too.
+//! The profile and status links this site writes are handle addresses (`/@name@host` and
+//! `/@name@host/{id}`); the canonical `/accounts/{host}/{name}` and legacy
+//! `/status/{host}/{id}` forms have to land too.
 
 import { expect, test } from '@playwright/test'
 
@@ -25,12 +25,12 @@ test('a handle opens the profile it names, through the public read', async ({ pa
   await expect(page.getByText('Ada').first()).toBeVisible()
 
   // The profile's cards must keep the instance the URL named: a hostless `/@ada` or
-  // `/status/100` would point at this origin or lose which instance holds the post.
+  // `/@ada/100` would point at this origin or lose which instance holds the post.
   const card = page.locator('li.card').filter({ hasText: 'Hello from the fixture.' })
   await expect(card.locator('header a').first()).toHaveAttribute('href', `/@ada@${HOST}`)
   await expect(card.locator('header a').last()).toHaveAttribute(
     'href',
-    `/status/${HOST}/100`,
+    `/@ada@${HOST}/100`,
   )
 
   // Following the handle link keeps that handle address in the bar rather than

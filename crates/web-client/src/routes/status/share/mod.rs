@@ -9,9 +9,12 @@ use nodus_client_core::model::Status;
 
 use crate::routes::feed::share;
 use crate::state::alive::Alive;
-use crate::state::bridge::with_sdk;
 
 /// Copies the post's shareable link.
+///
+/// The address is the post's in-app handle path on this origin, built from the author's
+/// `acct` and the status id so a remote post keeps its server (`/@name@server/{id}`) and
+/// a local one stays on this instance (`/@name/{id}`).
 ///
 /// The label changes to "Copied" because a clipboard write is otherwise invisible: the
 /// only feedback a silent success gives is that nothing happened.
@@ -24,16 +27,12 @@ pub(super) fn ShareButton(
     let (copied, set_copied) = signal(false);
 
     let copy = move || {
-        let id = shown.get_untracked().id;
-        // The host is what makes the link work for a reader who is not signed in: the post
-        // is fetched from *that* instance, by them.
-        let Some(host) = with_sdk(|sdk| sdk.state().session.get().map(|session| session.host))
-        else {
-            set_error.set(Some("Sign in to copy a link.".to_owned()));
-            return;
-        };
+        let status = shown.get_untracked();
+        let acct = status.account.acct;
+        let id = status.id;
+        let url = status.url;
         spawn_local(async move {
-            match share::copy_post_link(&host, &id).await {
+            match share::copy_post_link(&acct, &id, url.as_deref()).await {
                 Ok(()) => {
                     set_error.set(None);
                     alive.if_alive(|| set_copied.set(true));

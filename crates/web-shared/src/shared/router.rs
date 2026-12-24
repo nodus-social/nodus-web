@@ -36,7 +36,8 @@ pub enum Route {
     ///
     /// The host is part of the address because an id is local to the instance that issued
     /// it: without the host a link is ambiguous, and a reader who is not signed in cannot
-    /// be told where to look. Empty only for a legacy `/status/{id}` link.
+    /// be told where to look. Empty for a local handle (`/@name/{id}`) or a legacy
+    /// `/status/{id}` link.
     Thread {
         host: String,
         id: String,
@@ -111,10 +112,11 @@ impl Route {
     /// Parses an internal link `href` into its [`Route`] and the address the browser should
     /// show, keeping the query and fragment.
     ///
-    /// A handle address (`/@name`, `/@name@server`, `/@name@server/{id}`) already names the
-    /// screen it opens, so it stays as written instead of being rewritten to the canonical
-    /// `/accounts/{host}/{name}` or `/status/{host}/{id}` form: the address bar keeps the
-    /// link a reader followed. Every other address is canonicalised through [`Route::path`].
+    /// A handle address (`/@name`, `/@name@server`, `/@name/{id}`, `/@name@server/{id}`)
+    /// already names the screen it opens, so it stays as written instead of being rewritten
+    /// to the canonical `/accounts/{host}/{name}` or `/status/{host}/{id}` form: the address
+    /// bar keeps the link a reader followed. Every other address is canonicalised through
+    /// [`Route::path`].
     #[must_use]
     pub fn parse_href(href: &str) -> (Self, String) {
         let split_at = href.find(['?', '#']).unwrap_or(href.len());
@@ -132,9 +134,10 @@ impl Route {
     /// The profile or thread a handle address names, if `path` is one.
     ///
     /// `/@name` and `/@name@host` are how a handle is written everywhere else on the
-    /// network, and `/@name@host/{id}` is what a shared remote-status link looks like.
-    /// They name the same screens the canonical `/accounts/{host}/{name}` and
-    /// `/status/{host}/{id}` do, so a pasted link lands instead of falling home.
+    /// network, and `/@name@host/{id}` is what a shared remote-status link looks like while
+    /// `/@name/{id}` names a local one. They name the same screens the canonical
+    /// `/accounts/{host}/{name}` and `/status/{host}/{id}` do, so a pasted link lands
+    /// instead of falling home.
     fn from_handle_path(path: &str) -> Option<Self> {
         let rest = path.strip_prefix("/@")?;
         let (handle, id) = match rest.split_once('/') {
@@ -235,8 +238,9 @@ impl Route {
             return route;
         }
         if let Some(rest) = trimmed.strip_prefix("/status/") {
-            // `/status/{host}/{id}` is the shareable form; `/status/{id}` stays the
-            // in-session one, because an id alone says nothing about where to read it.
+            // The legacy `/status/{host}/{id}` shareable form stays readable alongside the
+            // handle form, and `/status/{id}` stays the in-session one, because an id alone
+            // says nothing about where to read it.
             if let Some((host, id)) = rest.split_once('/') {
                 if !host.is_empty() && !id.is_empty() {
                     return Self::Thread {
@@ -522,6 +526,16 @@ mod tests {
         let (route, url) = Route::parse_href("/@luxuride");
         assert_eq!(route, Route::Account("luxuride".to_owned()));
         assert_eq!(url, format!("{}/@luxuride", super::BASE));
+
+        let (route, url) = Route::parse_href("/@luxuride/01M7?tab=posts#top");
+        assert_eq!(
+            route,
+            Route::Thread {
+                host: String::new(),
+                id: "01M7".to_owned(),
+            }
+        );
+        assert_eq!(url, format!("{}/@luxuride/01M7?tab=posts#top", super::BASE));
     }
 
     #[test]

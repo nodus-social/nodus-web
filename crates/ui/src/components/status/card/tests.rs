@@ -89,7 +89,7 @@ fn painted_with(status: Status, revealed_init: bool, on_open: Option<Callback<St
             status,
             age: "1h".to_owned(),
             author_path: "/@alice@example.org".to_owned(),
-            thread_path: "/status/example.org/10".to_owned(),
+            thread_path: "/@alice@example.org/10".to_owned(),
             on_navigate: None,
             on_open,
             on_boost: None,

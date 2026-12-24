@@ -113,10 +113,7 @@ fn a_quote_draws_the_author_content_and_a_link_to_the_quoted_post() {
     let html = painted(quoted);
 
     assert!(html.contains("data-quote"), "{html}");
-    assert!(
-        html.contains("href=\"/status/remote.example/119\""),
-        "{html}"
-    );
+    assert!(html.contains("href=\"/@bob@remote.example/119\""), "{html}");
     assert!(html.contains("src=\"https://cdn.test/blob.png\""), "{html}");
     assert!(html.contains("src=\"https://cdn.test/bob.png\""), "{html}");
     assert!(html.contains("Bob"), "{html}");

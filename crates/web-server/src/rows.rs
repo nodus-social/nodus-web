@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
-use nodus_web::shared::handles;
 
 /// One status as markup: who, what, and what can be done with it.
 ///
@@ -40,19 +39,12 @@ pub fn status_card_view(status: &Status, viewer: Option<&str>) -> AnyView {
     card(status, &author_path, &thread_path, viewer, on_open).into_any()
 }
 
-/// Where a card's author and thread live, for the instance this post was read from.
+/// Where a card's author and thread live, on this origin's handle addresses.
 fn paths(status: &Status) -> (String, String) {
     let inner = status.reblog.as_deref().unwrap_or(status);
-    // The account names its instance for a remote author; a local one resolves through
-    // the reader's instance as a bare `@name` path.
-    let host = handles::host_of_acct(&inner.account.acct)
-        .or_else(|| inner.url.as_deref().and_then(handles::host_of_url))
-        .or_else(|| instance_host())
-        .unwrap_or_default()
-        .to_owned();
     (
         nodus_ui::links::account_path(&inner.account.acct),
-        handles::status_path(Some(&host), &inner.id),
+        nodus_ui::links::status_path(&inner.account.acct, &inner.id, inner.url.as_deref()),
     )
 }
 
@@ -62,24 +54,13 @@ pub fn status_card_public(status: &Status, host: &str) -> String {
     painted(
         status,
         &nodus_ui::links::account_path_for(&inner.account.acct, Some(host)),
-        &format!("/status/{host}/{}", inner.id),
+        &nodus_ui::links::status_path_for(
+            &inner.account.acct,
+            &inner.id,
+            Some(host),
+            inner.url.as_deref(),
+        ),
     )
-}
-
-/// The instance this deployment calls itself, when it knows.
-///
-/// A local post's url is its own address, so the host is usually in hand; a post that has
-/// no url yet still links "here", which is this name.
-fn instance_host() -> Option<&'static str> {
-    static NAMED: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    NAMED
-        .get_or_init(|| {
-            std::env::var("NODUS_INSTANCE_HOST")
-                .ok()
-                .map(|host| host.trim().to_owned())
-                .filter(|host| !host.is_empty())
-        })
-        .as_deref()
 }
 
 fn painted(status: &Status, author_path: &str, thread_path: &str) -> String {

@@ -80,7 +80,7 @@ pub fn NotificationsScreen(runtime: Arc<dyn Runtime>, card: CardRenderer) -> imp
     let on_more = Callback::new(move |after: String| load.run(Some(after)));
     let on_open = Callback::new({
         let runtime = Arc::clone(&runtime);
-        move |id: String| runtime.navigate(format!("/status/{id}"))
+        move |path: String| runtime.navigate(path)
     });
     let status_card = Callback::new({
         let card = Arc::clone(&card);

@@ -49,7 +49,8 @@ fn painted_row(
     // from a router: the server's anchors are already working links.
     let inner = status.reblog.as_deref().unwrap_or(&status);
     let author_path = nodus_ui::links::account_path(&inner.account.acct);
-    let thread_path = format!("/status/{}", inner.id);
+    let thread_path =
+        nodus_ui::links::status_path(&inner.account.acct, &inner.id, inner.url.as_deref());
     view! {
         <StatusCard
             status=status

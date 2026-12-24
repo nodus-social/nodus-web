@@ -188,6 +188,10 @@ fn current_url() -> Option<String> {
 
 /// Click handler for internal links: keeps the SPA and the address bar in step.
 ///
+/// The href is the link's own address, so the handle form a card wrote
+/// (`/@name@server/{id}`) stays in the bar instead of being rewritten to a canonical
+/// `/status/...` route path.
+///
 /// `event` is taken by value because that is what Leptos hands a listener; a
 /// borrow would add `&` at every call site and buy nothing.
 ///
@@ -199,7 +203,7 @@ fn current_url() -> Option<String> {
     clippy::needless_pass_by_value,
     reason = "Leptos listeners receive the event by value"
 )]
-pub fn link(event: MouseEvent, to: Route) {
+pub fn link(event: MouseEvent, href: &str) {
     if !is_plain_click(
         event.button(),
         event.meta_key(),
@@ -210,7 +214,7 @@ pub fn link(event: MouseEvent, to: Route) {
         return;
     }
     event.prevent_default();
-    navigate(to);
+    navigate_href(href);
 }
 
 /// The address bar's pathname, or the empty string when there is no `window`.

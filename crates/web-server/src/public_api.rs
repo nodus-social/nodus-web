@@ -167,14 +167,14 @@ enum Read {
 
 /// The response a read may take from this origin's stored row, if any.
 ///
-/// A post is answered for every reader. The id in `/status/{host}/{id}` is the one this
-/// origin minted for the row it copied (`rows.rs`, `status_path(Some(&host), &inner.id)`),
-/// so the peer never had it: relaying it asks an instance for a post that instance never
-/// held. That is wrong in production, not just where a private peer is refused. A token
-/// cannot rescue the relay either, because the reader's home instance resolves the peer's
-/// own numbering, not this origin's. So a signed-in reader is served the stored row, and a
-/// reader who happens to have the post in their home instance sees this origin's public
-/// copy of it.
+/// A post is answered for every reader. The id in `/status/{host}/{id}` (or the handle
+/// address `rows.rs` builds from the status and its author) is the one this origin minted
+/// for the row it copied, so the peer never had it: relaying it asks an instance for a
+/// post that instance never held. That is wrong in production, not just where a private
+/// peer is refused. A token cannot rescue the relay either, because the reader's home
+/// instance resolves the peer's own numbering, not this origin's. So a signed-in reader is
+/// served the stored row, and a reader who happens to have the post in their home instance
+/// sees this origin's public copy of it.
 ///
 /// A profile is answered for a signed-out reader only. A signed-in reader's home instance
 /// resolves the profile by url and answers with their relationship to it, so the relay is

@@ -58,7 +58,7 @@ pub(super) fn card_actions(
     set_error: WriteSignal<Option<String>>,
     alive: Alive,
 ) -> CardActions {
-    let on_reply = Callback::new(move |id: String| router::navigate(super::thread_route(&id)));
+    let on_reply = Callback::new(move |path: String| router::navigate_href(&path));
 
     let on_boost = Callback::new(move |id: String| {
         if busy.get_untracked() {

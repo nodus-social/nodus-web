@@ -159,7 +159,8 @@ pub(crate) fn render_thread_with_style(
     for descendant in &mut context.descendants {
         nodus_ui::html::sanitize_status(descendant);
     }
-    let path = format!("/status/{}", status.id);
+    let path =
+        nodus_ui::links::status_path(&status.account.acct, &status.id, status.url.as_deref());
     let runtime = StaticRuntime::thread(status.clone(), context.clone());
     let inner = painted(|| {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
@@ -1138,7 +1139,12 @@ pub fn render_public_thread(
     for descendant in &mut context.descendants {
         nodus_ui::html::sanitize_status(descendant);
     }
-    let path = format!("/status/{host}/{id}");
+    let path = nodus_ui::links::status_path_for(
+        &status.account.acct,
+        id,
+        Some(host),
+        status.url.as_deref(),
+    );
     let inner = painted(|| {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime: StaticRuntime::thread(status, context),
@@ -2380,6 +2386,60 @@ mod painting {
     }
 
     #[test]
+    fn public_thread_and_profile_link_statuses_by_handle() {
+        let mut ada = test_account("1", "Ada", "Writer of things");
+        ada.acct = "ada".to_owned();
+        let local = test_status("10", "Public post", &ada);
+
+        let thread = super::render_public_thread(
+            &test_assets(),
+            "pages.example",
+            "10",
+            local.clone(),
+            nodus_client_core::model::Context::default(),
+        );
+        assert!(
+            thread.contains("href=\"/@ada@pages.example/10\""),
+            "{thread}"
+        );
+        assert!(thread.contains("href=\"/@ada@pages.example\""), "{thread}");
+        assert!(
+            !thread.contains("href=\"/status/pages.example/10\""),
+            "{thread}"
+        );
+
+        let profile =
+            super::render_public_account(&test_assets(), "pages.example", "1", ada, vec![local]);
+        assert!(
+            profile.contains("href=\"/@ada@pages.example/10\""),
+            "{profile}"
+        );
+
+        let mut bob = test_account("2", "Bob", "Writer of things");
+        bob.acct = "bob@remote.example".to_owned();
+        let remote = test_status("11", "Remote post", &bob);
+        let remote_thread = super::render_public_thread(
+            &test_assets(),
+            "pages.example",
+            "11",
+            remote,
+            nodus_client_core::model::Context::default(),
+        );
+        assert!(
+            remote_thread.contains("href=\"/@bob@remote.example/11\""),
+            "{remote_thread}"
+        );
+        assert!(
+            remote_thread.contains("href=\"/@bob@remote.example\""),
+            "{remote_thread}"
+        );
+        assert!(
+            !remote_thread.contains("href=\"/status/remote.example/11\""),
+            "{remote_thread}"
+        );
+    }
+
+    #[test]
     fn render_thread_and_render_account_emit_nodus_page_islands() {
         let assets = crate::document::Assets {
             script: "/nodus-web.js".to_owned(),
@@ -2500,6 +2560,10 @@ mod painting {
             serde_json::from_str(notif_json).expect("valid notifications island json");
         assert_eq!(notif_island["kind"], "notifications");
         assert_eq!(notif_island["cursor"], "notif-next-42");
+        assert!(
+            notifications_html.contains("href=\"/@alice@example.org/10\""),
+            "the notification status link uses the handle path: {notifications_html}"
+        );
 
         let conversations_html = super::render_conversations_with_style(
             &assets,

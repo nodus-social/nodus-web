@@ -134,7 +134,8 @@ pub fn Results(
 /// forward it would have to invent one.
 fn read_only_card(status: Status, age: String) -> AnyView {
     let author_path = nodus_ui::links::account_path(&status.account.acct);
-    let thread_path = format!("/status/{}", status.id);
+    let thread_path =
+        nodus_ui::links::status_path(&status.account.acct, &status.id, status.url.as_deref());
 
     StatusCard(StatusCardProps {
         status,

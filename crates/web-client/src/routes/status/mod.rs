@@ -25,17 +25,6 @@ mod share;
 use body::StatusBody;
 use footer::CardActions;
 
-/// The route to one status, host included.
-///
-/// A thread link is also a shareable link, so the host travels with the id: a link the app
-/// builds itself must not be the one link it cannot read back.
-pub(super) fn thread_route(id: &str) -> Route {
-    Route::Thread {
-        host: crate::state::bridge::session::remembered_host().unwrap_or_default(),
-        id: id.to_owned(),
-    }
-}
-
 /// Whether the thread route has this status open.
 ///
 /// The card for the post the page is already showing must not advertise opening it again.
@@ -46,9 +35,9 @@ fn is_open_status(route: &Route, id: &str) -> bool {
 
 /// The instance a public page's address names, if it names one.
 ///
-/// Both the canonical `/status/{host}/{id}` and `/accounts/{host}/{name}` addresses and
-/// the handle forms `/@name@host` and `/@name@host/{id}` parse to a route carrying the
-/// host, so the router decides what this page was read from rather than a second prefix
+/// The handle forms `/@name@host` and `/@name@host/{id}` (as well as the legacy
+/// `/status/{host}/{id}` and `/accounts/{host}/{name}` addresses) parse to a route carrying
+/// the host, so the router decides what this page was read from rather than a second prefix
 /// check here.
 fn host_of_public_path(path: &str) -> Option<String> {
     match Route::from_path(path) {
@@ -106,27 +95,27 @@ pub fn StatusCard(status: Status) -> impl IntoView {
     // anchor on every action, and the browser would lose focus on the link.
     let signed_in = crate::state::bridge::with_sdk(|sdk| sdk.state().session.get()).is_some();
     let age = super::format::relative_time(&header.created_at);
-    let (author_path, thread_path) = if signed_in {
-        // A profile link stays on this origin as a handle path; a remote account carries
-        // its own server, and a local one resolves through the session's instance.
-        (
+    let public_host = (!signed_in).then(public_host).flatten();
+    let (author_path, thread_path) = match public_host.as_deref() {
+        // A public page keeps links on the instance the address named.
+        Some(host) => (
+            nodus_ui::links::account_path_for(&header.account.acct, Some(host)),
+            nodus_ui::links::status_path_for(
+                &header.account.acct,
+                &header.id,
+                Some(host),
+                header.url.as_deref(),
+            ),
+        ),
+        // A profile and status link stays on this origin as a handle path.
+        None => (
             nodus_ui::links::account_path(&header.account.acct),
-            thread_route(&header.id).path(),
-        )
-    } else if let Some(host) = public_host() {
-        (
-            nodus_ui::links::account_path_for(&header.account.acct, Some(&host)),
-            format!("/status/{host}/{}", header.id),
-        )
-    } else {
-        (
-            nodus_ui::links::account_path(&header.account.acct),
-            thread_route(&header.id).path(),
-        )
+            nodus_ui::links::status_path(&header.account.acct, &header.id, header.url.as_deref()),
+        ),
     };
     let thread_path = StoredValue::new(thread_path);
-    // `navigate_href` keeps a handle address (`/@name@server`) in the bar instead of
-    // rewriting it to the canonical `/accounts/...` spelling.
+    // `navigate_href` keeps a handle address (`/@name@server`, `/@name@server/{id}`) in the
+    // bar instead of rewriting it to the canonical `/accounts/...` or `/status/...` spelling.
     let navigate = Callback::new(move |path: String| router::navigate_href(&path));
     // Which dialect the session speaks decides which verbs the row may draw: a Misskey
     // server answers neither a boost nor a bookmark, so offering one would be offering a
@@ -184,7 +173,7 @@ pub fn StatusCard(status: Status) -> impl IntoView {
                             if event.default_prevented() || inside_control(event.target()) {
                                 return;
                             }
-                            router::link(event, Route::from_path(&path));
+                            router::link(event, &path);
                         }
                     }
                     on:keydown={
@@ -197,7 +186,7 @@ pub fn StatusCard(status: Status) -> impl IntoView {
                                 return;
                             }
                             event.prevent_default();
-                            router::navigate(Route::from_path(&path));
+                            router::navigate_href(&path);
                         }
                     }
                 >

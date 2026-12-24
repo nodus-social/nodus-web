@@ -37,16 +37,18 @@ pub(crate) async fn copy_profile_link(host: &str, acct: &str) -> Result<(), Stri
 
 /// Copies a link to one post.
 ///
-/// The link names the *instance* and points at `/s/…`, the server-rendered page, not at
-/// the app route. A chat client fetching the app route gets an empty shell — no `og:` tags,
-/// no preview — while `/s/…` describes the post to a crawler and shows it to a person.
-pub(crate) async fn copy_post_link(host: &str, id: &str) -> Result<(), String> {
+/// The link is the app's own handle address on this origin (`/@name@server/{id}`, or
+/// `/@name/{id}` for a local author), built by [`nodus_ui::links::status_path`] from the
+/// status author and id. It opens the same thread the cards link to, and keeps the handle
+/// form in the address bar instead of sending the reader to a canonical spelling.
+pub(crate) async fn copy_post_link(acct: &str, id: &str, url: Option<&str>) -> Result<(), String> {
     let origin = web_sys::window()
         .ok_or_else(|| "This browser has no window.".to_owned())?
         .location()
         .origin()
         .map_err(|_| "This browser cannot build a link.".to_owned())?;
-    write_clipboard(&format!("{origin}/s/{host}/{id}")).await
+    let path = nodus_ui::links::status_path(acct, id, url);
+    write_clipboard(&format!("{origin}{path}")).await
 }
 
 /// The one place that touches the clipboard.

@@ -169,10 +169,7 @@ fn a_thread_post_with_a_quote_draws_the_quoted_post_once() {
         1,
         "a quote is drawn one level deep: {html}"
     );
-    assert!(
-        html.contains("href=\"/status/remote.example/119\""),
-        "{html}"
-    );
+    assert!(html.contains("href=\"/@bob@remote.example/119\""), "{html}");
     assert!(html.contains("quoted"), "{html}");
     assert!(html.contains("src=\"https://cdn.test/wave.png\""), "{html}");
     assert!(html.contains("nodus-status-body"), "{html}");

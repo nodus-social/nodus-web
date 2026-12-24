@@ -778,6 +778,18 @@ mod canonical_tests {
             );
         }
     }
+
+    #[test]
+    fn legacy_status_paths_still_parse_to_the_same_thread() {
+        assert_eq!(
+            Route::from_path("/status/remote.test/123"),
+            Route::from_path("/@ada@remote.test/123")
+        );
+        assert_eq!(
+            Route::from_path("/status/123"),
+            Route::from_path("/@ada/123")
+        );
+    }
 }
 
 /// A server render is one pass over a finished tree: nothing reads a signal after it, so a

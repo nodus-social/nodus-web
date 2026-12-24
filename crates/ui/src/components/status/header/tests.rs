@@ -63,7 +63,7 @@ fn render(status: Status) -> String {
             status,
             age: "1h".to_owned(),
             author_path: "/@alice@example.org".to_owned(),
-            thread_path: "/status/1".to_owned(),
+            thread_path: "/@alice@example.org/1".to_owned(),
             on_navigate: None,
         })
         .to_html()

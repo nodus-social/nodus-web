@@ -277,7 +277,11 @@ fn NoticeRow(
                 })}
 
                 {status.map(|status| {
-                    let href = format!("/status/{}", status.id);
+                    let href = nodus_ui::links::status_path(
+                        &status.account.acct,
+                        &status.id,
+                        status.url.as_deref(),
+                    );
                     view! {
                         <a
                             class="link link-hover text-xs opacity-70"

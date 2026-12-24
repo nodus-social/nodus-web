@@ -141,8 +141,9 @@ fn status_item(status: Status) -> SidebarItem {
     } else {
         preview
     };
-    // A post is read on this origin's thread route, not on whatever instance minted it.
-    let href = format!("/status/{}", status.id);
+    // A post is read at its handle address on this origin, keeping its author's instance.
+    let href =
+        nodus_ui::links::status_path(&status.account.acct, &status.id, status.url.as_deref());
     let mut item = SidebarItem::new(label, format!("@{}", status.account.acct), href);
     if !status.account.avatar.is_empty() {
         item = item.with_picture(status.account.avatar.clone());
@@ -170,7 +171,9 @@ fn notification_item(notification: Notification) -> SidebarItem {
         .unwrap_or_else(|| verb.to_owned());
     let href = notification.status.as_ref().map_or_else(
         || "/notifications".to_owned(),
-        |status| format!("/status/{}", status.id),
+        |status| {
+            nodus_ui::links::status_path(&status.account.acct, &status.id, status.url.as_deref())
+        },
     );
     let mut item = SidebarItem::new(label, format!("{who} {verb}"), href);
     if !notification.account.avatar.is_empty() {

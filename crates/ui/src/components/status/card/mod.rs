@@ -25,8 +25,9 @@ mod tests;
 
 /// A status card: who wrote it, what it says, and what can be done with it.
 ///
-/// Every callback takes the status id; on the server all of them are absent, so the verbs
-/// keep their boxes and drop only their affordance.
+/// The verbs take the status id; the open and reply callbacks take the post's thread
+/// path, because the address bar keeps the handle address it was given. On the server all
+/// callbacks are absent, so the verbs keep their boxes and drop only their affordance.
 #[component]
 pub fn StatusCard(
     /// The status to draw, boost wrapper or not.
@@ -40,7 +41,8 @@ pub fn StatusCard(
     /// Follows an address in the header.
     #[prop(optional)]
     on_navigate: Option<Callback<String>>,
-    /// Opens the post from the body; absent when the body is static and draws plain.
+    /// Opens the post from the body, with its thread path; absent when the body is static
+    /// and draws plain.
     #[prop(optional)]
     on_open: Option<Callback<String>>,
     /// Boosts, or undoes the boost; absent when the instance has no boost verb.
@@ -56,7 +58,7 @@ pub fn StatusCard(
     /// Bookmarks, or removes the bookmark.
     #[prop(optional_no_strip)]
     on_bookmark: Option<Callback<String>>,
-    /// Opens the thread from the action row.
+    /// Opens the thread from the action row, with its thread path.
     #[prop(optional_no_strip)]
     on_reply: Option<Callback<String>>,
     /// The client's own controls, drawn where the menu sits.
@@ -103,7 +105,7 @@ pub fn StatusCard(
         Some(reblog) => *reblog,
         None => status,
     };
-    let id = StoredValue::new(inner.id.clone());
+    let open_path = StoredValue::new(thread_path.clone());
     let edited = inner.edited_at.is_some();
     // Stored for the same reason `NotificationCard` stores its slots: the body of the card is
     // built once, and a captured `ChildrenFn` would have to be cloned out of a `Fn` closure.
@@ -147,7 +149,7 @@ pub fn StatusCard(
                                         role="link"
                                         tabindex="0"
                                         on:click=move |_| {
-                                            on_open.run(id.get_value());
+                                            on_open.run(open_path.get_value());
                                         }
                                         on:keydown=move |event| {
                                             if event.key() != "Enter" && event.key() != " " {
@@ -157,7 +159,7 @@ pub fn StatusCard(
                                                 return;
                                             }
                                             event.prevent_default();
-                                            on_open.run(id.get_value());
+                                            on_open.run(open_path.get_value());
                                         }
                                     >
                                         {content}

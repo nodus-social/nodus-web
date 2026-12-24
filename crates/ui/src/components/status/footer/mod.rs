@@ -19,7 +19,9 @@ pub use reactions::{PALETTE, ReactionRow, ReactionTally};
 
 /// Counts and the actions a reader can take on a status.
 ///
-/// Each callback receives the status id; on the server every one of them is absent.
+/// The verb callbacks receive the status id; the reply callback receives the post's thread
+/// path, so the router keeps the handle address it was given. On the server every callback
+/// is absent.
 #[component]
 #[expect(
     clippy::needless_pass_by_value,
@@ -30,10 +32,10 @@ pub fn StatusFooter(
     status: Status,
     /// Whether the status was edited after it was posted.
     edited: bool,
-    /// Where the post's own page lives, when it is not the local `/status/{id}`.
+    /// Where the post's own page lives; defaults to the status's handle path.
     #[prop(optional, into)]
     thread_path: Option<String>,
-    /// Opens the thread.
+    /// Opens the thread, with its thread path.
     #[prop(optional)]
     on_reply: Option<Callback<String>>,
     /// Boosts, or undoes the boost.
@@ -71,7 +73,10 @@ pub fn StatusFooter(
     // value would make the first handler `FnOnce`, and a stored value is `Copy`. The slots
     // are stored for the same reason `NotificationCard` stores its own.
     let target = StoredValue::new(status.id.clone());
-    let thread = thread_path.unwrap_or_else(|| format!("/status/{}", status.id));
+    let thread = thread_path.unwrap_or_else(|| {
+        crate::links::status_path(&status.account.acct, &status.id, status.url.as_deref())
+    });
+    let reply_path = StoredValue::new(thread.clone());
     let before = StoredValue::new(before_verbs);
     let after = StoredValue::new(after_verbs);
 
@@ -84,7 +89,7 @@ pub fn StatusFooter(
                     href=thread
                     title="Reply to this post"
                     aria-label="Reply to this post"
-                    on:click=move |event| follow_reply(&event, target, on_reply)
+                    on:click=move |event| follow_reply(&event, reply_path, on_reply)
                 >
                     <Icon icon=Icon::Reply/>
                     <span class="ml-1 hidden sm:inline">"Reply"</span>
@@ -152,7 +157,7 @@ pub fn StatusFooter(
 /// `prevent_default`.
 fn follow_reply(
     event: &leptos::ev::MouseEvent,
-    id: StoredValue<String>,
+    path: StoredValue<String>,
     on_reply: Option<Callback<String>>,
 ) {
     #[cfg(not(target_arch = "wasm32"))]
@@ -160,7 +165,7 @@ fn follow_reply(
     if let Some(on_reply) = on_reply {
         #[cfg(target_arch = "wasm32")]
         event.prevent_default();
-        on_reply.run(id.get_value());
+        on_reply.run(path.get_value());
     }
 }
 

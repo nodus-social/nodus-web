@@ -72,7 +72,7 @@ fn a_post_card_links_the_author_by_handle_and_never_to_the_remote_profile() {
     assert!(!html.contains("https://remote.example"), "{html}");
     assert!(!html.contains("/accounts/"), "{html}");
     assert!(
-        html.contains("href=\"/status/remote.example/10\""),
+        html.contains("href=\"/@alice@remote.example/10\""),
         "{html}"
     );
 }
@@ -81,6 +81,7 @@ fn a_post_card_links_the_author_by_handle_and_never_to_the_remote_profile() {
 fn a_bare_author_handle_is_qualified_with_the_posts_instance() {
     let html = render(post_item("ada", "local.example"));
     assert!(html.contains("href=\"/@ada@local.example\""), "{html}");
+    assert!(html.contains("href=\"/@ada@local.example/10\""), "{html}");
     assert!(!html.contains("/accounts/"), "{html}");
 }
 

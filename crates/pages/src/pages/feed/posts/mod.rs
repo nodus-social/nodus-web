@@ -49,7 +49,12 @@ pub fn PostCard(
     // there rather than using the remote profile URL.
     let author_path =
         nodus_ui::links::account_path_for(&item.account_acct, Some(item.instance_host.as_str()));
-    let thread_path = format!("/status/{}/{}", item.instance_host, item.status_remote_id);
+    let thread_path = nodus_ui::links::status_path_for(
+        &item.account_acct,
+        &item.status_remote_id,
+        Some(item.instance_host.as_str()),
+        Some(item.url.as_str()),
+    );
     let open_media = on_open_media.unwrap_or_else(|| Callback::new(|_| ()));
 
     view! {
