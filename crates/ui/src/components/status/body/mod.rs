@@ -8,7 +8,8 @@
 //!
 //! Both paints share the same allowlist sanitiser ([`crate::html::prepared`]) so status
 //! bodies and translations are sanitised and custom emoji are expanded in text nodes before
-//! `inner_html` is set.
+//! `inner_html` is set. The sanitised body carries the shared `nodus-status-body` class so
+//! the theme can style its links without reaching the rest of the interface.
 
 use leptos::prelude::*;
 use nodus_client_core::model::{MediaAttachment, Status};
@@ -222,14 +223,14 @@ pub fn StatusBody(
                     // painted inside a `<p>`: the parser would close that paragraph at the
                     // first block child, hoist the text out of the span, and a hydrated
                     // client would then look for the next marker beside the hoisted node.
-                    <div class="mt-2 whitespace-pre-line text-sm leading-relaxed">
+                    <div class="nodus-status-body mt-2 whitespace-pre-line text-sm leading-relaxed">
                         <span inner_html=move || body_html.with_value(|html| html())></span>
                     </div>
                 </Show>
             </div>
         </Show>
         <Show when=move || !warned>
-            <div class="whitespace-pre-line text-sm leading-relaxed">
+            <div class="nodus-status-body whitespace-pre-line text-sm leading-relaxed">
                 <span inner_html=move || body_html.with_value(|html| html())></span>
             </div>
             {translate::control(

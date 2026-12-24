@@ -8,8 +8,9 @@
 //! client adds under it — so a paint cannot assemble three of them and forget the fourth.
 //! What separates the paints is the press target around the body: on the client a press opens
 //! the post unless it landed on something that owns its own click, and knowing that is
-//! `web-sys`. The client therefore supplies its own wrapped body through `body`, and the
-//! wrapper this component draws is the server's, where there is nothing to press.
+//! `web-sys`. The client therefore supplies its own wrapped body through `body`; a card this
+//! component wraps itself only becomes a press target when `on_open` is present, so a static
+//! paint draws the body plain rather than offering an affordance with nothing behind it.
 
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
@@ -39,7 +40,7 @@ pub fn StatusCard(
     /// Follows an address in the header.
     #[prop(optional)]
     on_navigate: Option<Callback<String>>,
-    /// Opens the post from the body.
+    /// Opens the post from the body; absent when the body is static and draws plain.
     #[prop(optional)]
     on_open: Option<Callback<String>>,
     /// Boosts, or undoes the boost; absent when the instance has no boost verb.
@@ -125,45 +126,47 @@ pub fn StatusCard(
 
                 // The whole body opens the post: reading it in place is the point of a
                 // timeline, and reaching for the timestamp to do it is a second step nobody
-                // wants.
+                // wants. Without a callback there is nothing to open, so the body is a plain
+                // wrapper and does not advertise a press.
                 {body.with_value(|body| {
                     body.as_ref().map_or_else(
                         || {
-                            view! {
-                                <div
-                                    class="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                    role="link"
-                                    tabindex="0"
-                                    on:click=move |_| {
-                                        if let Some(on_open) = on_open {
+                            let content = StatusBody(StatusBodyProps {
+                                status: inner.clone(),
+                                on_open_media,
+                                on_open_quote: None,
+                                on_vote,
+                                interactive,
+                                revealed_init,
+                                target_language: "en".to_owned(),
+                            });
+                            if let Some(on_open) = on_open {
+                                view! {
+                                    <div
+                                        class="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                        role="link"
+                                        tabindex="0"
+                                        on:click=move |_| {
                                             on_open.run(id.get_value());
                                         }
-                                    }
-                                    on:keydown=move |event| {
-                                        if event.key() != "Enter" && event.key() != " " {
-                                            return;
-                                        }
-                                        if key_from_control(&event) {
-                                            return;
-                                        }
-                                        event.prevent_default();
-                                        if let Some(on_open) = on_open {
+                                        on:keydown=move |event| {
+                                            if event.key() != "Enter" && event.key() != " " {
+                                                return;
+                                            }
+                                            if key_from_control(&event) {
+                                                return;
+                                            }
+                                            event.prevent_default();
                                             on_open.run(id.get_value());
                                         }
-                                    }
-                                >
-                                    {StatusBody(StatusBodyProps {
-                                        status: inner.clone(),
-                                        on_open_media,
-                                        on_open_quote: None,
-                                        on_vote,
-                                        interactive,
-                                        revealed_init,
-                                        target_language: "en".to_owned(),
-                                    })}
-                                </div>
+                                    >
+                                        {content}
+                                    </div>
+                                }
+                                .into_any()
+                            } else {
+                                view! { <div>{content}</div> }.into_any()
                             }
-                            .into_any()
                         },
                         |children| children(),
                     )

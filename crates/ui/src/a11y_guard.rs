@@ -185,6 +185,30 @@ fn the_theme_has_high_contrast_and_forced_colours_branches() {
     );
 }
 
+/// Status bodies are sanitized remote HTML: their links carry no classes we chose, so the
+/// shared body class is the only scope that can restyle them without reaching UI anchors.
+#[test]
+fn status_body_links_are_styled_by_the_shared_theme() {
+    let theme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../web-shared/style/theme.css");
+    let css = fs::read_to_string(&theme).expect("theme.css is part of the workspace");
+    let rule = css
+        .split_once(".nodus-status-body a {")
+        .and_then(|(_, rest)| rest.split_once('}'))
+        .map(|(rule, _)| rule)
+        .expect("a scoped link rule for status bodies");
+    for property in [
+        "color: var(--color-primary)",
+        "cursor: pointer",
+        "text-decoration: underline",
+        "text-underline-offset",
+    ] {
+        assert!(
+            rule.contains(property),
+            "status links must declare {property}, got: {rule}"
+        );
+    }
+}
+
 fn assert_clean(rule: &str, violations: &[String]) {
     assert!(
         violations.is_empty(),

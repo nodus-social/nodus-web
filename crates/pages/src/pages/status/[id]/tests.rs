@@ -133,6 +133,20 @@ fn a_thread_post_without_a_quote_draws_no_quote_card() {
 }
 
 #[test]
+fn a_read_only_thread_card_offers_no_press_target() {
+    let html = render_thread(status(
+        "1",
+        "<p><a href=\"https://example.com/post\">link</a></p>",
+        Vec::new(),
+    ));
+
+    assert!(!html.contains("cursor-pointer"), "{html}");
+    assert!(!html.contains("role=\"link\""), "{html}");
+    assert!(!html.contains("tabindex=\"0\""), "{html}");
+    assert!(html.contains("nodus-status-body"), "{html}");
+}
+
+#[test]
 fn a_thread_post_with_a_quote_draws_the_quoted_post_once() {
     let mut nested = status("118", "<p>deeply nested secret</p>", Vec::new());
     nested.id = "118".to_owned();
@@ -161,5 +175,6 @@ fn a_thread_post_with_a_quote_draws_the_quoted_post_once() {
     );
     assert!(html.contains("quoted"), "{html}");
     assert!(html.contains("src=\"https://cdn.test/wave.png\""), "{html}");
+    assert!(html.contains("nodus-status-body"), "{html}");
     assert!(!html.contains("deeply nested secret"), "{html}");
 }

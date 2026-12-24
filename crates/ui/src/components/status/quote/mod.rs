@@ -118,7 +118,7 @@ pub fn QuoteCard(
             {has_content
                 .then(|| {
                     view! {
-                        <div class="mt-2 whitespace-pre-line text-sm leading-relaxed">
+                        <div class="nodus-status-body mt-2 whitespace-pre-line text-sm leading-relaxed">
                             <span inner_html=content_html></span>
                         </div>
                     }

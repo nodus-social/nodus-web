@@ -1,6 +1,6 @@
 //! The shared card's SSR sensitive-media contract, used by feed, profile and public paints.
 
-use leptos::prelude::{Owner, RenderHtml as _};
+use leptos::prelude::{Callback, Owner, RenderHtml as _};
 use nodus_client_core::model::{Account, MediaAttachment, MediaKind, Status, Visibility};
 
 use super::{StatusCard, StatusCardProps};
@@ -47,11 +47,11 @@ fn attachment(id: &str, sensitive: bool) -> MediaAttachment {
     }
 }
 
-fn status(media: Vec<MediaAttachment>) -> Status {
+fn status_with(content: &str, media: Vec<MediaAttachment>) -> Status {
     Status {
         id: "10".to_owned(),
         created_at: "2026-01-01T00:00:00Z".to_owned(),
-        content: "<p>hello</p>".to_owned(),
+        content: content.to_owned(),
         visibility: Visibility::Public,
         account: account(),
         favourites_count: 0,
@@ -79,7 +79,11 @@ fn status(media: Vec<MediaAttachment>) -> Status {
     }
 }
 
-fn painted(status: Status, revealed_init: bool) -> String {
+fn status(media: Vec<MediaAttachment>) -> Status {
+    status_with("<p>hello</p>", media)
+}
+
+fn painted_with(status: Status, revealed_init: bool, on_open: Option<Callback<String>>) -> String {
     Owner::new().with(|| {
         StatusCard(StatusCardProps {
             status,
@@ -87,7 +91,7 @@ fn painted(status: Status, revealed_init: bool) -> String {
             author_path: "/@alice@example.org".to_owned(),
             thread_path: "/status/example.org/10".to_owned(),
             on_navigate: None,
-            on_open: None,
+            on_open,
             on_boost: None,
             on_favourite: None,
             on_bookmark: None,
@@ -134,4 +138,56 @@ fn the_shared_card_gates_sensitive_media_and_caps_the_fourth_tile() {
     assert!(!shown.contains("Sensitive content"), "{shown}");
     assert!(!shown.contains("filter: blur(18px)"), "{shown}");
     assert!(shown.contains("+1"), "{shown}");
+}
+
+fn painted(status: Status, revealed_init: bool) -> String {
+    painted_with(status, revealed_init, None)
+}
+
+#[test]
+fn a_static_card_draws_no_press_target() {
+    let html = painted(status_with("<p>plain</p>", Vec::new()), false);
+
+    assert!(!html.contains("cursor-pointer"), "{html}");
+    assert!(!html.contains("role=\"link\""), "{html}");
+    assert!(!html.contains("tabindex=\"0\""), "{html}");
+}
+
+#[test]
+fn a_card_with_on_open_wraps_the_body_as_a_link() {
+    let html = painted_with(
+        status_with("<p>plain</p>", Vec::new()),
+        false,
+        Some(Callback::new(|_| ())),
+    );
+
+    assert!(html.contains("cursor-pointer"), "{html}");
+    assert!(html.contains("role=\"link\""), "{html}");
+    assert!(html.contains("tabindex=\"0\""), "{html}");
+}
+
+#[test]
+fn the_body_and_quote_content_carry_the_link_styling_class() {
+    let mut post = status_with(
+        "<p><a href=\"https://example.org/post\">external</a> \
+         <a href=\"/@bob\">@bob</a> <a href=\"/tags/rust\">#rust</a></p>",
+        Vec::new(),
+    );
+    let mut quote = status_with(
+        "<p><a href=\"https://example.org/quote\">quoted</a></p>",
+        Vec::new(),
+    );
+    quote.id = "2".to_owned();
+    post.quote = Some(Box::new(quote));
+
+    let html = painted(post, false);
+
+    assert_eq!(html.matches("nodus-status-body").count(), 2, "{html}");
+    assert!(html.contains("href=\"https://example.org/post\""), "{html}");
+    assert!(html.contains("href=\"/@bob\""), "{html}");
+    assert!(html.contains("href=\"/tags/rust\""), "{html}");
+    assert!(
+        html.contains("href=\"https://example.org/quote\""),
+        "{html}"
+    );
 }

@@ -36,6 +36,14 @@ pub(super) fn thread_route(id: &str) -> Route {
     }
 }
 
+/// Whether the thread route has this status open.
+///
+/// The card for the post the page is already showing must not advertise opening it again.
+/// A boost is drawn as the boosted post, so the id compared is the one under the wrapper.
+fn is_open_status(route: &Route, id: &str) -> bool {
+    matches!(route, Route::Thread { id: thread_id, .. } if thread_id == id)
+}
+
 /// The instance a public page's address names, if it names one.
 ///
 /// Both the canonical `/status/{host}/{id}` and `/accounts/{host}/{name}` addresses and
@@ -151,41 +159,53 @@ pub fn StatusCard(status: Status) -> impl IntoView {
     // The whole body opens the post: reading it in place is the point of a timeline, and
     // reaching for the timestamp to do it is a second step nobody wants. Links inside the
     // body keep their own destination — the delegated listener already knows a prevented
-    // click when it sees one.
+    // click when it sees one. The post the thread route already has open is the exception:
+    // its body is plain content, with no link role, tab stop or press handler to promise an
+    // opening that has already happened.
+    let open_id = header.id.clone();
     let body: ChildrenFn = Arc::new(move || {
         let path = thread_path.get_value();
-        view! {
-            <div
-                class="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                role="link"
-                tabindex="0"
-                on:click={
-                    let path = path.clone();
-                    move |event: web_sys::MouseEvent| {
-                        if event.default_prevented() || inside_control(event.target()) {
-                            return;
+        if is_open_status(&router::route().get(), &open_id) {
+            view! {
+                <div>
+                    <StatusBody shown=shown set_shown=set_shown/>
+                </div>
+            }
+            .into_any()
+        } else {
+            view! {
+                <div
+                    class="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    role="link"
+                    tabindex="0"
+                    on:click={
+                        let path = path.clone();
+                        move |event: web_sys::MouseEvent| {
+                            if event.default_prevented() || inside_control(event.target()) {
+                                return;
+                            }
+                            router::link(event, Route::from_path(&path));
                         }
-                        router::link(event, Route::from_path(&path));
                     }
-                }
-                on:keydown={
-                    let path = path.clone();
-                    move |event: web_sys::KeyboardEvent| {
-                        if event.key() != "Enter" && event.key() != " " {
-                            return;
+                    on:keydown={
+                        let path = path.clone();
+                        move |event: web_sys::KeyboardEvent| {
+                            if event.key() != "Enter" && event.key() != " " {
+                                return;
+                            }
+                            if inside_control(event.target()) {
+                                return;
+                            }
+                            event.prevent_default();
+                            router::navigate(Route::from_path(&path));
                         }
-                        if inside_control(event.target()) {
-                            return;
-                        }
-                        event.prevent_default();
-                        router::navigate(Route::from_path(&path));
                     }
-                }
-            >
-                <StatusBody shown=shown set_shown=set_shown/>
-            </div>
+                >
+                    <StatusBody shown=shown set_shown=set_shown/>
+                </div>
+            }
+            .into_any()
         }
-        .into_any()
     });
 
     // A refused verb arrives after the row is drawn, so its message is the card's, not the
@@ -262,7 +282,27 @@ fn inside_control(target: Option<web_sys::EventTarget>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::host_of_public_path;
+    use super::{host_of_public_path, is_open_status};
+    use crate::router::Route;
+
+    #[test]
+    fn only_the_thread_route_for_this_post_is_open() {
+        let open = Route::Thread {
+            host: "stub.instance".to_owned(),
+            id: "100".to_owned(),
+        };
+        assert!(is_open_status(&open, "100"));
+        assert!(!is_open_status(&open, "101"));
+        assert!(is_open_status(
+            &Route::Thread {
+                host: String::new(),
+                id: "100".to_owned(),
+            },
+            "100"
+        ));
+        assert!(!is_open_status(&Route::Home, "100"));
+        assert!(!is_open_status(&Route::Account("ada".to_owned()), "100"));
+    }
 
     #[test]
     fn a_public_page_names_its_host_in_every_address_form() {

@@ -1530,11 +1530,29 @@ mod tests {
 
         assert!(
             html.contains(
-                "class=\"whitespace-pre-line text-sm leading-relaxed\"><span><p>one</p><p>two</p>"
+                "class=\"nodus-status-body whitespace-pre-line text-sm leading-relaxed\"><span><p>one</p><p>two</p>"
             ),
             "{html}"
         );
         assert!(!html.contains("<p class=\"whitespace-pre-line"), "{html}");
+    }
+
+    /// A server paint has no client press target: the body must stay plain instead of
+    /// offering a pointer cursor or a link role that opens nothing.
+    #[test]
+    fn a_static_card_is_not_a_press_target() {
+        let status = status_by("ada@example.org", "Ada", "<p>one</p>");
+
+        for html in [
+            crate::rows::status_card(&status),
+            crate::rows::status_card_public(&status, "example.org"),
+            Owner::new().with(|| crate::rows::status_card_view(&status, None).to_html()),
+        ] {
+            assert!(!html.contains("cursor-pointer"), "{html}");
+            assert!(!html.contains("role=\"link\""), "{html}");
+            assert!(!html.contains("tabindex=\"0\""), "{html}");
+            assert!(html.contains("nodus-status-body"), "{html}");
+        }
     }
 
     /// A card in an adopted document must carry the controls the client mounts: the author's
@@ -1557,6 +1575,9 @@ mod tests {
         let plain = crate::rows::status_card(&status);
         assert!(!plain.contains("<details class=\"dropdown\">"), "{plain}");
         assert!(!plain.contains("aria-label=\"Copy link\""), "{plain}");
+        assert!(mine.contains("cursor-pointer"), "{mine}");
+        assert!(mine.contains("role=\"link\""), "{mine}");
+        assert!(mine.contains("tabindex=\"0\""), "{mine}");
     }
 
     fn status_by(acct: &str, display_name: &str, content: &str) -> Status {

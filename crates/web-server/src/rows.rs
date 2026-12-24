@@ -33,7 +33,11 @@ pub fn status_card(status: &Status) -> String {
 /// row a document with no wasm to adopt it needs.
 pub fn status_card_view(status: &Status, viewer: Option<&str>) -> AnyView {
     let (author_path, thread_path) = paths(status);
-    card(status, &author_path, &thread_path, viewer).into_any()
+    // A hydrated card paints the client's own body wrapper, so the server's shared card must
+    // carry the same press-target attributes for hydration to adopt them. The client itself
+    // drops the target when this status is the one its thread route already has open.
+    let on_open = viewer.map(|_| nodus_route::route::noop());
+    card(status, &author_path, &thread_path, viewer, on_open).into_any()
 }
 
 /// Where a card's author and thread live, for the instance this post was read from.
@@ -79,7 +83,7 @@ fn instance_host() -> Option<&'static str> {
 }
 
 fn painted(status: &Status, author_path: &str, thread_path: &str) -> String {
-    Owner::new().with(|| card(status, author_path, thread_path, None).to_html())
+    Owner::new().with(|| card(status, author_path, thread_path, None, None).to_html())
 }
 
 fn card(
@@ -87,6 +91,7 @@ fn card(
     author_path: &str,
     thread_path: &str,
     viewer: Option<&str>,
+    on_open: Option<Callback<String>>,
 ) -> impl IntoView {
     let mut painted = status.clone();
     // A boost renders the boosted post under the booster's name, exactly as the client
@@ -133,7 +138,10 @@ fn card(
         author_path: author_path.to_owned(),
         thread_path: thread_path.to_owned(),
         on_navigate: Some(nodus_route::route::noop()),
-        on_open: Some(nodus_route::route::noop()),
+        // A static paint has no client press target: the body stays plain rather than
+        // advertising a click that cannot open anything. A hydrated paint passes the
+        // target the client supplies through its own body.
+        on_open,
         on_boost: Some(nodus_route::route::noop()),
         on_favourite: Some(nodus_route::route::noop()),
         on_bookmark: Some(nodus_route::route::noop()),

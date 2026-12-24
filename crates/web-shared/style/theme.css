@@ -153,9 +153,12 @@ body {
 }
 
 /* Instance HTML arrives sanitized but unstyleable by us, so the one thing we do
- * control is the shape of its links — underlines, because a link's affordance in a
- * dense timeline must not rely on colour alone (WCAG 1.4.1). */
+ * control is the shape of its links — primary colour, a pointer and underlines, because
+ * a link's affordance in a dense timeline must not rely on colour alone (WCAG 1.4.1).
+ * Scoped to the body wrapper so UI buttons and navigation anchors keep their own styling. */
 .nodus-status-body a {
+  color: var(--color-primary);
+  cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
