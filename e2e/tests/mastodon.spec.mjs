@@ -8,7 +8,7 @@
 // error too. What must never happen is an uncaught exception or a screen that gives up.
 
 import { expect, test } from '@playwright/test'
-import { account, hydrated, signedIn, status, stubApi } from '../fixtures.mjs'
+import { account, hydrated, signedIn, status, stubApi, stubStatusActions } from '../fixtures.mjs'
 
 const MASTODON = 'mastodon.test'
 
@@ -69,6 +69,42 @@ async function open(page, path) {
   await hydrated(page)
   return crashes
 }
+
+test('favourite and bookmark toggles use the Mastodon POST verbs and paint the answer', async ({
+  page,
+}) => {
+  await stubMastodon(page)
+  const initial = status({ favourites_count: 1, favourited: false, bookmarked: false })
+  const actions = await stubStatusActions(page, initial)
+  await signedIn(page, { host: MASTODON })
+  const crashes = await open(page, '/home')
+
+  await page.getByRole('button', { name: 'Add to favourites' }).click()
+  const removeFavourite = page.getByRole('button', { name: 'Remove from favourites' })
+  await expect(removeFavourite).toHaveClass(/btn-active/)
+  await expect(removeFavourite).toContainText('2')
+  expect(actions.sent.at(-1)).toMatchObject({ method: 'POST', verb: 'favourite' })
+
+  await removeFavourite.click()
+  const addFavourite = page.getByRole('button', { name: 'Add to favourites' })
+  await expect(addFavourite).toBeVisible()
+  await expect(addFavourite).not.toHaveClass(/btn-active/)
+  await expect(addFavourite).toContainText('1')
+  expect(actions.sent.at(-1)).toMatchObject({ method: 'POST', verb: 'unfavourite' })
+
+  await page.getByRole('button', { name: 'Save for later' }).click()
+  const removeBookmark = page.getByRole('button', { name: 'Remove from bookmarks' })
+  await expect(removeBookmark).toHaveClass(/btn-active/)
+  expect(actions.sent.at(-1)).toMatchObject({ method: 'POST', verb: 'bookmark' })
+
+  await removeBookmark.click()
+  await expect(page.getByRole('button', { name: 'Save for later' })).not.toHaveClass(
+    /btn-active/,
+  )
+  expect(actions.sent.at(-1)).toMatchObject({ method: 'POST', verb: 'unbookmark' })
+  expect(actions.sent.map((call) => call.method)).toEqual(['POST', 'POST', 'POST', 'POST'])
+  expect(crashes, crashes.join('\n')).toEqual([])
+})
 
 test('the home timeline works without a recommendation engine', async ({ page }) => {
   await stubMastodon(page)
@@ -295,7 +331,9 @@ test('a browser asks a Mastodon instance about extensions once, then remembers',
   page.on('request', (request) => {
     // Only the account's instance is the question here: this site's own engine probe is a
     // different fact and is asked on every load.
-    if (request.url().includes(`${MASTODON}/api/v1/meta`)) asked.push(request.url())
+    if (request.url().includes(`${MASTODON}/api/v1/meta`)) {
+      asked.push(request.url())
+    }
   })
 
   await page.goto('/home')

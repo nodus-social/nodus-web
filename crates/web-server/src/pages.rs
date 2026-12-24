@@ -1921,6 +1921,7 @@ mod painting {
             also_known_as: Vec::new(),
             moved_to: None,
             emojis: Vec::new(),
+            roles: Vec::new(),
         };
         let status = nodus_client_core::model::Status {
             id: "10".to_owned(),
@@ -1954,6 +1955,8 @@ mod painting {
             poll: None,
             edited_at: None,
             pinned: None,
+            card: None,
+            reactions: Vec::new(),
         };
 
         let profile_html = super::render_account(
@@ -2020,6 +2023,7 @@ mod painting {
             also_known_as: Vec::new(),
             moved_to: None,
             emojis: Vec::new(),
+            roles: Vec::new(),
         }
     }
 
@@ -2056,6 +2060,8 @@ mod painting {
             poll: None,
             edited_at: None,
             pinned: None,
+            card: None,
+            reactions: Vec::new(),
         }
     }
 
@@ -2671,6 +2677,7 @@ mod painting {
             also_known_as: Vec::new(),
             moved_to: None,
             emojis: Vec::new(),
+            roles: Vec::new(),
         };
         let status = nodus_client_core::model::Status {
             id: "10".to_owned(),
@@ -2700,6 +2707,8 @@ mod painting {
             poll: None,
             edited_at: None,
             pinned: None,
+            card: None,
+            reactions: Vec::new(),
         };
         let context = nodus_client_core::model::Context::default();
 

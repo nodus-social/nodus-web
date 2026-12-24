@@ -1097,6 +1097,7 @@ mod tests {
                 also_known_as: Vec::new(),
                 moved_to: None,
                 emojis: Vec::new(),
+                roles: Vec::new(),
             },
             favourites_count: 0,
             reblogs_count: 0,
@@ -1120,6 +1121,8 @@ mod tests {
             poll: None,
             edited_at: None,
             pinned: None,
+            card: None,
+            reactions: Vec::new(),
         }
     }
 

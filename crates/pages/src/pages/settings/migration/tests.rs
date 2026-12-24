@@ -80,6 +80,10 @@ fn migration_card_paints_an_alias_row_and_the_server_refusal() {
     assert!(html.contains("@heir@example.social"), "{html}");
     assert!(html.contains("Remove"), "{html}");
     assert!(html.contains("data-migration-alias=\"1\""), "{html}");
+    // The attribute is the row's identity in the DOM, not a literal `attr:`-prefixed
+    // attribute name: a macro that failed to strip the prefix would still contain the
+    // substring above, which is what this pins.
+    assert!(!html.contains("attr:"), "{html}");
     assert!(html.contains("has not agreed to this move"), "{html}");
 }
 

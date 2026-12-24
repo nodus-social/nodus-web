@@ -314,7 +314,7 @@ fn strip_screen(
     };
     view! {
         <div
-            class="relative h-[100dvh] overflow-y-auto bg-base-100"
+            class="relative h-full overflow-y-auto bg-base-100"
             node_ref=scroll.unwrap_or_default()
             on:scroll=move |_| {
                 if let Some(on_scroll) = on_scroll {
@@ -429,7 +429,7 @@ fn pages_screen(
 
     view! {
         <section
-            class="relative flex h-[100dvh] flex-col bg-base-100"
+            class="relative flex h-full flex-col bg-base-100"
             aria-label=name.get_value()
         >
             <Show when=move || chrome.get()>
@@ -439,7 +439,7 @@ fn pages_screen(
                     <a class="link link-hover text-xs" href="/libraries">"Leave"</a>
                 </div>
             </Show>
-            <div class="relative flex-1">
+            <div class="relative min-h-0 flex-1">
                 {move || match spread.get() {
                     None => cover_view(cover.get_value(), on_nav),
                     Some(spread) => {

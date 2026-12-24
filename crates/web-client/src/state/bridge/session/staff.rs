@@ -15,6 +15,8 @@
 //! `isModerator`, which this console does not read yet — so a Misskey session reports no
 //! role and draws no staff doors.
 
+use nodus_client_sdk::protocol::Protocol;
+
 use super::super::instance_transport;
 
 /// The role an own credentials document names, and what it takes to use it.
@@ -88,6 +90,13 @@ impl Credentials {
 /// The ordinary session transport, not the admin grant: the question is what this account
 /// is, and a grant is the consequence of the answer rather than the way to ask it.
 pub(in crate::state::bridge) async fn own_role() -> Result<Option<OwnRole>, String> {
+    // A Misskey server does not serve this document at all, so asking for it is a 404 on
+    // every session — read back by the caller as "the instance could not be reached"
+    // rather than as an account with no role. There is nobody to ask: `/api/i` is the
+    // document it does serve, and the role flags there are not read here yet.
+    if crate::state::bridge::provider::ensure().await == Protocol::Misskey {
+        return Ok(None);
+    }
     let transport = instance_transport().ok_or_else(|| "Not signed in.".to_owned())?;
     let url = transport
         .url("/api/v1/accounts/verify_credentials")

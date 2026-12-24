@@ -181,7 +181,11 @@ pub fn Frame(
                         />
                     </Show>
                 </div>
-                <div class="nodus-column-in hidden min-w-0 xl:col-start-3 xl:ml-auto xl:flex xl:flex-col xl:gap-3">
+                // No `ml-auto` here: an auto margin on the grid item cancels `stretch` and
+                // shrinks the column to its content, which on a wide window left the right
+                // picture at the image's own width instead of filling the gutter. The
+                // banner inside pins itself to the outer edge with `ml-auto` instead.
+                <div class="nodus-column-in hidden min-w-0 xl:col-start-3 xl:flex xl:flex-col xl:gap-3">
                     <Show when=move || signed_in.get()>
                         <SessionBanner region=right_region kind=BannerRegionKind::Right editor=editor on_pick=on_pick/>
                     </Show>

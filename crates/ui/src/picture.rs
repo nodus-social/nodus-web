@@ -540,6 +540,7 @@ mod tests {
             also_known_as: Vec::new(),
             moved_to: None,
             emojis: Vec::new(),
+            roles: Vec::new(),
         }
     }
 

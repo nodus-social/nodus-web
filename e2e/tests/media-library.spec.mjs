@@ -219,6 +219,10 @@ test('a session that does not publish media_library offers no media link', async
   await page.goto('/settings/account')
   await hydrated(page)
 
+  // Below the wide breakpoint the same links live in a closed disclosure.
+  const disclosure = page.locator('details').filter({ hasText: 'Settings sections' })
+  if (await disclosure.isVisible()) await disclosure.locator('summary').click()
+
   await expect(page.locator('a[href="/settings/media"]')).toHaveCount(0)
   await expect(page.locator('a[href^="/settings/"]:visible').first()).toBeVisible()
 })

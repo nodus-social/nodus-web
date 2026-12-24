@@ -43,7 +43,8 @@ async function waitForClick(control) {
 }
 
 async function openPoll(page) {
-  await page.getByRole('button', { name: 'Add a poll' }).click()
+  // The bar's labels are words, not glyphs: the poll verb is the button that says Poll.
+  await page.getByRole('button', { name: 'Poll', exact: true }).click()
   await expect(page.getByLabel('Poll option 1')).toBeVisible()
 }
 
@@ -72,7 +73,7 @@ test('a post without a poll sends no poll fields and opens no poll editor', asyn
   await page.goto('/')
 
   // The path of least resistance: the editor is closed, and only its button is visible.
-  await expect(page.getByRole('button', { name: 'Add a poll' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Poll', exact: true })).toBeVisible()
   await expect(page.getByLabel('Poll option 1')).toHaveCount(0)
 
   await page.route('**/api/v1/statuses', async (route) => {

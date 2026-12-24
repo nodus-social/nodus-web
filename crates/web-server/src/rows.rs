@@ -142,6 +142,10 @@ fn card(
     });
     let before_verbs = viewer.map(|_| menu);
     let after_verbs = viewer.map(|_| share);
+    // The verbs need a session, so a visitor's paint (no viewer) draws the boxes without
+    // buttons: a shared link's card must not offer a press that only the browser to which
+    // it hydrates could make, and the client's own card makes the same decision.
+    let signed_in = viewer.is_some().then_some(nodus_route::route::noop());
 
     nodus_ui::status_card::StatusCard(nodus_ui::status_card::StatusCardProps {
         status: painted,
@@ -153,9 +157,9 @@ fn card(
         // advertising a click that cannot open anything. A hydrated paint passes the
         // target the client supplies through its own body.
         on_open,
-        on_boost: Some(nodus_route::route::noop()),
-        on_favourite: Some(nodus_route::route::noop()),
-        on_bookmark: Some(nodus_route::route::noop()),
+        on_boost: signed_in,
+        on_favourite: signed_in,
+        on_bookmark: signed_in,
         on_reply: Some(nodus_route::route::noop()),
         before_verbs,
         after_verbs,

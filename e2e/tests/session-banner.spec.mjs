@@ -74,9 +74,12 @@ async function measured(page) {
       const { width, height } = element.getBoundingClientRect()
       return { width: Math.round(width), height: Math.round(height) }
     }
-    const grid = document.querySelector('[data-session-banner="left"]')?.parentElement
-    const centre = grid?.querySelector('main')?.parentElement
     const banner = (side) => document.querySelector(`[data-session-banner="${side}"]`)
+    // The banner is no longer the grid's direct child: the frame wraps each gutter in its
+    // own column element (`.nodus-column-in`), so the page grid is the nearest `.grid`
+    // ancestor and the centre track is the column that holds `main`.
+    const grid = banner('left')?.closest('.grid')
+    const centre = grid?.querySelector('main')?.parentElement
     return {
       viewport: window.innerWidth,
       pageWidth: Math.round(document.documentElement.clientWidth),

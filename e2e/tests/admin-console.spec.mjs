@@ -358,7 +358,14 @@ test('a followed list shows why it failed and can be synced now', async ({ page 
   expect(sync.method).toBe('POST')
 
   await page.getByLabel('List address').fill('https://other.example/list.json')
-  await page.getByLabel('List format').selectOption('json')
+  // Two formats is below the three a drop-down needs, so the form draws a linked pair
+  // of toggle buttons rather than a select.
+  const format = page.getByRole('group', { name: 'List format' })
+  await format.getByRole('button', { name: 'JSON', exact: true }).click()
+  await expect(format.getByRole('button', { name: 'JSON', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
   await page.getByRole('button', { name: 'Follow list' }).click()
   const follow = await sent(calls, (call) => call.method === 'POST' && call.url.endsWith('/api/v1/admin/domain-blocks/subscriptions'))
   expect(JSON.parse(follow.body)).toEqual({ url: 'https://other.example/list.json', format: 'json' })

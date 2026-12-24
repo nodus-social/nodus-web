@@ -18,9 +18,9 @@ test('the instance offers tags, and taking one features it', async ({ page }) =>
   )
   await page.route('**/api/v1/featured_tags', (route) => {
     if (route.request().method() === 'POST') {
-      // The SDK sends a form for this endpoint, as Mastodon's `POST /featured_tags` is
-      // specified with `name` as a form field.
-      featured.push(Object.fromEntries(new URLSearchParams(route.request().postData() ?? '')))
+      // The SDK sends a JSON object for this endpoint: the handler reads
+      // `Json<FeatureTagForm>`, and a form-encoded name is refused with 415.
+      featured.push(route.request().postDataJSON())
       return route.fulfill({
         headers: CORS,
         json: { id: '1', name: 'rust', statuses_count: 12, last_status_at: null },

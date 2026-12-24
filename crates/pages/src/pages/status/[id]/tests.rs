@@ -29,6 +29,7 @@ fn account(acct: &str, display_name: &str) -> Account {
         also_known_as: Vec::new(),
         moved_to: None,
         emojis: Vec::new(),
+        roles: Vec::new(),
     }
 }
 
@@ -61,6 +62,8 @@ fn status(id: &str, content: &str, emojis: Vec<CustomEmoji>) -> Status {
         poll: None,
         edited_at: None,
         pinned: None,
+        card: None,
+        reactions: Vec::new(),
     }
 }
 

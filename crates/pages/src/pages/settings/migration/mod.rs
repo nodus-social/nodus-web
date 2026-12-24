@@ -171,7 +171,7 @@ pub fn MigrationCard(
                                         view! {
                                             <li
                                                 class="flex items-center justify-between gap-3 rounded-box bg-base-200 px-3 py-2"
-                                                attr:data-migration-alias=alias.id.clone()
+                                                data-migration-alias=alias.id.clone()
                                             >
                                                 <div class="flex min-w-0 flex-col">
                                                     <span class="truncate text-sm font-medium">

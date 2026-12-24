@@ -559,7 +559,18 @@ test('an account is suspended from its row and lifted after confirming', async (
   await hydrated(page)
 
   const name = 'x@peer.example'
-  await page.getByLabel(`Action for ${name}`).selectOption('suspend')
+  // Silence and suspend are two exclusive choices, so the row draws them as a linked
+  // toggle pair rather than a drop-down.
+  const action = page.getByRole('group', { name: `Action for ${name}` })
+  await action.getByRole('button', { name: 'Suspend', exact: true }).click()
+  await expect(action.getByRole('button', { name: 'Suspend', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(action.getByRole('button', { name: 'Silence', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
   await page.getByLabel(`Reason for ${name}`).fill('Ban evasion.')
   await page.getByLabel(`Expiry for ${name}`).fill('2026-12-01')
   await page.getByRole('button', { name: 'Apply', exact: true }).click()
@@ -661,8 +672,11 @@ test('a grant without admin:write can read moderated accounts but not move them'
 
   // The list is a read, so the row is painted with what it records.
   await expect(row(page, 'x@peer.example')).toContainText('Ban evasion.')
-  // The mutations need the second grant's write scope, and the row says so.
-  await expect(page.getByLabel('Action for x@peer.example')).toBeDisabled()
+  // The mutations need the second grant's write scope, and the row says so: the toggle
+  // pair, the draft fields and every button that would write are all disabled.
+  const action = page.getByRole('group', { name: 'Action for x@peer.example' })
+  await expect(action.getByRole('button', { name: 'Silence', exact: true })).toBeDisabled()
+  await expect(action.getByRole('button', { name: 'Suspend', exact: true })).toBeDisabled()
   await expect(page.getByLabel('Reason for x@peer.example')).toBeDisabled()
   await expect(page.getByLabel('Expiry for x@peer.example')).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled()

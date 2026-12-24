@@ -31,6 +31,7 @@ fn status_with(display_name: &str, emojis: Vec<CustomEmoji>) -> Status {
             also_known_as: Vec::new(),
             moved_to: None,
             emojis,
+            roles: Vec::new(),
         },
         favourites_count: 0,
         reblogs_count: 0,
@@ -54,6 +55,8 @@ fn status_with(display_name: &str, emojis: Vec<CustomEmoji>) -> Status {
         poll: None,
         edited_at: None,
         pinned: None,
+        card: None,
+        reactions: Vec::new(),
     }
 }
 

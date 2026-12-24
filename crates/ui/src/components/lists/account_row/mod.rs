@@ -155,6 +155,7 @@ mod tests {
             also_known_as: Vec::new(),
             moved_to: None,
             emojis: Vec::new(),
+            roles: Vec::new(),
         };
         let rendered = Owner::new().with(|| {
             AccountRow(AccountRowProps {
@@ -205,6 +206,7 @@ mod tests {
             also_known_as: Vec::new(),
             moved_to: None,
             emojis: vec![blob],
+            roles: Vec::new(),
         };
         let rendered = Owner::new().with(|| {
             AccountRow(AccountRowProps {

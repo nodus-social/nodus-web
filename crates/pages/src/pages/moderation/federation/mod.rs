@@ -438,7 +438,7 @@ pub fn RemoteAccountsPage(
                         let lapsed = account.expired;
                         let badge = if lapsed { "badge badge-ghost badge-sm" } else { "badge badge-warning badge-sm" };
                         let badge_word = if lapsed { "Expired" } else { "In force" };
-                        let draft = StoredValue::new(RemoteAccountDraft {
+                        let draft = RwSignal::new(RemoteAccountDraft {
                             action: account.action,
                             reason: reason_text.clone(),
                             expires_at: account.expiry_day(),
@@ -470,12 +470,12 @@ pub fn RemoteAccountsPage(
                                         <button
                                             type="button"
                                             class="btn btn-sm join-item"
-                                            class:btn-active=move || draft.get_value().action == RemoteAction::Silence
-                                            aria-pressed=move || if draft.get_value().action == RemoteAction::Silence { "true" } else { "false" }
+                                            class:btn-active=move || draft.get().action == RemoteAction::Silence
+                                            aria-pressed=move || if draft.get().action == RemoteAction::Silence { "true" } else { "false" }
                                             disabled=move || on_apply.is_none() || !write.get()
                                             title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
                                             on:click=move |_| {
-                                                draft.update_value(|draft| draft.action = RemoteAction::Silence);
+                                                draft.update(|draft| draft.action = RemoteAction::Silence);
                                             }
                                         >
                                             "Silence"
@@ -483,12 +483,12 @@ pub fn RemoteAccountsPage(
                                         <button
                                             type="button"
                                             class="btn btn-sm join-item"
-                                            class:btn-active=move || draft.get_value().action == RemoteAction::Suspend
-                                            aria-pressed=move || if draft.get_value().action == RemoteAction::Suspend { "true" } else { "false" }
+                                            class:btn-active=move || draft.get().action == RemoteAction::Suspend
+                                            aria-pressed=move || if draft.get().action == RemoteAction::Suspend { "true" } else { "false" }
                                             disabled=move || on_apply.is_none() || !write.get()
                                             title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
                                             on:click=move |_| {
-                                                draft.update_value(|draft| draft.action = RemoteAction::Suspend);
+                                                draft.update(|draft| draft.action = RemoteAction::Suspend);
                                             }
                                         >
                                             "Suspend"
@@ -502,7 +502,7 @@ pub fn RemoteAccountsPage(
                                         disabled=move || on_apply.is_none() || !write.get()
                                         on:input=move |event| {
                                             let typed = event_target_value(&event);
-                                            draft.update_value(|draft| draft.reason = typed);
+                                            draft.update(|draft| draft.reason = typed);
                                         }
                                     />
                                     <input
@@ -513,7 +513,7 @@ pub fn RemoteAccountsPage(
                                         disabled=move || on_apply.is_none() || !write.get()
                                         on:input=move |event| {
                                             let day = event_target_value(&event);
-                                            draft.update_value(|draft| draft.expires_at = day);
+                                            draft.update(|draft| draft.expires_at = day);
                                         }
                                     />
                                     <button
@@ -522,7 +522,7 @@ pub fn RemoteAccountsPage(
                                         title=move || if write.get() { Default::default() } else { crate::props::NO_WRITE }
                                         on:click=move |_| {
                                             if let Some(on_apply) = on_apply {
-                                                on_apply.run((target.get_value(), draft.get_value()));
+                                                on_apply.run((target.get_value(), draft.get_untracked()));
                                             }
                                         }
                                     >

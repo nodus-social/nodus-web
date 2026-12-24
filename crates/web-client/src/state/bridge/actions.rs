@@ -119,6 +119,13 @@ pub async fn trending_statuses(limit: usize) -> Result<Vec<Status>, String> {
 /// languages it supports, not the one a writer posts in. `None` means "ask the instance",
 /// which in practice means English or the instance's first published language.
 pub async fn my_language() -> Option<String> {
+    // A Misskey server has no Mastodon `verify_credentials` document (nor its `source`
+    // object), so asking this transport would be a 401 on every composer mount. Its own
+    // `/api/i` document is read by the session restore; no posting-language default is
+    // exposed here, and the picker falls back to the instance's first language.
+    if provider::ensure().await == Protocol::Misskey {
+        return None;
+    }
     thread_local! {
         static HELD: RefCell<AccountCache<Option<String>>> = RefCell::new(AccountCache::new());
     }

@@ -92,12 +92,15 @@ test('a remote session opens its own post through the session, not the public pr
   await expect(card.locator('header a').last()).toHaveAttribute('href', '/@ada/100')
 
   // Opening it reads the post through the session: the public proxy would hide private and
-  // followers-only posts and answer without the reader's own verbs.
+  // followers-only posts and answer without the reader's own verbs. The image proxy is
+  // not a data read — a remote avatar is still fetched same-origin from `/public-api/image`.
   await card.locator('header a').last().click()
   await expect
     .poll(() => asked.some((url) => url.pathname === '/api/v1/statuses/100'))
     .toBe(true)
-  expect(asked.filter((url) => url.pathname.startsWith('/public-api/'))).toEqual([])
+  expect(
+    asked.filter((url) => url.pathname.startsWith('/public-api/') && url.pathname !== '/public-api/image'),
+  ).toEqual([])
 })
 
 test('a remote session keeps the deployment host on host accounts', async ({ page }) => {

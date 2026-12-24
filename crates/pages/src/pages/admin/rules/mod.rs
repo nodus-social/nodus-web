@@ -163,14 +163,18 @@ pub fn RulesPage(
                                     <Show
                                         when=move || open.get()
                                         fallback=move || view! {
-                                            <div class="flex items-start gap-2">
+                                            // The row wraps: on a phone the four verbs are
+                                            // wider than the sentence beside them, so they
+                                            // take their own line instead of squeezing the
+                                            // sentence into a column one word wide.
+                                            <div class="flex flex-wrap items-start gap-x-2 gap-y-1">
                                                 <span class="shrink-0 text-xs font-medium opacity-60">
                                                     {shown_heading.get_value()}
                                                 </span>
-                                                <p class="min-w-0 grow whitespace-pre-line text-sm">
+                                                <p class="min-w-0 grow basis-40 whitespace-pre-line text-sm">
                                                     {shown.get_value()}
                                                 </p>
-                                                <div class="ml-auto flex shrink-0 gap-1">
+                                                <div class="ml-auto flex flex-wrap justify-end gap-1">
                                                     <button
                                                         class="btn btn-ghost btn-sm"
                                                         aria-label=up_label.get_value()

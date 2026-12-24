@@ -43,7 +43,7 @@ function post(id, attachments) {
 /** The item list of the page fixture: 1, 2, 3 and 4 attachments, then a deleted post. */
 function pageItems() {
   return [
-    { position: 0, status: post('11', [attachment(11, { width: 600, height: 900 })]) },
+    { position: 0, status: post('11', [attachment(11, { width: 600, height: 900, description: '' })]) },
     {
       position: 1,
       status: post('12', [
@@ -193,8 +193,11 @@ async function stubLibraries(page) {
 
 /** The shelf, with both books stubbed. */
 async function shelf(page) {
-  const stub = await stubLibraries(page)
+  // `stubApi` first: Playwright consults handlers newest-first, so the library routes
+  // registered after it win over its `/api/**` catch-all (which would answer the shelf
+  // with an empty list).
   await stubApi(page)
+  const stub = await stubLibraries(page)
   await signedIn(page)
   await page.goto('/libraries')
   await hydrated(page)
@@ -203,8 +206,8 @@ async function shelf(page) {
 
 /** One book open at its cover. */
 async function open(page, id) {
-  const stub = await stubLibraries(page)
   await stubApi(page)
+  const stub = await stubLibraries(page)
   await signedIn(page)
   await page.goto(`/libraries/${id}`)
   await hydrated(page)
@@ -226,11 +229,14 @@ test('the shelf lists both books and the first spread is bound right to left', a
   await page.getByRole('button', { name: 'Open' }).click()
 
   // The first status carries one picture, so page 1 is alone — and alone where page 0 of a
-  // spread sits in a right-bound book: the right-hand half.
+  // spread sits in a right-bound book: the right-hand half of the reader. Measure against
+  // the reader's own box: the viewport's midpoint sits past it by the page padding and the
+  // scrollbar gutter.
   const single = await page.locator('[data-page="1"]').boundingBox()
-  const width = page.viewportSize().width
+  const reader = await page.locator('section[aria-label="Spreads"]').boundingBox()
   expect(single).not.toBeNull()
-  expect(single.x).toBeGreaterThan(width / 2)
+  expect(reader).not.toBeNull()
+  expect(single.x).toBeGreaterThanOrEqual(reader.x + reader.width / 2 - 1)
 
   // The second status carries two, so it is one spread: page 2 on the right, page 3 on the
   // left, and the reading order is right page then left page.

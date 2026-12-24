@@ -560,6 +560,7 @@ mod tests {
             also_known_as: Vec::new(),
             moved_to: None,
             emojis: Vec::new(),
+            roles: Vec::new(),
         }
     }
 
@@ -605,6 +606,7 @@ mod tests {
             also_known_as: Vec::new(),
             moved_to: None,
             emojis: Vec::new(),
+            roles: Vec::new(),
         };
         render_profile(account)
     }
@@ -633,6 +635,7 @@ mod tests {
             also_known_as: Vec::new(),
             moved_to: None,
             emojis: Vec::new(),
+            roles: Vec::new(),
         };
         let html = render_profile(account.clone());
         assert_eq!(html.matches("<picture>").count(), 2, "{html}");

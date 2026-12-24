@@ -161,23 +161,26 @@ test('a Misskey note draws its reaction map, takes a reaction, gives it back, an
   await page.locator('summary[aria-label="Add a reaction"]').click()
   await page.getByRole('button', { name: 'React with 👍' }).click()
   await expect(page.locator('[aria-label="👍 reaction, 1"]')).toBeVisible()
-  expect(instance.sent[0]).toEqual({ verb: 'react', body: { noteId: 'n1', reaction: '👍' } })
+  // Every Misskey POST carries the session token in the body as `i`, beside the verb's
+  // own fields.
+  const token = { i: 'stub-token' }
+  expect(instance.sent[0]).toEqual({ verb: 'react', body: { ...token, noteId: 'n1', reaction: '👍' } })
 
   // The chip that is the reader's own is also the way to take it back: Misskey keeps one
   // reaction per account, so pressing it again cannot mean "place it again".
   await page.locator('[aria-label="👍 reaction, 1"]').click()
   await expect(page.locator('[aria-label="👍 reaction, 1"]')).toHaveCount(0)
-  expect(instance.sent[1]).toEqual({ verb: 'unreact', body: { noteId: 'n1' } })
+  expect(instance.sent[1]).toEqual({ verb: 'unreact', body: { ...token, noteId: 'n1' } })
 
   // The star is Misskey's private favourite, not a reaction: it runs `favorites/create`, and
   // the answer it folds back in is a note read afterwards.
   await page.locator('button[title="Add to favourites"]').click()
   await expect(page.locator('button[title="Remove from favourites"]')).toBeVisible()
-  expect(instance.sent[2]).toEqual({ verb: 'favourite', body: { noteId: 'n1' } })
+  expect(instance.sent[2]).toEqual({ verb: 'favourite', body: { ...token, noteId: 'n1' } })
 
   await page.locator('button[title="Remove from favourites"]').click()
   await expect(page.locator('button[title="Add to favourites"]')).toBeVisible()
-  expect(instance.sent[3]).toEqual({ verb: 'unfavourite', body: { noteId: 'n1' } })
+  expect(instance.sent[3]).toEqual({ verb: 'unfavourite', body: { ...token, noteId: 'n1' } })
 })
 
 test('a Misskey reload restores the session through /api/i, not Mastodon verify', async ({

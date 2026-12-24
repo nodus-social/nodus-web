@@ -127,6 +127,7 @@ export const FEATURES = [
   'favourites',
   'bookmarks',
   'conversations',
+  'libraries',
   'lists',
   'filters',
   'scheduled_statuses',
@@ -404,6 +405,55 @@ export async function stubApi(
   )
 }
 
+/**
+ * Answer a status's interaction verbs and record every request.
+ *
+ * The server accepts both the Mastodon un-verbs (`POST …/unfavourite`,
+ * `POST …/unbookmark`) and the legacy `DELETE …/{favourite,bookmark}` spelling. The
+ * client is expected to use the former; the latter stays stubbed so a regression to the
+ * old spelling surfaces as a recorded request rather than a transport failure.
+ *
+ * Register after `stubApi` (and after any suite's own routes) so this handler wins.
+ */
+export async function stubStatusActions(page, initial = status()) {
+  const current = { ...initial }
+  const sent = []
+  await page.route(
+    /\/api\/v1\/statuses\/[^/]+\/(favourite|unfavourite|bookmark|unbookmark)$/,
+    (route) => {
+      const request = route.request()
+      const method = request.method()
+      if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
+      const verb = new URL(request.url()).pathname.split('/').at(-1)
+      sent.push({ method, verb, path: new URL(request.url()).pathname })
+      const count = current.favourites_count ?? 0
+      if (method === 'DELETE') {
+        // Legacy spelling: DELETE names the collection, not the un-verb.
+        if (verb === 'favourite') {
+          if (current.favourited) current.favourites_count = Math.max(0, count - 1)
+          current.favourited = false
+        } else if (verb === 'bookmark') {
+          current.bookmarked = false
+        }
+      } else if (method === 'POST') {
+        if (verb === 'favourite') {
+          if (!current.favourited) current.favourites_count = count + 1
+          current.favourited = true
+        } else if (verb === 'unfavourite') {
+          if (current.favourited) current.favourites_count = Math.max(0, count - 1)
+          current.favourited = false
+        } else if (verb === 'bookmark') {
+          current.bookmarked = true
+        } else if (verb === 'unbookmark') {
+          current.bookmarked = false
+        }
+      }
+      return route.fulfill({ headers: CORS, json: current })
+    },
+  )
+  return { sent, current }
+}
+
 /** Seed the stored session so the client boots signed in. */
 export async function signedIn(page, { host = HOST, id = ACCOUNT_ID, acct = 'ada' } = {}) {
   await page.addInitScript(
@@ -450,6 +500,13 @@ export async function stubPublicApi(page, { status: single = status(), context =
   )
   await page.route('**/public-api/status/**', (route) => route.fulfill({ json: single }))
   await page.route('**/public-api/account/**', (route) => route.fulfill({ json: account }))
+  // A profile read asks for three lists beside the account document itself. The catch-all
+  // above matches them too and would answer with the account object, which decodes as
+  // "invalid type: map, expected a sequence" — a failed profile read, not a stub that is
+  // merely missing an answer. Registered last, so the newest-first match sees them first.
+  await page.route('**/public-api/account/**/statuses**', (route) => route.fulfill({ json: [] }))
+  await page.route('**/public-api/account/**/followers**', (route) => route.fulfill({ json: [] }))
+  await page.route('**/public-api/account/**/following**', (route) => route.fulfill({ json: [] }))
 }
 
 

@@ -361,7 +361,7 @@ pub fn LibraryScreen(id: String) -> impl IntoView {
             </nodus_ui::Screen>
         </Show>
         <div
-            class="h-[100dvh] touch-pan-y"
+            class="h-[calc(100dvh-7rem)] touch-pan-y xl:h-[calc(100dvh-2rem)]"
             on:pointerdown=on_down
             on:pointerup=on_up
         >

@@ -80,6 +80,13 @@ pub fn StatusCard(
     let misskey = Signal::derive(move || protocol.get() == Protocol::Misskey);
     let tally = crate::state::bridge::misskey::reactions::tally(&header.id);
     let serves = crate::state::bridge::misskey::reactions::serves();
+    // Every verb in the row needs a session: a shared link read by a visitor has no token,
+    // so the row keeps its boxes and counts without drawing buttons that could only fail.
+    // The revision is read so a session that lands after the first paint still adds them.
+    let signed_in = Signal::derive(move || {
+        crate::state::bridge::revision().get();
+        crate::state::bridge::session_identity().is_some()
+    });
     // The map is asked for on its own, once the probe has said the session speaks Misskey:
     // the first card paints while the probe is still answering, and a status a card received
     // from a public read carries no map to draw.
@@ -189,9 +196,9 @@ pub fn StatusCard(
                 thread_path=thread_path.get_value()
                 on_navigate=navigate
                 on_reply=Some(on_reply)
-                on_boost=(!misskey.get()).then_some(on_boost)
-                on_favourite=Some(on_favourite)
-                on_bookmark=(!misskey.get()).then_some(on_bookmark)
+                on_boost=(!misskey.get() && signed_in.get()).then_some(on_boost)
+                on_favourite=(signed_in.get()).then_some(on_favourite)
+                on_bookmark=(!misskey.get() && signed_in.get()).then_some(on_bookmark)
                 before_verbs=before_verbs.clone()
                 after_verbs=after_verbs.clone()
                 reactions=if misskey.get() { tally.get() } else { None }

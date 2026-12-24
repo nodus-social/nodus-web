@@ -78,6 +78,8 @@ fn visitor_status(id: &str) -> Status {
         poll: None,
         edited_at: None,
         pinned: None,
+        card: None,
+        reactions: Vec::new(),
     }
 }
 
@@ -107,6 +109,7 @@ fn visitor_account() -> Account {
         also_known_as: Vec::new(),
         moved_to: None,
         emojis: Vec::new(),
+        roles: Vec::new(),
     }
 }
 
