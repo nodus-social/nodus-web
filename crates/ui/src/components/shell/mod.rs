@@ -230,7 +230,7 @@ fn MoreRow(
     view! {
         <li>
             <a
-                class="flex w-full items-center gap-2 py-2 font-medium"
+                class="flex min-h-12 w-full items-center gap-3 px-3 py-2.5 font-medium"
                 class:menu-active=move || within(&path.get_value(), &current.get())
                 aria-current=move || within(&path.get_value(), &current.get()).then_some("page")
                 href=path.get_value()

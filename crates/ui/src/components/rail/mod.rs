@@ -820,8 +820,8 @@ fn door_card(doors: Option<ExtraDoors>, editor: Option<StyleEditor>) -> AnyView 
     let present = doors.present;
     view! {
         <Show when=move || section_is_drawn(present.get(), editing.get())>
-            <div class="rounded-box bg-base-100 p-1 shadow-sm" data-nav-rail-doors="">
-                <p class="flex items-center gap-1 px-2 py-1 text-xs font-semibold tracking-wide opacity-60">
+            <div class="rounded-box bg-base-100 p-1.5 shadow-sm" data-nav-rail-doors="">
+                <p class="flex items-center gap-1 px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider opacity-60">
                     <Show when=move || editing.get()>
                         <span
                             class="cursor-grab select-none"
@@ -890,12 +890,12 @@ fn NavRailCard(
 
     view! {
         <Show when=move || shown.get()>
-            <section class="rounded-box bg-base-100 p-1 shadow-sm" data-nav-rail=rail_id.clone()>
+            <section class="rounded-box bg-base-100 p-1.5 shadow-sm" data-nav-rail=rail_id.clone()>
                 <Show
                     when=move || editing.get()
                     fallback=move || {
                         view! {
-                            <p class="px-2 pb-1 pt-2 text-xs font-semibold tracking-wide opacity-60">
+                            <p class="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider opacity-60">
                                 {move || label.get()}
                             </p>
                         }

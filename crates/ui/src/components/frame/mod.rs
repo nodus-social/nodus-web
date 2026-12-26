@@ -108,23 +108,50 @@ pub fn Frame(
                     <a class="btn btn-sm" href="/sign-in">"Sign in"</a>
                 </nav>
             </Show>
-            <header class="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-base-300 bg-base-100 px-3 py-2 xl:hidden">
-                <a class="font-semibold tracking-tight" href=move || if signed_in.get() { "/home" } else { "/" }
-                    on:click=move |event| {
-                        if signed_in.get_untracked()
-                            && let Some(on_home) = on_home
-                        {
+            <header class="sticky top-0 z-30 flex min-h-12 items-center justify-between gap-2 border-b border-base-300 bg-base-100/95 px-2 py-1 backdrop-blur xl:hidden">
+                <div class="flex min-w-0 items-center gap-1">
+                    <Show when=move || signed_in.get() && is_mobile_subview(&path.get())>
+                        <button
+                            type="button"
+                            class="btn btn-ghost btn-sm min-h-11 min-w-11 px-2"
+                            aria-label="Go back"
+                            on:click=move |_| {
+                                #[cfg(target_arch = "wasm32")]
+                                if let Some(history) = web_sys::window().and_then(|w| w.history().ok()) {
+                                    let _ = history.back();
+                                }
+                            }
+                        >
+                            "\u{2190}"
+                        </button>
+                    </Show>
+                    <a
+                        class="inline-flex min-h-11 items-center rounded px-2 font-semibold tracking-tight"
+                        href=move || if signed_in.get() { "/home" } else { "/" }
+                        on:click=move |event| {
+                            if signed_in.get_untracked()
+                                && let Some(on_home) = on_home
+                            {
                                 #[cfg(target_arch = "wasm32")]
                                 event.prevent_default();
                                 #[cfg(not(target_arch = "wasm32"))]
                                 let _ = &event;
-                            on_home.run(());
+                                on_home.run(());
+                            }
                         }
-                    }>"Nodus"</a>
+                    >
+                        "Nodus"
+                    </a>
+                    <Show when=move || signed_in.get() && mobile_subview_label(&path.get()).is_some()>
+                        <span class="truncate text-sm font-medium opacity-70" aria-hidden="true">
+                            {move || mobile_subview_label(&path.get()).unwrap_or_default()}
+                        </span>
+                    </Show>
+                </div>
                 <Show when=move || !signed_in.get()>
-                    <nav class="flex items-center gap-3 text-sm">
-                        <a class="opacity-70 hover:opacity-100 focus-visible:opacity-100" href="/">"Home"</a>
-                        <a class="btn btn-sm" href="/sign-in">"Sign in"</a>
+                    <nav class="flex items-center gap-2 text-sm">
+                        <a class="inline-flex min-h-11 items-center px-2 opacity-70 hover:opacity-100 focus-visible:opacity-100" href="/">"Home"</a>
+                        <a class="btn btn-sm min-h-11" href="/sign-in">"Sign in"</a>
                     </nav>
                 </Show>
             </header>
@@ -253,6 +280,42 @@ pub fn Frame(
                 }
             })}
         </div>
+    }
+}
+
+/// Whether `path` is a nested subview on mobile that benefits from a Back button in the top bar.
+fn is_mobile_subview(path: &str) -> bool {
+    let trimmed = path.trim_end_matches('/');
+    !matches!(
+        trimmed,
+        "" | "/" | "/home" | "/messages" | "/notifications" | "/search" | "/more"
+    )
+}
+
+/// Short context label for the mobile top bar when viewing a subview.
+fn mobile_subview_label(path: &str) -> Option<&'static str> {
+    if path.starts_with("/settings") {
+        Some("Settings")
+    } else if path.starts_with("/admin") {
+        Some("Administration")
+    } else if path.starts_with("/moderation") {
+        Some("Moderation")
+    } else if path.starts_with("/status/") || path.starts_with("/@") {
+        Some("Thread / Profile")
+    } else if path.starts_with("/lists") {
+        Some("Lists")
+    } else if path.starts_with("/libraries") {
+        Some("Libraries")
+    } else if path.starts_with("/saved") {
+        Some("Saved")
+    } else if path.starts_with("/directory") {
+        Some("People")
+    } else if path.starts_with("/scheduled") {
+        Some("Scheduled")
+    } else if path.starts_with("/compose") {
+        Some("Compose")
+    } else {
+        None
     }
 }
 
