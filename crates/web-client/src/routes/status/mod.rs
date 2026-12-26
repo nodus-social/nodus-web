@@ -78,6 +78,7 @@ pub fn StatusCard(
     // button that cannot work.
     let protocol = crate::state::bridge::provider::protocol();
     let misskey = Signal::derive(move || protocol.get() == Protocol::Misskey);
+    let nodus = Signal::derive(move || protocol.get() == Protocol::Nodus);
     let tally = crate::state::bridge::misskey::reactions::tally(&header.id);
     let serves = crate::state::bridge::misskey::reactions::serves();
     // Every verb in the row needs a session: a shared link read by a visitor has no token,
@@ -90,6 +91,23 @@ pub fn StatusCard(
     // The map is asked for on its own, once the probe has said the session speaks Misskey:
     // the first card paints while the probe is still answering, and a status a card received
     // from a public read carries no map to draw.
+    let reaction_tally = Signal::derive(move || {
+        let status = shown.get();
+        let entries: Vec<(String, u64)> = status
+            .reactions
+            .iter()
+            .map(|reaction| (reaction.reaction.clone(), reaction.count))
+            .collect();
+        let interactive = nodus.get() && signed_in.get();
+        if !interactive && entries.is_empty() {
+            return None;
+        }
+        Some(nodus_ui::status_footer::ReactionTally {
+            entries,
+            mine: None,
+            reacted: interactive,
+        })
+    });
     let wanted = header.id.clone();
     Effect::new(move |_| {
         if protocol.get() == Protocol::Misskey {
@@ -201,9 +219,11 @@ pub fn StatusCard(
                 on_bookmark=(!misskey.get() && signed_in.get()).then_some(on_bookmark)
                 before_verbs=before_verbs.clone()
                 after_verbs=after_verbs.clone()
-                reactions=if misskey.get() { tally.get() } else { None }
-                on_react=(misskey.get() && serves.get()).then_some(on_react)
-                on_unreact=(misskey.get() && serves.get()).then_some(on_unreact)
+                reactions=if misskey.get() { tally.get() } else { reaction_tally.get() }
+                on_react=((misskey.get() && serves.get()) || (nodus.get() && signed_in.get()))
+                    .then_some(on_react)
+                on_unreact=((misskey.get() && serves.get()) || (nodus.get() && signed_in.get()))
+                    .then_some(on_unreact)
                 reactions_note=(misskey.get() && !serves.get())
                     .then(|| "This instance does not serve reactions.".to_owned())
                 body=body.clone()

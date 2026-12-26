@@ -10,6 +10,8 @@
 
 use leptos::prelude::*;
 
+use nodus_client_core::model::CustomEmoji;
+
 use crate::icons::Icon;
 
 /// One note's reactions, as the instance reported them.
@@ -46,6 +48,10 @@ pub fn ReactionRow(
     on_unreact: Option<Callback<()>>,
     /// Why the row offers no control, when the instance refused one.
     note: Option<String>,
+    /// Custom emoji the status or its author declares, drawn in chips and offered in the
+    /// picker so a reader can answer with a custom reaction.
+    #[prop(optional)]
+    emojis: Vec<CustomEmoji>,
 ) -> impl IntoView {
     // Taken apart rather than read through the struct: the row draws the tally and never
     // keeps it, so the parts belong to the row now.
@@ -58,7 +64,7 @@ pub fn ReactionRow(
         .iter()
         .map(|(key, count)| {
             let mine = mine.as_deref() == Some(key);
-            chip(key, *count, mine, on_react, on_unreact)
+            chip(key, *count, mine, on_react, on_unreact, &emojis)
         })
         .collect();
     let remove = (reacted && on_unreact.is_some()).then(|| {
@@ -88,20 +94,17 @@ pub fn ReactionRow(
                         .iter()
                         .map(|key| {
                             let key = (*key).to_owned();
-                            let label = format!("React with {key}");
-                            let picked = key.clone();
-                            view! {
-                                <li>
-                                    <button
-                                        class="btn btn-ghost btn-sm h-8 min-h-8 px-2"
-                                        aria-label=label
-                                        on:click=move |_| on_react.run(picked.clone())
-                                    >
-                                        {key}
-                                    </button>
-                                </li>
-                            }
+                            react_option(key, &emojis, on_react)
                         })
+                        .chain(
+                            emojis
+                                .iter()
+                                .filter(|emoji| !emoji.shortcode.trim().is_empty())
+                                .take(12)
+                                .map(|emoji| {
+                                    react_option(format!(":{}:", emoji.shortcode.trim()), &emojis, on_react)
+                                }),
+                        )
                         .collect_view()}
                 </ul>
             </details>
@@ -121,12 +124,31 @@ pub fn ReactionRow(
 ///
 /// The key is the label because it *is* the emoji; a count of one is still shown, so the row
 /// reads the same whether a reaction is the reader's own or a stranger's.
+fn react_option(key: String, emojis: &[CustomEmoji], on_react: Callback<String>) -> AnyView {
+    let label = format!("React with {key}");
+    let picked = key.clone();
+    let html = crate::html::text_with_emojis(&key, emojis);
+    view! {
+        <li>
+            <button
+                class="btn btn-ghost btn-sm h-8 min-h-8 px-2"
+                aria-label=label
+                on:click=move |_| on_react.run(picked.clone())
+            >
+                <span inner_html=html></span>
+            </button>
+        </li>
+    }
+    .into_any()
+}
+
 fn chip(
     key: &str,
     count: u64,
     mine: bool,
     on_react: Option<Callback<String>>,
     on_unreact: Option<Callback<()>>,
+    emojis: &[CustomEmoji],
 ) -> AnyView {
     let label = format!("{key} reaction, {count}");
     let class = if mine {
@@ -136,9 +158,10 @@ fn chip(
     };
     // Built twice rather than once: a view is moved into the tree it is placed in, so the
     // button and the span each need their own.
+    let key_html = crate::html::text_with_emojis(key, emojis);
     let body = || {
         view! {
-            <span>{key.to_owned()}</span>
+            <span inner_html=key_html.clone()></span>
             <span class="ml-1 text-xs">{count}</span>
         }
     };
@@ -199,6 +222,7 @@ mod tests {
     fn render(on_react: bool, note: Option<&str>) -> String {
         Owner::new().with(|| {
             ReactionRow(ReactionRowProps {
+                emojis: Vec::new(),
                 tally: tally(),
                 on_react: on_react.then(|| Callback::new(|_: String| ())),
                 on_unreact: on_react.then(|| Callback::new(|(): ()| ())),

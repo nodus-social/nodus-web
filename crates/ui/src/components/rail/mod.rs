@@ -1374,8 +1374,14 @@ pub fn RightRail(
             || editor.is_some_and(StyleEditor::is_active)
     });
 
+    // A spacer keeps the reading column the same width whether or not the right rail has
+    // content: without it the centre's flex-1 main grows into the empty space and every
+    // post shifts width between accounts/pages that show a right rail and those that do not.
+    let spacer = move || {
+        view! { <div class="hidden shrink-0 xl:block xl:w-52" aria-hidden="true"></div> }.into_any()
+    };
     view! {
-        <Show when=move || shown.get()>
+        <Show when=move || shown.get() fallback=spacer>
             <aside
                 class="hidden shrink-0 xl:flex xl:w-52 xl:flex-col xl:gap-3"
                 data-session-right=""

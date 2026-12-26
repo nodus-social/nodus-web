@@ -110,12 +110,24 @@ pub(super) fn card_actions(
             return;
         }
         let id = shown.get_untracked().id;
-        dispatch_reaction(
-            async move { actions::react(&id, &emoji).await },
-            alive,
-            set_busy,
-            set_error,
-        );
+        if crate::state::bridge::provider::protocol().get_untracked()
+            == nodus_client_sdk::protocol::Protocol::Misskey
+        {
+            dispatch_reaction(
+                async move { actions::react(&id, &emoji).await },
+                alive,
+                set_busy,
+                set_error,
+            );
+        } else {
+            dispatch(
+                async move { actions::react_status(&id, &emoji).await },
+                alive,
+                set_shown,
+                set_busy,
+                set_error,
+            );
+        }
     });
 
     let on_unreact = Callback::new(move |()| {
@@ -123,12 +135,24 @@ pub(super) fn card_actions(
             return;
         }
         let id = shown.get_untracked().id;
-        dispatch_reaction(
-            async move { actions::unreact(&id).await },
-            alive,
-            set_busy,
-            set_error,
-        );
+        if crate::state::bridge::provider::protocol().get_untracked()
+            == nodus_client_sdk::protocol::Protocol::Misskey
+        {
+            dispatch_reaction(
+                async move { actions::unreact(&id).await },
+                alive,
+                set_busy,
+                set_error,
+            );
+        } else {
+            dispatch(
+                async move { actions::unreact_status(&id).await },
+                alive,
+                set_shown,
+                set_busy,
+                set_error,
+            );
+        }
     });
 
     // A `ChildrenFn` is cloned on every repaint of the card, so the slots clone rather than

@@ -75,6 +75,8 @@ pub fn StatusFooter(
     // value would make the first handler `FnOnce`, and a stored value is `Copy`. The slots
     // are stored for the same reason `NotificationCard` stores its own.
     let target = StoredValue::new(status.id.clone());
+    let mut reaction_emojis = status.account.emojis.clone();
+    reaction_emojis.extend(status.emojis.clone());
     let thread = thread_path.unwrap_or_else(|| {
         crate::links::status_path(&status.account.acct, &status.id, status.url.as_deref())
     });
@@ -155,6 +157,7 @@ pub fn StatusFooter(
                             on_react=on_react
                             on_unreact=on_unreact
                             note=reactions_note
+                            emojis=reaction_emojis.clone()
                         />
                     }
                 })}

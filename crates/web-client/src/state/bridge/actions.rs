@@ -26,7 +26,7 @@ use nodus_web::shared::account_state::AccountCache;
 pub use nodus_client_core::model::Visibility;
 
 use super::misskey::BrowserMisskey;
-use super::{active_cache_key, instance_transport, misskey, provider};
+use super::{active_cache_key, instance_transport, misskey, provider, session_token};
 
 /// The Misskey bridge, when the session's server is a Misskey one.
 ///
@@ -240,6 +240,56 @@ pub async fn favourite(id: &str, on: bool) -> Result<Status, String> {
 /// Adds the reader's reaction to a note, replacing any reaction already there.
 pub async fn react(id: &str, emoji: &str) -> Result<(), String> {
     misskey::reactions::react(id, emoji).await
+}
+
+/// Sets a Nodus/Mastodon reaction and returns the status with its refreshed tally.
+pub async fn react_status(id: &str, emoji: &str) -> Result<Status, String> {
+    if misskey_bridge().await.is_some() {
+        react(id, emoji).await?;
+        return status(id).await;
+    }
+    let (transport, token) = (
+        instance_transport().ok_or_else(|| "Not signed in.".to_owned())?,
+        session_token().ok_or_else(|| "Not signed in.".to_owned())?,
+    );
+    let url = transport
+        .url_segments(&["api", "v1", "statuses", id, "reaction"])
+        .map_err(|error| error.to_string())?;
+    let body = serde_json::json!({ "reaction": emoji }).to_string();
+    let request = gloo_net::http::Request::put(url.as_str())
+        .header("authorization", &format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(body)
+        .map_err(|error| error.to_string())?;
+    let response = request.send().await.map_err(|error| error.to_string())?;
+    if !response.ok() {
+        return Err(format!("The instance answered {}.", response.status()));
+    }
+    status(id).await
+}
+
+/// Removes the reader's reaction and returns the status with its refreshed tally.
+pub async fn unreact_status(id: &str) -> Result<Status, String> {
+    if misskey_bridge().await.is_some() {
+        unreact(id).await?;
+        return status(id).await;
+    }
+    let (transport, token) = (
+        instance_transport().ok_or_else(|| "Not signed in.".to_owned())?,
+        session_token().ok_or_else(|| "Not signed in.".to_owned())?,
+    );
+    let url = transport
+        .url_segments(&["api", "v1", "statuses", id, "reaction"])
+        .map_err(|error| error.to_string())?;
+    let request = gloo_net::http::Request::delete(url.as_str())
+        .header("authorization", &format!("Bearer {token}"))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let response = request.send().await.map_err(|error| error.to_string())?;
+    if !response.ok() {
+        return Err(format!("The instance answered {}.", response.status()));
+    }
+    status(id).await
 }
 
 /// Removes the reader's reaction, whichever key it was.
