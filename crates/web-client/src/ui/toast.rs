@@ -59,48 +59,46 @@ pub fn dismiss() {
 pub fn ToastHost() -> impl IntoView {
     let active = slot();
     view! {
-        <Show when=move || active.get().is_some()>
-            {move || {
-                active.get().map(|item| {
-                    let undo = item.undo;
-                    view! {
-                        <div
-                            class="fixed bottom-16 left-1/2 z-50 w-[min(92vw,26rem)] -translate-x-1/2 xl:bottom-6"
-                            role="status"
-                            aria-live="polite"
-                            data-toast=""
-                        >
-                            <div class="alert flex items-center justify-between gap-2 border border-base-300 bg-base-100 py-2.5 pl-4 pr-2 text-sm shadow-lg">
-                                <span class="min-w-0 flex-1">{item.message}</span>
-                                <div class="flex shrink-0 items-center gap-1">
-                                    {undo.map(|undo| {
-                                        view! {
-                                            <button
-                                                type="button"
-                                                class="btn btn-primary btn-xs"
-                                                on:click=move |_| {
-                                                    dismiss();
-                                                    undo.run(());
-                                                }
-                                            >
-                                                "Undo"
-                                            </button>
-                                        }
-                                    })}
-                                    <button
-                                        type="button"
-                                        class="btn btn-ghost btn-xs"
-                                        aria-label="Dismiss notification"
-                                        on:click=move |_| dismiss()
-                                    >
-                                        "\u{2715}"
-                                    </button>
-                                </div>
+        {move || {
+            active.get().map(|item| {
+                let undo = item.undo;
+                view! {
+                    <div
+                        class="fixed bottom-16 left-1/2 z-50 w-[min(92vw,26rem)] -translate-x-1/2 xl:bottom-6"
+                        role="status"
+                        aria-live="polite"
+                        data-toast=""
+                    >
+                        <div class="alert flex items-center justify-between gap-2 border border-base-300 bg-base-100 py-2.5 pl-4 pr-2 text-sm shadow-lg">
+                            <span class="min-w-0 flex-1">{item.message}</span>
+                            <div class="flex shrink-0 items-center gap-1">
+                                {undo.map(|undo| {
+                                    view! {
+                                        <button
+                                            type="button"
+                                            class="btn btn-primary btn-xs"
+                                            on:click=move |_| {
+                                                dismiss();
+                                                let _ = undo.try_run(());
+                                            }
+                                        >
+                                            "Undo"
+                                        </button>
+                                    }
+                                })}
+                                <button
+                                    type="button"
+                                    class="btn btn-ghost btn-xs"
+                                    aria-label="Dismiss notification"
+                                    on:click=move |_| dismiss()
+                                >
+                                    "\u{2715}"
+                                </button>
                             </div>
                         </div>
-                    }
-                })
-            }}
-        </Show>
+                    </div>
+                }
+            })
+        }}
     }
 }

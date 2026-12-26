@@ -236,6 +236,7 @@ fn navigate_to(to: Route, url: &str) {
         window.scroll_to_with_x_and_y(0.0, 0.0);
     }
     current.set(to);
+    crate::ui::toast::dismiss();
     crate::state::epoch::bump();
 }
 

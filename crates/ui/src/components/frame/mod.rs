@@ -110,7 +110,7 @@ pub fn Frame(
             </Show>
             <header class="sticky top-0 z-30 flex min-h-12 items-center justify-between gap-2 border-b border-base-300 bg-base-100/95 px-2 py-1 backdrop-blur xl:hidden">
                 <div class="flex min-w-0 items-center gap-1">
-                    <Show when=move || signed_in.get() && is_mobile_subview(&path.get())>
+                    <Show when=move || signed_in.get() && path.with(|p| is_mobile_subview(p))>
                         <button
                             type="button"
                             class="btn btn-ghost btn-sm min-h-11 min-w-11 px-2"
@@ -142,9 +142,9 @@ pub fn Frame(
                     >
                         "Nodus"
                     </a>
-                    <Show when=move || signed_in.get() && mobile_subview_label(&path.get()).is_some()>
+                    <Show when=move || signed_in.get() && path.with(|p| mobile_subview_label(p)).is_some()>
                         <span class="truncate text-sm font-medium opacity-70" aria-hidden="true">
-                            {move || mobile_subview_label(&path.get()).unwrap_or_default()}
+                            {move || path.with(|p| mobile_subview_label(p)).unwrap_or_default()}
                         </span>
                     </Show>
                 </div>
