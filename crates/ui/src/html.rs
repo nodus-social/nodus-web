@@ -580,29 +580,49 @@ pub fn text_with_emojis(text: &str, emojis: &[CustomEmoji]) -> String {
 /// [`crate::mfm`]. Emoji URLs are checked with [`safe_url`], and replacement happens in a
 /// single pass per text node so one emoji's attributes cannot match another emoji's token.
 pub(crate) fn with_emojis(html: &str, emojis: &[CustomEmoji]) -> String {
-    let entries: Vec<(String, String)> = emojis
+    // Plain-name shortcodes come first: if both `:blob:` and `:blob@host:` exist, the
+    // unqualified token still resolves to the unqualified emoji, while the canonical
+    // host-qualified token resolves exactly. A host-qualified shortcode also answers the
+    // legacy bare token when no plain emoji claims that name.
+    let plain: Vec<&CustomEmoji> = emojis
         .iter()
-        .filter_map(|emoji| {
-            if emoji.shortcode.is_empty() {
-                return None;
-            }
-            let source = if emoji.url.is_empty() {
-                emoji.static_url.as_deref().unwrap_or_default()
-            } else {
-                emoji.url.as_str()
-            };
-            if source.is_empty() || !safe_url(source) {
-                return None;
-            }
-            let token = format!(":{}:", emoji.shortcode);
-            let escaped_token = escape(&token);
-            let escaped_source = escape(source);
-            let replacement = format!(
-                "<img class=\"emoji inline-block h-[1.2em] w-auto align-[-0.2em]\" alt=\"{escaped_token}\" title=\"{escaped_token}\" loading=\"lazy\" decoding=\"async\" referrerpolicy=\"no-referrer\" src=\"{escaped_source}\">"
-            );
-            Some((token, replacement))
-        })
+        .filter(|emoji| !emoji.shortcode.is_empty() && !emoji.shortcode.contains('@'))
         .collect();
+    let hosted: Vec<&CustomEmoji> = emojis
+        .iter()
+        .filter(|emoji| emoji.shortcode.contains('@'))
+        .collect();
+    let plain_names: std::collections::HashSet<&str> =
+        plain.iter().map(|emoji| emoji.shortcode.as_str()).collect();
+    let mut entries: Vec<(String, String)> = Vec::new();
+    let mut push = |emoji: &CustomEmoji, token_shortcode: String| {
+        let source = if emoji.url.is_empty() {
+            emoji.static_url.as_deref().unwrap_or_default()
+        } else {
+            emoji.url.as_str()
+        };
+        if source.is_empty() || !safe_url(source) {
+            return;
+        }
+        let token = format!(":{token_shortcode}:");
+        let escaped_token = escape(&token);
+        let escaped_source = escape(source);
+        let replacement = format!(
+            "<img class=\"emoji inline-block h-[1.2em] w-auto align-[-0.2em]\" alt=\"{escaped_token}\" title=\"{escaped_token}\" loading=\"lazy\" decoding=\"async\" referrerpolicy=\"no-referrer\" src=\"{escaped_source}\">"
+        );
+        entries.push((token, replacement));
+    };
+    for emoji in &plain {
+        push(emoji, emoji.shortcode.clone());
+    }
+    for emoji in &hosted {
+        push(emoji, emoji.shortcode.clone());
+        if let Some((name, _host)) = emoji.shortcode.split_once('@') {
+            if !name.is_empty() && !plain_names.contains(name) {
+                push(emoji, name.to_owned());
+            }
+        }
+    }
 
     if entries.is_empty() || !html.contains(':') {
         return html.to_owned();
