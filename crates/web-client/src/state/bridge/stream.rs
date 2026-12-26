@@ -35,6 +35,7 @@
 use std::cell::{Cell, RefCell};
 
 use gloo_timers::future::TimeoutFuture;
+use leptos::prelude::{Callable, Callback};
 use nodus_client_core::model::Status;
 use nodus_client_sdk::Command;
 use nodus_mastodon::BrowserInstance;
@@ -66,6 +67,10 @@ thread_local! {
     static NEXT: Cell<u64> = const { Cell::new(0) };
     /// Consecutive failures, reset by a successful open.
     static ATTEMPT: Cell<u32> = const { Cell::new(0) };
+    /// Screens listening for live `update` statuses relevant to what they show.
+    static UPDATE_WATCHERS: RefCell<Vec<(u64, Callback<Status>)>> = const { RefCell::new(Vec::new()) };
+    /// Identifies a listener so a disposed screen can stop receiving updates.
+    static NEXT_WATCHER: Cell<u64> = const { Cell::new(1) };
 }
 
 /// One named-event listener, with the name needed to detach it again.
@@ -154,6 +159,28 @@ pub fn stop() {
             stream.close();
         }
     });
+}
+
+/// Registers a listener for live `update` statuses; returns its token.
+pub fn watch_updates(listener: Callback<Status>) -> u64 {
+    let token = NEXT_WATCHER.get();
+    NEXT_WATCHER.set(token.wrapping_add(1));
+    UPDATE_WATCHERS.with_borrow_mut(|held| held.push((token, listener)));
+    token
+}
+
+/// Detaches one listener previously registered with [`watch_updates`].
+pub fn unwatch_updates(token: u64) {
+    UPDATE_WATCHERS.with_borrow_mut(|held| held.retain(|(held, _)| *held != token));
+}
+
+/// Hands one live status to every mounted screen that asked for it.
+fn notify_updates(status: Status) {
+    let listeners: Vec<Callback<Status>> =
+        UPDATE_WATCHERS.with_borrow(|held| held.iter().map(|(_, listener)| *listener).collect());
+    for listener in listeners {
+        let _ = listener.try_run(status.clone());
+    }
 }
 
 /// The live URL on the account's own instance, ready to hand to an `EventSource`.
@@ -392,7 +419,8 @@ fn on_update(event: &web_sys::Event) {
     match serde_json::from_str::<Status>(&payload(event)) {
         Ok(status) => {
             notifications::refresh_status(&status);
-            timeline::upsert(vec![status]);
+            timeline::upsert(vec![status.clone()]);
+            notify_updates(status);
         }
         Err(error) => complain("a status this client cannot read", &error),
     }

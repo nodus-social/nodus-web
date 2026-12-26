@@ -85,6 +85,9 @@ pub fn ThreadPage(
     /// The reply composer, which owns the transport this crate may not have.
     #[prop(optional_no_strip)]
     reply_slot: Option<ChildrenFn>,
+    /// The screen's own foot: older replies, a pending note, a transport error.
+    #[prop(optional)]
+    after: Option<ChildrenFn>,
 ) -> impl IntoView {
     // Everything above the answers is fixed for the life of the page, so it is painted once,
     // in reading order, before the macro: only the replies under it can grow.
@@ -124,6 +127,8 @@ pub fn ThreadPage(
                 }
                 .into_any()
             }}
+
+            {after.map(|after| after())}
 
             {reply_slot.with_value(|slot| slot.as_ref().map(|slot| slot()))}
         </Screen>

@@ -10,6 +10,7 @@ use nodus_client_core::model::{Account, ProfileField as SdkField, Status, Visibi
 use super::{PublicAccountScreen, PublicAccountScreenProps};
 use crate::components::CardRenderer;
 use crate::route::{Runtime, TimelineKind, TimelineReply};
+use nodus_web::shared::pagination::PageMeta;
 
 /// A host with no session, holding one account and the public posts already read for it.
 /// It offers a banner reader and records whether the screen asks for it.
@@ -190,6 +191,78 @@ fn render_visitor_profile(runtime: VisitorRuntime) -> (String, Arc<AtomicBool>) 
         .to_html()
     });
     (html, banners_asked)
+}
+
+/// A visitor's profile whose public API reported a cursor and pending backfill.
+struct PagedMetaRuntime;
+
+impl Runtime for PagedMetaRuntime {
+    fn revision(&self) -> Signal<u64> {
+        Signal::derive(|| 0)
+    }
+
+    fn now_millis(&self) -> f64 {
+        0.0
+    }
+
+    fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
+        TimelineReply::default()
+    }
+
+    fn load_timeline(
+        &self,
+        _kind: TimelineKind,
+        _cursor: Option<String>,
+        _done: Callback<Result<(), String>>,
+    ) {
+    }
+
+    fn public_account(&self, host: &str, id: &str) -> Option<Account> {
+        (host == "mastodon.test" && id == "7").then(visitor_account)
+    }
+
+    fn public_account_statuses(&self, _host: &str, _id: &str) -> Vec<Status> {
+        vec![visitor_status("90")]
+    }
+
+    fn public_account_statuses_loaded(&self, _host: &str, _id: &str) -> bool {
+        true
+    }
+
+    fn public_account_meta(&self, _host: &str, _id: &str) -> Option<PageMeta> {
+        Some(PageMeta {
+            next: Some("80".to_owned()),
+            backfill_pending: true,
+        })
+    }
+
+    fn infinite_more(&self, active: Signal<bool>, _on_load: Callback<()>) -> Option<ChildrenFn> {
+        Some(Arc::new(move || {
+            if active.get_untracked() {
+                view! { <div data-auto-more="asking"></div> }.into_any()
+            } else {
+                view! { <div data-auto-more="idle"></div> }.into_any()
+            }
+        }))
+    }
+}
+
+#[test]
+fn a_visitor_profile_with_pending_meta_pages_by_its_link_cursor() {
+    let card: CardRenderer =
+        Arc::new(|_status: Status, _gallery: nodus_ui::media_grid::GalleryMode| ().into_any());
+    let html = Owner::new().with(|| {
+        PublicAccountScreen(PublicAccountScreenProps {
+            runtime: Arc::new(PagedMetaRuntime),
+            host: "mastodon.test".to_owned(),
+            id: "7".to_owned(),
+            card,
+        })
+        .to_html()
+    });
+
+    assert!(html.contains(r#"data-auto-more="asking""#), "{html}");
+    assert!(html.contains("Loading older posts…"), "{html}");
 }
 
 #[test]

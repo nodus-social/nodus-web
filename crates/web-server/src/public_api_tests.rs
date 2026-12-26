@@ -1,11 +1,12 @@
 use super::{
-    BodyReadError, Read, answers_for, context_from_origin, edges_from_origin, from_origin, host_of,
-    host_valid, hydrated_account, hydrated_status, image_content_type, names_this_host,
+    Before, BodyReadError, Read, answers_for, context_from_origin, edges_from_origin, from_origin,
+    host_of, host_valid, hydrated_account, hydrated_status, image_content_type, names_this_host,
     read_bounded, read_json, resolve_search_path, row_names_handle, searched_account_id,
-    statuses_from_origin, stored_account_id, stored_lookup_path, valid_image_target,
+    statuses_from_origin, stored_account_id, stored_lookup_path, valid_image_target, with_meta,
 };
 use axum::body::to_bytes;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
+use axum::response::IntoResponse;
 use nodus_client_core::model::{Account, MediaKind, Status, Visibility};
 use serde_json::json;
 
@@ -908,6 +909,53 @@ async fn json_read_rejects_an_oversized_body() {
     assert!(
         read_json(response, 8).await.is_none(),
         "a lookup must share the relay's byte cap, not buffer the whole body"
+    );
+}
+
+#[test]
+fn a_relayed_page_query_keeps_the_cursor_and_limit() {
+    let first = Before::first();
+    assert_eq!(first.query(None), "", "the first page adds no query");
+    assert_eq!(
+        first.query(Some(20)),
+        "?limit=20",
+        "account statuses keep their documented page size"
+    );
+
+    let paged = Before {
+        max_id: Some("01HZY9".to_owned()),
+        limit: Some(10),
+    };
+    assert_eq!(paged.query(None), "?limit=10&max_id=01HZY9");
+    assert_eq!(paged.query(Some(20)), "?limit=10&max_id=01HZY9");
+}
+
+#[test]
+fn a_relayed_page_forwards_link_and_pending_headers() {
+    let response = with_meta(
+        StatusCode::OK.into_response(),
+        Some(r#"</api/v1/statuses/1/context?max_id=9>; rel="next""#),
+        Some("pending"),
+    );
+    assert_eq!(
+        response
+            .headers()
+            .get(header::LINK)
+            .and_then(|value| value.to_str().ok()),
+        Some(r#"</api/v1/statuses/1/context?max_id=9>; rel="next""#)
+    );
+    assert_eq!(
+        response
+            .headers()
+            .get("x-nodus-backfill")
+            .and_then(|value| value.to_str().ok()),
+        Some("pending")
+    );
+
+    let noise = with_meta(StatusCode::OK.into_response(), None, Some("not-a-state"));
+    assert!(
+        noise.headers().get("x-nodus-backfill").is_none(),
+        "an unrecognised backfill header must not be relayed"
     );
 }
 

@@ -58,13 +58,21 @@ impl Credentials {
 }
 
 /// The `page` half of a profile answer: where the next and previous pages start.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct PageCursors {
+    #[serde(default)]
     pub next: Option<String>,
     /// Carried because the answer names it; the profile screen pages forward only.
     #[allow(dead_code)]
     #[serde(default)]
     pub prev: Option<String>,
+}
+
+/// The `context` half of a status-page answer: the cursor for older replies.
+#[derive(Debug, Default, Deserialize)]
+pub struct ContextCursors {
+    #[serde(default)]
+    pub next: Option<String>,
 }
 
 /// `GET /api/v1/pages/profile/{id}`.
@@ -75,7 +83,11 @@ pub struct ProfilePage {
     pub statuses: Vec<Status>,
     #[serde(default)]
     pub relationship: Option<Relationship>,
+    #[serde(default)]
     pub page: PageCursors,
+    /// True while the origin still has remote history queued for this profile.
+    #[serde(default)]
+    pub backfill_pending: bool,
 }
 
 /// `GET /api/v1/pages/status/{id}`.
@@ -86,6 +98,11 @@ pub struct StatusPage {
     pub ancestors: Vec<Status>,
     #[serde(default)]
     pub descendants: Vec<Status>,
+    #[serde(default)]
+    pub context: ContextCursors,
+    /// True while the origin still has a remote thread crawl queued.
+    #[serde(default)]
+    pub backfill_pending: bool,
 }
 
 /// A signed-in instance, ready to ask.
@@ -591,7 +608,8 @@ mod tests {
                             "account": { "id": reference, "acct": "grace" },
                             "statuses": [],
                             "relationship": null,
-                            "page": { "next": null }
+                            "page": { "next": "01HZY9", "prev": null },
+                            "backfill_pending": true
                         }))
                     }
                 },
@@ -609,6 +627,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(by_id.account.id, "01M7YZM0KN5V1STTJDR6D5EGAW");
+        assert_eq!(by_id.page.next.as_deref(), Some("01HZY9"));
+        assert!(by_id.backfill_pending);
         let by_handle = client
             .profile_page_by_handle("grace@nodus.test", 20)
             .await

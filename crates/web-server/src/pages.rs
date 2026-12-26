@@ -196,7 +196,46 @@ pub(crate) fn render_thread_with_style(
     for descendant in &mut context.descendants {
         nodus_ui::html::sanitize_status(descendant);
     }
-    render_thread_for_reader(assets, staff, reader, &status, &context, style, None)
+    render_thread_for_reader(
+        assets, staff, reader, &status, &context, style, None, None, false,
+    )
+}
+
+/// A signed-in thread paint carrying the page cursor and pending state from the origin.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the thread paint takes the request facts, fetched context and paging state"
+)]
+pub(crate) fn render_thread_page_with_style(
+    assets: &document::Assets,
+    reader: &document::Reader,
+    staff: bool,
+    status: &nodus_client_core::model::Status,
+    context: &nodus_client_core::model::Context,
+    context_next: Option<&str>,
+    backfill_pending: bool,
+    style: Option<&SessionStyle>,
+) -> String {
+    let mut status = status.clone();
+    nodus_ui::html::sanitize_status(&mut status);
+    let mut context = context.clone();
+    for ancestor in &mut context.ancestors {
+        nodus_ui::html::sanitize_status(ancestor);
+    }
+    for descendant in &mut context.descendants {
+        nodus_ui::html::sanitize_status(descendant);
+    }
+    render_thread_for_reader(
+        assets,
+        staff,
+        reader,
+        &status,
+        &context,
+        style,
+        None,
+        context_next,
+        backfill_pending,
+    )
 }
 
 /// The signed-in thread paint with an explicit Nodus host for a test.
@@ -211,9 +250,15 @@ fn render_thread_for_web(
     style: Option<&SessionStyle>,
 ) -> String {
     let reader = document::Reader::of_handle(acct);
-    render_thread_for_reader(assets, staff, &reader, status, context, style, web_host)
+    render_thread_for_reader(
+        assets, staff, &reader, status, context, style, web_host, None, false,
+    )
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the thread paint takes the request facts, fetched context and paging state"
+)]
 fn render_thread_for_reader(
     assets: &document::Assets,
     staff: bool,
@@ -222,6 +267,8 @@ fn render_thread_for_reader(
     context: &nodus_client_core::model::Context,
     style: Option<&SessionStyle>,
     web_host: Option<&str>,
+    context_next: Option<&str>,
+    backfill_pending: bool,
 ) -> String {
     let web_host = web_host.map(str::to_owned).or_else(document::instance_host);
     let hosts = document::link_hosts_for(web_host.as_deref(), Some(reader), None);
@@ -265,6 +312,8 @@ fn render_thread_for_reader(
         "kind": "thread",
         "status": status,
         "context": context,
+        "context_next": context_next,
+        "backfill_pending": backfill_pending,
     });
     document::page_of_with_style(
         assets,
@@ -523,6 +572,36 @@ pub fn render_account_with_style(
     cursor: Option<&str>,
     style: Option<&SessionStyle>,
 ) -> String {
+    render_account_page_with_style(
+        assets,
+        reader,
+        staff,
+        account,
+        relationship,
+        statuses,
+        cursor,
+        false,
+        style,
+    )
+}
+
+/// A profile page carrying whether the origin still has background posts queued.
+#[must_use]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the profile paint takes the request facts, fetched page, cursor and pending state"
+)]
+pub(crate) fn render_account_page_with_style(
+    assets: &document::Assets,
+    reader: &document::Reader,
+    staff: bool,
+    account: &nodus_client_core::model::Account,
+    relationship: Option<&nodus_client_core::model::Relationship>,
+    statuses: &[nodus_client_core::model::Status],
+    cursor: Option<&str>,
+    backfill_pending: bool,
+    style: Option<&SessionStyle>,
+) -> String {
     let mut account = account.clone();
     nodus_ui::html::sanitize_account(&mut account);
     let statuses: Vec<_> = statuses
@@ -559,6 +638,7 @@ pub fn render_account_with_style(
         "relationship": relationship,
         "statuses": statuses,
         "cursor": cursor,
+        "backfill_pending": backfill_pending,
     });
     document::page_of_with_style(
         assets,
@@ -959,7 +1039,7 @@ async fn read_entity_with<R: EntityReads>(
                     .await
             }
             .ok()?;
-            return Some(render_account_with_style(
+            return Some(render_account_page_with_style(
                 assets,
                 reader,
                 staff,
@@ -967,6 +1047,7 @@ async fn read_entity_with<R: EntityReads>(
                 page.relationship.as_ref(),
                 &page.statuses,
                 page.page.next.as_deref(),
+                page.backfill_pending,
                 style,
             ));
         }
@@ -1003,12 +1084,14 @@ async fn read_entity_with<R: EntityReads>(
             ancestors: page.ancestors,
             descendants: page.descendants,
         };
-        return Some(document::thread_page_with_style(
+        return Some(render_thread_page_with_style(
             assets,
             reader,
             staff,
             &page.status,
             &context,
+            page.context.next.as_deref(),
+            page.backfill_pending,
             style,
         ));
     }
@@ -2363,6 +2446,8 @@ mod painting {
         statuses: Vec<nodus_client_core::model::Status>,
         relationship: Option<nodus_client_core::model::Relationship>,
         context: nodus_client_core::model::Context,
+        backfill_pending: bool,
+        context_next: Option<String>,
         calls: std::cell::Cell<usize>,
         lookups: std::cell::Cell<usize>,
         page_reads: std::cell::Cell<usize>,
@@ -2381,6 +2466,8 @@ mod painting {
                 statuses,
                 relationship: None,
                 context: nodus_client_core::model::Context::default(),
+                backfill_pending: false,
+                context_next: None,
                 calls: std::cell::Cell::new(0),
                 lookups: std::cell::Cell::new(0),
                 page_reads: std::cell::Cell::new(0),
@@ -2407,6 +2494,7 @@ mod painting {
                     next: Some("next-page".to_owned()),
                     prev: None,
                 },
+                backfill_pending: self.backfill_pending,
             }
         }
     }
@@ -2482,6 +2570,10 @@ mod painting {
                 status,
                 ancestors: self.context.ancestors.clone(),
                 descendants: self.context.descendants.clone(),
+                context: crate::mastodon::ContextCursors {
+                    next: self.context_next.clone(),
+                },
+                backfill_pending: self.backfill_pending,
             })
         }
     }
@@ -2509,6 +2601,7 @@ mod painting {
             domain_blocking: false,
             endorsed: false,
         });
+        reads.backfill_pending = true;
 
         let html = super::read_entity_with(
             &reads,
@@ -2529,6 +2622,10 @@ mod painting {
         assert!(html.contains("Writer of things"), "{html}");
         assert!(html.contains("First post body"), "{html}");
         assert!(html.contains("\"relationship\""), "{html}");
+        assert!(
+            html.contains("\"backfill_pending\":true"),
+            "the profile island carries the origin's pending state: {html}"
+        );
     }
 
     #[tokio::test]
@@ -2661,6 +2758,8 @@ mod painting {
             ancestors: Vec::new(),
             descendants: vec![reply],
         };
+        reads.context_next = Some("reply-cursor".to_owned());
+        reads.backfill_pending = true;
 
         let html = super::read_entity_with(
             &reads,
@@ -2676,6 +2775,14 @@ mod painting {
         assert_eq!(reads.count(), 1, "one request per post render");
         assert!(html.contains("The post body"), "{html}");
         assert!(html.contains("A reply body"), "{html}");
+        assert!(
+            html.contains("\"context_next\":\"reply-cursor\""),
+            "the thread island carries the older-replies cursor: {html}"
+        );
+        assert!(
+            html.contains("\"backfill_pending\":true"),
+            "the thread island carries the origin's pending state: {html}"
+        );
     }
 
     #[tokio::test]

@@ -338,6 +338,7 @@ pub fn forget_extensions() {
 pub mod admin;
 mod admin_token;
 pub mod backfill;
+pub mod dynamic;
 pub mod export;
 mod feed;
 mod impressions;

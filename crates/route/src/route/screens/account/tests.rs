@@ -246,6 +246,50 @@ fn plain_relationship() -> Relationship {
     }
 }
 
+/// An account whose post list still has background history filling.
+struct PendingAccountRuntime;
+
+impl Runtime for PendingAccountRuntime {
+    fn revision(&self) -> Signal<u64> {
+        Signal::derive(|| 0)
+    }
+
+    fn now_millis(&self) -> f64 {
+        0.0
+    }
+
+    fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
+        TimelineReply {
+            items: Vec::new(),
+            cursor: Some("next-cursor".to_owned()),
+            held: true,
+            unavailable: false,
+        }
+    }
+
+    fn timeline_pending(&self, _kind: &TimelineKind) -> bool {
+        true
+    }
+
+    fn load_timeline(
+        &self,
+        _kind: TimelineKind,
+        _cursor: Option<String>,
+        _done: Callback<Result<(), String>>,
+    ) {
+    }
+
+    fn account(&self, id: &str) -> Option<Account> {
+        (id == "42").then(|| profile_account(Vec::new(), 3))
+    }
+}
+
+#[test]
+fn a_pending_profile_says_older_posts_are_still_loading() {
+    let html = render_with(Arc::new(PendingAccountRuntime));
+    assert!(html.contains("Loading older posts…"), "{html}");
+}
+
 #[test]
 fn held_account_with_cursor_renders_idle_load_more() {
     let html = render_with(Arc::new(HeldAccountRuntime));

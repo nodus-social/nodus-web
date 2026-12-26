@@ -6,10 +6,12 @@ use leptos::prelude::*;
 use nodus_client_core::model::{Context, Status};
 
 use crate::components::CardRenderer;
-use crate::pages::reply_card::ReplyCard;
 use crate::relative_age;
 
-use super::super::{Action, ActionResult, Runtime};
+use super::super::{BACKFILL_POLL_MS, Runtime, ThreadSlice, ThreadTarget, live};
+use super::scroll;
+mod composer;
+use composer::ReplyComposer;
 
 #[cfg(test)]
 mod tests;
@@ -59,25 +61,41 @@ pub fn ThreadScreen(
         .into_any();
     }
 
+    let seeded = runtime.context(&id);
     let status = RwSignal::new(runtime.status(&id));
     let ancestors = RwSignal::new(
-        runtime
-            .context(&id)
-            .map(|context| context.ancestors)
+        seeded
+            .as_ref()
+            .map(|context| context.ancestors.clone())
             .unwrap_or_default(),
     );
     let replies = RwSignal::new(
-        runtime
-            .context(&id)
-            .map(|context| context.descendants)
+        seeded
+            .as_ref()
+            .map(|context| context.descendants.clone())
             .unwrap_or_default(),
     );
+    let target = if local {
+        ThreadTarget::Session(id.clone())
+    } else {
+        ThreadTarget::Public {
+            host: host.clone(),
+            id: id.clone(),
+        }
+    };
+    let initial_meta = runtime.thread_meta(&target);
+    let next = RwSignal::new(initial_meta.next);
+    let pending = RwSignal::new(initial_meta.backfill_pending);
     let ready = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
+    let loading_older = RwSignal::new(false);
+    let refreshing = RwSignal::new(false);
+    let poll_tick = RwSignal::new(0_u32);
     let alive = crate::Alive::new();
 
     let load_id = id.clone();
     let load_host = host.clone();
+    let load_target = target.clone();
     let load_status = {
         let runtime = Arc::clone(&runtime);
         let browse_host = host.clone();
@@ -100,19 +118,27 @@ pub fn ThreadScreen(
                             );
                         }
                         status.set(Some(found));
+                        error.set(None);
                     }
                     Err(message) => error.set(Some(message)),
                 });
             });
+            let meta_runtime = Arc::clone(&runtime);
+            let meta_target = load_target.clone();
             let context_done = Callback::new(move |result: Result<Context, String>| {
-                alive.if_alive(|| match result {
-                    Ok(context) => {
-                        ancestors.set(context.ancestors);
-                        replies.set(context.descendants);
+                alive.if_alive(|| {
+                    match result {
+                        Ok(context) => {
+                            ancestors.set(context.ancestors);
+                            replies.set(context.descendants);
+                            let meta = meta_runtime.thread_meta(&meta_target);
+                            next.set(meta.next);
+                            pending.set(meta.backfill_pending);
+                        }
+                        Err(message) => error.set(Some(message)),
                     }
-                    Err(message) => error.set(Some(message)),
+                    ready.set(true);
                 });
-                ready.set(true);
             });
             if local {
                 runtime.load_thread(load_id.clone(), status_done, context_done);
@@ -126,12 +152,156 @@ pub fn ThreadScreen(
             }
         })
     };
-    let prefetched = runtime.status(&id).is_some() && runtime.context(&id).is_some();
+    let prefetched = status.get_untracked().is_some() && seeded.is_some();
     if prefetched {
         ready.set(true);
     } else {
         Effect::new(move |_| load_status.run(()));
     }
+
+    let older_target = target.clone();
+    let older_runtime = Arc::clone(&runtime);
+    let load_older = Callback::new(move |cursor: Option<String>| {
+        let Some(cursor) = cursor else {
+            return;
+        };
+        if !alive.is_alive() || loading_older.get_untracked() {
+            return;
+        }
+        loading_older.set(true);
+        error.set(None);
+        let target = older_target.clone();
+        let runtime = Arc::clone(&older_runtime);
+        let done = Callback::new(move |result: Result<ThreadSlice, String>| {
+            alive.if_alive(|| {
+                loading_older.set(false);
+                match result {
+                    Ok(slice) => {
+                        let ThreadSlice {
+                            descendants, meta, ..
+                        } = slice;
+                        let empty = descendants.is_empty();
+                        replies.update(|held| {
+                            live::prepend_older_statuses(held, descendants);
+                        });
+                        next.set(live::cursor_after_page(
+                            next.get_untracked(),
+                            meta.next,
+                            empty,
+                            meta.backfill_pending,
+                        ));
+                        pending.set(meta.backfill_pending);
+                    }
+                    Err(message) => error.set(Some(message)),
+                }
+            });
+        });
+        runtime.load_thread_slice(target, Some(cursor), done);
+    });
+
+    let refresh_target = target.clone();
+    let refresh_runtime = Arc::clone(&runtime);
+    let refresh = Callback::new(move |()| {
+        if !alive.is_alive() || refreshing.get_untracked() {
+            return;
+        }
+        refreshing.set(true);
+        let target = refresh_target.clone();
+        let runtime = Arc::clone(&refresh_runtime);
+        let done = Callback::new(move |result: Result<ThreadSlice, String>| {
+            alive.if_alive(|| {
+                refreshing.set(false);
+                match result {
+                    Ok(slice) => {
+                        let ThreadSlice {
+                            ancestors: fresh_ancestors,
+                            descendants: fresh_replies,
+                            meta,
+                        } = slice;
+                        ancestors.set(fresh_ancestors);
+                        replies.update(|held| {
+                            live::append_unique_statuses(held, fresh_replies);
+                        });
+                        if next.get_untracked().is_none() {
+                            next.set(meta.next);
+                        }
+                        pending.set(meta.backfill_pending);
+                        error.set(None);
+                    }
+                    Err(message) => {
+                        pending.set(false);
+                        error.set(Some(message));
+                    }
+                }
+                poll_tick.update(|tick| *tick = tick.wrapping_add(1));
+            });
+        });
+        runtime.load_thread_slice(target, None, done);
+    });
+
+    let poll_runtime = Arc::clone(&runtime);
+    Effect::new(move |_| {
+        if !pending.get() || !alive.is_alive() {
+            return;
+        }
+        let _ = poll_tick.get();
+        poll_runtime.after(
+            BACKFILL_POLL_MS,
+            Callback::new(move |()| {
+                alive.if_alive(|| refresh.run(()));
+            }),
+        );
+    });
+
+    let stop_watch = runtime.watch_status_updates(Callback::new(move |incoming: Status| {
+        alive.if_alive(|| {
+            let mut focal = status.get_untracked();
+            let mut chain = ancestors.get_untracked();
+            let mut answers = replies.get_untracked();
+            if live::apply_thread_update(&mut focal, &mut chain, &mut answers, incoming) {
+                status.set(focal);
+                ancestors.set(chain);
+                replies.set(answers);
+            } else if pending.get_untracked() {
+                poll_tick.update(|tick| *tick = tick.wrapping_add(1));
+            }
+        });
+    }));
+    if let Some(stop) = stop_watch {
+        on_cleanup(move || stop.run(()));
+    }
+
+    let next_cell = scroll::cursor_cell(Signal::derive(move || next.get()));
+    let auto_more = runtime.infinite_more(
+        Signal::derive(move || {
+            ready.get() && next.get().is_some() && !loading_older.get() && !refreshing.get()
+        }),
+        scroll::ask(alive, &next_cell, load_older),
+    );
+    let after: ChildrenFn = Arc::new(move || {
+        let auto_more = auto_more.clone();
+        view! {
+            <Show when=move || next.get().is_some()>
+                <button
+                    class="btn btn-ghost btn-sm w-full"
+                    disabled=move || loading_older.get()
+                    on:click=move |_| load_older.run(next.get_untracked())
+                >
+                    "Load older replies"
+                </button>
+            </Show>
+            {auto_more.clone().map(|more| more())}
+            <Show when=move || pending.get()>
+                <p class="text-xs opacity-60">"Loading older replies…"</p>
+            </Show>
+            <Show when=move || error.get().is_some()>
+                <crate::Note class="text-error text-xs">
+                    {move || nodus_ui::capabilities::explain(error.get())}
+                </crate::Note>
+            </Show>
+        }
+        .into_any()
+    });
 
     let age_of = Callback::new({
         let runtime = Arc::clone(&runtime);
@@ -153,6 +323,7 @@ pub fn ThreadScreen(
     });
     let card = StoredValue::new(card);
     let reply_slot: StoredValue<Option<ChildrenFn>> = StoredValue::new(reply_slot);
+    let after = StoredValue::new(after);
     let age_of = StoredValue::new(age_of);
 
     view! {
@@ -174,6 +345,7 @@ pub fn ThreadScreen(
             {move || {
                 let card = card.get_value();
                 let reply_slot = reply_slot.get_value();
+                let after = after.get_value();
                 let age_of = age_of.get_value();
                 status.get().map(|focused| {
                     view! {
@@ -184,6 +356,7 @@ pub fn ThreadScreen(
                             card=card.clone()
                             age_of=age_of
                             reply_slot=reply_slot.clone()
+                            after=after
                         />
                     }
                 })
@@ -191,65 +364,4 @@ pub fn ThreadScreen(
         </Show>
     }
     .into_any()
-}
-
-#[component]
-fn ReplyComposer(
-    runtime: Arc<dyn Runtime>,
-    parent: String,
-    replies: RwSignal<Vec<Status>>,
-) -> impl IntoView {
-    let text = RwSignal::new(String::new());
-    let busy = RwSignal::new(false);
-    let error = RwSignal::new(None::<String>);
-
-    let submit = Callback::new(move |()| {
-        let draft = text.get_untracked().trim().to_owned();
-        if draft.is_empty() {
-            return;
-        }
-        busy.set(true);
-        error.set(None);
-        let done = Callback::new(move |result: Result<ActionResult, String>| {
-            busy.set(false);
-            match result {
-                Ok(ActionResult::Status(reply)) => {
-                    text.set(String::new());
-                    replies.update(|replies| replies.push(reply));
-                }
-                Ok(_) => {}
-                Err(message) => error.set(Some(message)),
-            }
-        });
-        runtime.action(
-            Action::Reply {
-                parent: parent.clone(),
-                text: draft,
-            },
-            done,
-        );
-    });
-
-    #[cfg(target_arch = "wasm32")]
-    Effect::new(move |_| {
-        if nodus_ui::focus::reply_requested() {
-            nodus_ui::focus::reveal_reply();
-        }
-    });
-
-    view! {
-        <div id=nodus_ui::links::REPLY_HASH>
-            <ReplyCard
-                text=text.get()
-                busy=busy.get()
-                on_input=Callback::new(move |draft: String| text.set(draft))
-                on_submit=submit
-            />
-            <Show when=move || error.get().is_some()>
-                <crate::Note class="text-error text-xs">
-                    {move || nodus_ui::capabilities::explain(error.get())}
-                </crate::Note>
-            </Show>
-        </div>
-    }
 }

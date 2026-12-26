@@ -3,43 +3,22 @@
 use std::sync::Arc;
 
 use leptos::prelude::*;
-use nodus_client_core::model::{Account, ProfileField as SdkField, Relationship};
-use nodus_pages::pages::settings::form::ProfileField;
+use nodus_client_core::model::{Account, Relationship};
 
 use crate::chrome::{ButtonTabList, LoadMore};
 use crate::components::CardRenderer;
 use crate::pages::people::Kind;
 
-use super::super::{Action, ActionResult, Runtime, TimelineKind};
+use super::super::{Action, BACKFILL_POLL_MS, Runtime, TimelineKind, live};
 use super::people::PeopleList;
 use super::profile_state::{failure as profile_failure, loading as profile_loading};
 use super::scroll;
+mod support;
+mod tab;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tab {
-    Posts,
-    Followers,
-    Following,
-}
-
-impl Tab {
-    const ALL: [Self; 3] = [Self::Posts, Self::Followers, Self::Following];
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Posts => "Posts",
-            Self::Followers => "Followers",
-            Self::Following => "Following",
-        }
-    }
-
-    fn of(label: &str) -> Self {
-        Self::ALL
-            .into_iter()
-            .find(|which| which.label() == label)
-            .unwrap_or(Self::Posts)
-    }
-}
+pub(super) use support::profile_rows;
+use support::toggle;
+use tab::Tab;
 
 /// A profile page.
 #[component]
@@ -68,6 +47,10 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
     });
     let statuses = Signal::derive(move || snapshot.get().items);
     let cursor = Signal::derive(move || snapshot.get().cursor);
+    let pending = Signal::derive(move || {
+        runtime.get_value().revision().get();
+        runtime.get_value().timeline_pending(&kind.get_value())
+    });
     let initial_posts = snapshot.get_untracked();
     let posts_loaded = RwSignal::new(initial_posts.held || initial_posts.unavailable);
     let posts_error = RwSignal::new(
@@ -113,6 +96,57 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
             .get_value()
             .load_timeline(kind.get_value(), after, done);
     });
+
+    let poll_tick = RwSignal::new(0_u32);
+    let refresh_posts = Callback::new(move |()| {
+        if posts_pending.get_untracked() {
+            poll_tick.update(|tick| *tick = tick.wrapping_add(1));
+            return;
+        }
+        posts_pending.set(true);
+        let done = Callback::new(move |result: Result<(), String>| {
+            alive.if_alive(|| {
+                posts_pending.set(false);
+                match result {
+                    Ok(()) => error.set(None),
+                    Err(message) => error.set(Some(message)),
+                }
+                poll_tick.update(|tick| *tick = tick.wrapping_add(1));
+            });
+        });
+        runtime
+            .get_value()
+            .load_timeline(kind.get_value(), None, done);
+    });
+
+    Effect::new(move |_| {
+        if !pending.get() || !alive.is_alive() {
+            return;
+        }
+        let _ = poll_tick.get();
+        runtime.get_value().after(
+            BACKFILL_POLL_MS,
+            Callback::new(move |()| {
+                alive.if_alive(|| refresh_posts.run(()));
+            }),
+        );
+    });
+
+    let watched_id = id.clone();
+    let stop_watch = runtime.get_value().watch_status_updates(Callback::new(
+        move |incoming: nodus_client_core::model::Status| {
+            alive.if_alive(|| {
+                if live::authored_by(&incoming, &watched_id) {
+                    runtime
+                        .get_value()
+                        .append_timeline_status(&kind.get_value(), incoming);
+                }
+            });
+        },
+    ));
+    if let Some(stop) = stop_watch {
+        on_cleanup(move || stop.run(()));
+    }
 
     let load_id = id.clone();
     let start_profile = Callback::new(move |()| {
@@ -215,6 +249,9 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
                         loading=Signal::derive(move || loading.get())
                         on_more=Callback::new(move |()| load_posts.run(cursor.get_untracked()))
                     />
+                </Show>
+                <Show when=move || pending.get()>
+                    <p class="text-xs opacity-60">"Loading older posts…"</p>
                 </Show>
             </Show>
             {auto_more.clone().map(|more| more())}
@@ -356,44 +393,6 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
             .into_any()
         }}
     }
-}
-
-/// The rows an account carries, in the shape the profile page draws them.
-pub(super) fn profile_rows(fields: &[SdkField]) -> Vec<ProfileField> {
-    fields
-        .iter()
-        .map(|field| ProfileField {
-            name: field.name.clone(),
-            value: field.value.clone(),
-            verified_at: field.verified_at.clone(),
-        })
-        .collect()
-}
-
-fn toggle(
-    runtime: &Arc<dyn Runtime>,
-    action: Action,
-    relationship: RwSignal<Option<Relationship>>,
-    busy: RwSignal<bool>,
-    error: RwSignal<Option<String>>,
-    alive: crate::Alive,
-) {
-    if busy.get_untracked() || relationship.get_untracked().is_none() {
-        return;
-    }
-    busy.set(true);
-    error.set(None);
-    let done = Callback::new(move |result: Result<ActionResult, String>| {
-        alive.if_alive(|| {
-            match result {
-                Ok(ActionResult::Relationship(found)) => relationship.set(Some(found)),
-                Ok(_) => {}
-                Err(message) => error.set(Some(message)),
-            }
-            busy.set(false);
-        });
-    });
-    runtime.action(action, done);
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@
 
 use gloo_net::http::Request;
 use nodus_client_core::model::{Account, Context, Status};
+use nodus_web::shared::pagination::PageMeta;
 
 /// Why a public read did not produce a post.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,18 +51,22 @@ fn url(host: &str, path: &str) -> Result<String, PublicError> {
     Ok(format!("/public-api{path}"))
 }
 
-async fn get<T: serde::de::DeserializeOwned>(host: &str, path: &str) -> Result<T, PublicError> {
+async fn send(host: &str, path: &str) -> Result<gloo_net::http::Response, PublicError> {
     let url = url(host, path)?;
     let response = Request::get(&url)
         .send()
         .await
         .map_err(|error| PublicError::Failed(error.to_string()))?;
     match response.status() {
-        200..=299 => {}
-        401 | 403 => return Err(PublicError::Forbidden),
-        404 | 410 => return Err(PublicError::NotFound),
-        status => return Err(PublicError::Failed(format!("HTTP {status}"))),
+        200..=299 => Ok(response),
+        401 | 403 => Err(PublicError::Forbidden),
+        404 | 410 => Err(PublicError::NotFound),
+        status => Err(PublicError::Failed(format!("HTTP {status}"))),
     }
+}
+
+async fn get<T: serde::de::DeserializeOwned>(host: &str, path: &str) -> Result<T, PublicError> {
+    let response = send(host, path).await?;
     let body = response
         .text()
         .await
@@ -69,14 +74,40 @@ async fn get<T: serde::de::DeserializeOwned>(host: &str, path: &str) -> Result<T
     serde_json::from_str(&body).map_err(|error| PublicError::Failed(error.to_string()))
 }
 
+/// One read that also carries the public page's cursor and backfill state.
+async fn get_page<T: serde::de::DeserializeOwned>(
+    host: &str,
+    path: &str,
+) -> Result<(T, PageMeta), PublicError> {
+    let response = send(host, path).await?;
+    let link = response.headers().get("link");
+    let backfill = response.headers().get("x-nodus-backfill");
+    let meta = PageMeta::from_headers(link.as_deref(), backfill.as_deref());
+    let body = response
+        .text()
+        .await
+        .map_err(|error| PublicError::Failed(error.to_string()))?;
+    let value =
+        serde_json::from_str(&body).map_err(|error| PublicError::Failed(error.to_string()))?;
+    Ok((value, meta))
+}
+
 /// The post itself.
 pub async fn status(host: &str, id: &str) -> Result<Status, PublicError> {
     get(host, &format!("/status/{host}/{id}")).await
 }
 
-/// The replies above and below it.
-pub async fn context(host: &str, id: &str) -> Result<Context, PublicError> {
-    get(host, &format!("/status/{host}/{id}/context")).await
+/// The replies above and below it, with the cursor for the next older reply page.
+pub async fn context_page(
+    host: &str,
+    id: &str,
+    cursor: Option<&str>,
+) -> Result<(Context, PageMeta), PublicError> {
+    let mut path = format!("/status/{host}/{id}/context?limit=20");
+    if let Some(cursor) = cursor {
+        path.push_str(&format!("&max_id={cursor}"));
+    }
+    get_page(host, &path).await
 }
 
 /// The account behind a shared link.
@@ -84,22 +115,17 @@ pub async fn account(host: &str, id: &str) -> Result<Account, PublicError> {
     get(host, &format!("/account/{host}/{id}")).await
 }
 
-/// The account's public posts, newest first.
-pub async fn account_statuses(host: &str, id: &str) -> Result<Vec<Status>, PublicError> {
-    get(host, &format!("/account/{host}/{id}/statuses")).await
-}
-
-/// The account's public posts older than a status id.
-pub async fn account_statuses_before(
+/// The account's public posts, newest first, with the cursor for the older page.
+pub async fn account_statuses_page(
     host: &str,
     id: &str,
-    max_id: &str,
-) -> Result<Vec<Status>, PublicError> {
-    get(
-        host,
-        &format!("/account/{host}/{id}/statuses?max_id={max_id}"),
-    )
-    .await
+    cursor: Option<&str>,
+) -> Result<(Vec<Status>, PageMeta), PublicError> {
+    let mut path = format!("/account/{host}/{id}/statuses?limit=20");
+    if let Some(cursor) = cursor {
+        path.push_str(&format!("&max_id={cursor}"));
+    }
+    get_page(host, &path).await
 }
 
 /// The account's public followers.

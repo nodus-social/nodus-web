@@ -757,6 +757,7 @@ async fn relayed_thread(
             State(Arc::clone(app)),
             HeaderMap::new(),
             axum::extract::Path((host.to_owned(), id.to_owned())),
+            axum::extract::Query(crate::public_api::Before::first()),
         )
         .await,
     )

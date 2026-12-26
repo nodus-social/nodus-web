@@ -11,6 +11,8 @@
 use nodus_client_core::model::{Account, Context, List, Relationship, SearchResults, Status};
 use nodus_client_sdk::page::{PageItems, PageKind};
 use nodus_client_sdk::{Command, Timeline};
+use nodus_route::route::ThreadTarget;
+use nodus_web::shared::pagination::PageMeta;
 
 use super::{handle, with_sdk};
 
@@ -60,6 +62,12 @@ struct Island {
     /// The viewer's relationship to that account, as the one profile answer carried it.
     #[serde(default)]
     relationship: Option<Relationship>,
+    /// Whether the profile or thread still has background backfill queued.
+    #[serde(default)]
+    backfill_pending: bool,
+    /// The first older-replies cursor a thread island carried (`context.next`).
+    #[serde(default)]
+    context_next: Option<String>,
 }
 
 /// The page the island carries, when it is one of the lists a screen reads from the store.
@@ -283,6 +291,10 @@ pub(crate) fn paint_for_test(json: &str) {
 
 fn adopt(mut island: Island) {
     if island.kind == "thread" {
+        let thread_meta = PageMeta {
+            next: island.context_next.take(),
+            backfill_pending: island.backfill_pending,
+        };
         if let Some(mut status) = island.status.take() {
             nodus_ui::html::sanitize_status(&mut status);
             let mut context = island.context.take().unwrap_or_default();
@@ -298,7 +310,8 @@ fn adopt(mut island: Island) {
             statuses.extend(context.ancestors.iter().cloned());
             statuses.push(status);
             statuses.extend(context.descendants.iter().cloned());
-            THREAD_CONTEXT.with(|slot| *slot.borrow_mut() = Some((id, context)));
+            THREAD_CONTEXT.with(|slot| *slot.borrow_mut() = Some((id.clone(), context)));
+            super::dynamic::remember_thread_meta(&ThreadTarget::Session(id), thread_meta);
             with_sdk(|sdk| sdk.dispatch(Command::StatusesUpserted { statuses }));
         }
         return;
@@ -310,6 +323,7 @@ fn adopt(mut island: Island) {
             for status in &mut island.statuses {
                 nodus_ui::html::sanitize_status(status);
             }
+            super::dynamic::remember_account_pending(&id, island.backfill_pending);
             with_sdk(|sdk| {
                 sdk.dispatch(Command::AccountsUpserted {
                     accounts: vec![account],

@@ -1,0 +1,126 @@
+//! Pure merge rules for lists that grow from pagination and live updates.
+//!
+//! Both the screens and the bridge use these rules: a status already on screen is updated in
+//! place instead of inserted twice, an older page goes in front of the replies already held,
+//! and a live update only joins a thread it actually belongs to.
+
+use nodus_client_core::model::Status;
+
+/// Merges `incoming` into `existing`, updating matching ids in place and appending new ones.
+///
+/// Returns `true` when a row was changed or appended. The order of the rows already held is
+/// kept: a backfilled status is older than what a profile's first page shows, so appending it
+/// puts it at the older end rather than at the top.
+pub fn append_unique_statuses(
+    existing: &mut Vec<Status>,
+    incoming: impl IntoIterator<Item = Status>,
+) -> bool {
+    let mut changed = false;
+    for status in incoming {
+        if let Some(held) = existing.iter_mut().find(|held| held.id == status.id) {
+            if *held != status {
+                *held = status;
+                changed = true;
+            }
+        } else {
+            existing.push(status);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Puts an older page's statuses in front of `existing`, dropping ids already held.
+///
+/// A thread's pages arrive newest window first and older windows after it, so an older page
+/// belongs before the replies already painted. The oldest-first order inside `older` is kept,
+/// and a row already held from a live update is moved to its older position rather than
+/// being left in the newest window.
+pub fn prepend_older_statuses(existing: &mut Vec<Status>, older: Vec<Status>) -> bool {
+    let mut front = Vec::new();
+    for status in older {
+        if let Some(index) = existing.iter().position(|held| held.id == status.id) {
+            existing.remove(index);
+        }
+        if !front.iter().any(|held: &Status| held.id == status.id) {
+            front.push(status);
+        }
+    }
+    if front.is_empty() {
+        return false;
+    }
+    front.extend(std::mem::take(existing));
+    *existing = front;
+    true
+}
+
+/// The cursor a page read leaves behind.
+///
+/// An empty page while the origin is still pending keeps the cursor that asked for it, so a
+/// later retry asks the same question once the background walk has stored more rows. Every
+/// other answer takes the origin's next cursor, `None` included.
+#[must_use]
+pub fn cursor_after_page(
+    previous: Option<String>,
+    next: Option<String>,
+    empty: bool,
+    pending: bool,
+) -> Option<String> {
+    if empty && pending { previous } else { next }
+}
+
+/// Whether a live update names the account whose profile is open.
+#[must_use]
+pub fn authored_by(status: &Status, account_id: &str) -> bool {
+    status.account.id == account_id
+}
+
+/// Applies one live `update` to the open thread, when it belongs to it.
+///
+/// A status belongs when it is the focal post, an ancestor already in the chain or a reply
+/// already shown (an edit or a count change), a reply to the focal post or to a shown reply,
+/// or a parent of the focal post or of a shown ancestor (a backfilled link in the chain).
+/// Anything else is not this thread's and returns `false`.
+pub fn apply_thread_update(
+    focal: &mut Option<Status>,
+    ancestors: &mut Vec<Status>,
+    replies: &mut Vec<Status>,
+    incoming: Status,
+) -> bool {
+    let Some(focused) = focal.as_mut() else {
+        return false;
+    };
+    if incoming.id == focused.id {
+        *focused = incoming;
+        return true;
+    }
+    if let Some(held) = ancestors.iter_mut().find(|held| held.id == incoming.id) {
+        *held = incoming;
+        return true;
+    }
+    if let Some(held) = replies.iter_mut().find(|held| held.id == incoming.id) {
+        *held = incoming;
+        return true;
+    }
+    if let Some(parent) = incoming.in_reply_to_id.as_deref()
+        && (parent == focused.id || replies.iter().any(|reply| reply.id == parent))
+    {
+        append_unique_statuses(replies, [incoming]);
+        return true;
+    }
+    if focused.in_reply_to_id.as_deref() == Some(incoming.id.as_str()) {
+        ancestors.push(incoming);
+        return true;
+    }
+    if let Some(index) = ancestors
+        .iter()
+        .position(|ancestor| ancestor.in_reply_to_id.as_deref() == Some(incoming.id.as_str()))
+    {
+        ancestors.insert(index, incoming);
+        return true;
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests;

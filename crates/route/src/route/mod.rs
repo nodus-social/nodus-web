@@ -13,12 +13,14 @@ use nodus_client_core::model::{
 };
 use nodus_shared::{AccountItem, PostItem};
 use nodus_state::page::{PageEntry, PageKind};
+use nodus_web::shared::pagination::PageMeta;
 use nodus_web::shared::router::Route;
 
 use crate::Alive;
 use crate::components::CardRenderer;
 use crate::pages::settings::nav::SettingsSection;
 
+pub mod live;
 pub mod screens;
 use screens::account::AccountScreen;
 use screens::admin::{AdminScreen, ModerationScreen};
@@ -65,6 +67,29 @@ impl TimelineReply {
             ..Self::default()
         }
     }
+}
+
+/// How often an open screen re-reads while background backfill is still pending.
+pub const BACKFILL_POLL_MS: u32 = 1_500;
+
+/// Which thread a context slice read addresses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ThreadTarget {
+    /// The signed-in reader's own instance, by focal status id.
+    Session(String),
+    /// A host read anonymously, by host and focal status id.
+    Public { host: String, id: String },
+}
+
+/// One read of a thread's context: the chain above and one reply window below.
+#[derive(Clone, Debug, Default)]
+pub struct ThreadSlice {
+    /// The statuses above the focal post, oldest first.
+    pub ancestors: Vec<Status>,
+    /// Replies below the focal post, oldest first within the fetched window.
+    pub descendants: Vec<Status>,
+    /// The cursor and pending state this read carried.
+    pub meta: PageMeta,
 }
 
 /// The recommended accounts already in hand.
@@ -216,6 +241,36 @@ pub trait Runtime: Send + Sync + 'static {
         done.run(Err("This page is not available without the app.".to_owned()));
     }
 
+    /// Whether a timeline still has background history being filled.
+    fn timeline_pending(&self, _kind: &TimelineKind) -> bool {
+        false
+    }
+
+    /// Watches live status updates on the signed-in reader's stream.
+    ///
+    /// Returns a callback that unregisters the listener, when the paint has a stream.
+    fn watch_status_updates(&self, _on_update: Callback<Status>) -> Option<Callback<()>> {
+        None
+    }
+
+    /// Appends one live status to a held timeline, deduped by id.
+    fn append_timeline_status(&self, _kind: &TimelineKind, _status: Status) {}
+
+    /// The cursor and pending state a thread read left behind.
+    fn thread_meta(&self, _target: &ThreadTarget) -> PageMeta {
+        PageMeta::default()
+    }
+
+    /// Loads a thread context slice; `cursor` continues with older replies.
+    fn load_thread_slice(
+        &self,
+        _target: ThreadTarget,
+        _cursor: Option<String>,
+        done: Callback<Result<ThreadSlice, String>>,
+    ) {
+        done.run(Ok(ThreadSlice::default()));
+    }
+
     /// A status already in hand, if the platform keeps one.
     /// The normal composer, when this paint can write. The server has no client editor, so
     /// its thread keeps the plain reply card.
@@ -330,6 +385,11 @@ pub trait Runtime: Send + Sync + 'static {
     /// The public posts already read for an account with no session.
     fn public_account_statuses(&self, _host: &str, _id: &str) -> Vec<Status> {
         Vec::new()
+    }
+
+    /// The cursor and pending state of a public account's posts, when the paint tracks it.
+    fn public_account_meta(&self, _host: &str, _id: &str) -> Option<PageMeta> {
+        None
     }
 
     /// Whether an account's public posts have already been read.
@@ -522,6 +582,12 @@ pub trait Runtime: Send + Sync + 'static {
     fn infinite_more(&self, _active: Signal<bool>, _on_load: Callback<()>) -> Option<ChildrenFn> {
         None
     }
+
+    /// Runs `f` once after `delay_ms`, when this paint owns a timer.
+    ///
+    /// The stateless paint has no timer; the screens only schedule work for pending
+    /// metadata the live runtime supplies, so the no-op default leaves SSR inert.
+    fn after(&self, _delay_ms: u32, _f: Callback<()>) {}
 }
 
 /// The callback a stateless paint supplies for one verb: present, but inert.

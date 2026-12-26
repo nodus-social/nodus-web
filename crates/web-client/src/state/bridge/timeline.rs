@@ -7,7 +7,9 @@
 //! the drift this whole design removes.
 
 use nodus_client_core::model::Status;
-use nodus_client_sdk::{Timeline, TimelineRequest};
+use nodus_client_sdk::protocol::Protocol;
+use nodus_client_sdk::{Command, Timeline, TimelinePage, TimelineRequest};
+use nodus_route::route::live;
 
 use super::handle;
 
@@ -154,8 +156,12 @@ async fn ensure_requested(
                 .await
         }
         (Timeline::Account(id), _) => {
-            sdk.ensure_timeline(TimelineRequest::Account(&id), cursor, limit, ttl_ms)
-                .await
+            if super::provider::ensure().await == Protocol::Misskey {
+                sdk.ensure_timeline(TimelineRequest::Account(&id), cursor, limit, ttl_ms)
+                    .await
+            } else {
+                return ensure_account(&sdk, &id, cursor, limit, ttl_ms).await;
+            }
         }
         (Timeline::List(id), _) => {
             // The list loader is the one path `ensure_timeline` cannot cover (its arm
@@ -201,5 +207,107 @@ pub fn upsert(statuses: Vec<Status>) {
     if statuses.is_empty() {
         return;
     }
-    super::dispatch(nodus_client_sdk::Command::StatusesUpserted { statuses });
+    super::dispatch(Command::StatusesUpserted { statuses });
+}
+
+/// Appends one live status to a held timeline without moving the rows already shown.
+pub fn append_status(which: Timeline, tag: Option<String>, status: Status) {
+    let (existing, cursor) = read(which.clone(), tag.as_deref());
+    let already = existing.iter().any(|held| held.id == status.id);
+    let id = status.id.clone();
+    super::dispatch(Command::StatusesUpserted {
+        statuses: vec![status],
+    });
+    if already {
+        return;
+    }
+    let now = js_sys::Date::now() as i64;
+    super::dispatch(Command::TimelineLoaded {
+        which,
+        tag,
+        page: TimelinePage {
+            status_ids: vec![id],
+            max_id: cursor,
+            fetched_at: Some(now),
+        },
+        append: true,
+    });
+}
+
+/// One account's posts, with `X-Nodus-Backfill` and `Link` kept beside the SDK timeline.
+///
+/// A pending read ignores the freshness window: the screen polls precisely to see what the
+/// background walk stored since the last answer. The first page merges into the rows already
+/// held so a poll cannot drop older pages the reader scrolled through.
+async fn ensure_account(
+    sdk: &super::WebSdk,
+    id: &str,
+    cursor: Option<&str>,
+    _limit: u16,
+    ttl_ms: i64,
+) -> Result<bool, String> {
+    let now = js_sys::Date::now() as i64;
+    let request = TimelineRequest::Account(id);
+    let pending = super::dynamic::account_pending(id);
+    if cursor.is_none() && !pending {
+        let fresh = sdk
+            .timeline_fetched_at(&request)
+            .is_some_and(|at| now.saturating_sub(at) < ttl_ms);
+        if fresh && !read(Timeline::Account(id.to_owned()), None).0.is_empty() {
+            return Ok(false);
+        }
+    }
+    let (items, meta) = super::dynamic::account_statuses_page(id, cursor).await?;
+    let empty = items.is_empty();
+    let (existing, previous_cursor) = read(Timeline::Account(id.to_owned()), None);
+    let which = Timeline::Account(id.to_owned());
+    if cursor.is_some() {
+        if !empty {
+            super::dispatch(Command::StatusesUpserted {
+                statuses: items.clone(),
+            });
+        }
+        let held_cursor = previous_cursor
+            .clone()
+            .or_else(|| cursor.map(ToOwned::to_owned));
+        let next_cursor =
+            live::cursor_after_page(held_cursor, meta.next, empty, meta.backfill_pending);
+        if !empty || next_cursor != previous_cursor {
+            let page = TimelinePage {
+                status_ids: items.iter().map(|status| status.id.clone()).collect(),
+                max_id: next_cursor,
+                fetched_at: Some(now),
+            };
+            super::dispatch(Command::TimelineLoaded {
+                which,
+                tag: None,
+                page,
+                append: true,
+            });
+        }
+    } else {
+        let had_existing = !existing.is_empty();
+        let mut combined = existing;
+        live::append_unique_statuses(&mut combined, items.clone());
+        if !empty {
+            super::dispatch(Command::StatusesUpserted { statuses: items });
+        }
+        let next_cursor = if had_existing && previous_cursor.is_some() {
+            previous_cursor
+        } else {
+            live::cursor_after_page(previous_cursor, meta.next, empty, meta.backfill_pending)
+        };
+        let page = TimelinePage {
+            status_ids: combined.iter().map(|status| status.id.clone()).collect(),
+            max_id: next_cursor,
+            fetched_at: Some(now),
+        };
+        super::dispatch(Command::TimelineLoaded {
+            which,
+            tag: None,
+            page,
+            append: false,
+        });
+    }
+    Ok(true)
 }

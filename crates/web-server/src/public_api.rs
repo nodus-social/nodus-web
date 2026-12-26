@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::Value;
@@ -54,17 +54,39 @@ fn local_host_name(headers: &HeaderMap) -> Option<String> {
         .map(std::borrow::ToOwned::to_owned)
 }
 
-/// A read of this origin's own copy of a post or profile that lives on another instance.
-///
-/// The shell links a remote post by the id this origin stores under the peer's host name,
-/// so asking the peer for that id would 404 even when the peer is reachable. The origin
-/// already has the row `public_page` serves; `None` means it does not hold this id (the
-/// peer's own numbering, an unknown post), and the caller relays to the peer instead of
-/// inventing a second lookup.
-///
-/// The origin answers by id alone: it is never told which host the address claimed, so a
-/// caller that serves these bytes must check `answers_for` first.
-async fn local_json(headers: &HeaderMap, path: &str, remote_host: &str) -> Option<Value> {
+/// A JSON answer from a Nodus origin, with the two page headers it may carry.
+struct OriginReply {
+    body: Value,
+    link: Option<String>,
+    backfill: Option<String>,
+}
+
+/// One header as a string, when the origin sent a readable value.
+fn header_text(headers: &reqwest::header::HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned)
+}
+
+/// Attaches the forwarded `Link` and `X-Nodus-Backfill` headers to a relayed response.
+fn with_meta(mut response: Response, link: Option<&str>, backfill: Option<&str>) -> Response {
+    if let Some(link) = link.and_then(|value| HeaderValue::from_str(value).ok()) {
+        response.headers_mut().insert(header::LINK, link);
+    }
+    let backfill = backfill.map(str::trim).filter(|value| {
+        value.eq_ignore_ascii_case("pending") || value.eq_ignore_ascii_case("complete")
+    });
+    if let Some(backfill) = backfill.and_then(|value| HeaderValue::from_str(value).ok()) {
+        response
+            .headers_mut()
+            .insert(HeaderName::from_static("x-nodus-backfill"), backfill);
+    }
+    response
+}
+
+/// One read of this origin's own copy, with its paging headers kept.
+async fn local_reply(headers: &HeaderMap, path: &str, remote_host: &str) -> Option<OriginReply> {
     let local = local_host_name(headers)?;
     if local == remote_host || !host_valid(&local) {
         return None;
@@ -78,7 +100,30 @@ async fn local_json(headers: &HeaderMap, path: &str, remote_host: &str) -> Optio
     if !response.status().is_success() {
         return None;
     }
-    read_json(response, MAX_RELAY_BYTES).await
+    let link = header_text(response.headers(), header::LINK.as_str());
+    let backfill = header_text(response.headers(), "x-nodus-backfill");
+    let body = read_json(response, MAX_RELAY_BYTES).await?;
+    Some(OriginReply {
+        body,
+        link,
+        backfill,
+    })
+}
+
+/// A read of this origin's own copy of a post or profile that lives on another instance.
+///
+/// The shell links a remote post by the id this origin stores under the peer's host name,
+/// so asking the peer for that id would 404 even when the peer is reachable. The origin
+/// already has the row `public_page` serves; `None` means it does not hold this id (the
+/// peer's own numbering, an unknown post), and the caller relays to the peer instead of
+/// inventing a second lookup.
+///
+/// The origin answers by id alone: it is never told which host the address claimed, so a
+/// caller that serves these bytes must check `answers_for` first.
+async fn local_json(headers: &HeaderMap, path: &str, remote_host: &str) -> Option<Value> {
+    local_reply(headers, path, remote_host)
+        .await
+        .map(|reply| reply.body)
 }
 
 /// Whether a row this origin stored is an object that lives on `host`, the instance the
@@ -717,6 +762,11 @@ async fn public_account_id(headers: &HeaderMap, host: &str, segment: &str) -> Op
 }
 
 async fn json(url: &str, token: Option<&str>) -> Option<Value> {
+    remote_reply(url, token).await.map(|reply| reply.body)
+}
+
+/// One upstream read with the paging headers kept beside the body.
+async fn remote_reply(url: &str, token: Option<&str>) -> Option<OriginReply> {
     let client = external_client().ok()?;
     let mut request = client.get(url);
     if let Some(token) = token {
@@ -726,7 +776,14 @@ async fn json(url: &str, token: Option<&str>) -> Option<Value> {
     if !response.status().is_success() {
         return None;
     }
-    read_json(response, MAX_RELAY_BYTES).await
+    let link = header_text(response.headers(), header::LINK.as_str());
+    let backfill = header_text(response.headers(), "x-nodus-backfill");
+    let body = read_json(response, MAX_RELAY_BYTES).await?;
+    Some(OriginReply {
+        body,
+        link,
+        backfill,
+    })
 }
 
 /// The largest upstream answer this host will read or relay.
@@ -789,6 +846,8 @@ async fn relay(url: String, token: Option<&str>) -> Response {
             return (StatusCode::BAD_GATEWAY, error_detail(&error)).into_response();
         }
     };
+    let link = header_text(response.headers(), header::LINK.as_str());
+    let backfill = header_text(response.headers(), "x-nodus-backfill");
     let status = response.status();
     let body = match read_bounded(response, MAX_RELAY_BYTES).await {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
@@ -799,7 +858,11 @@ async fn relay(url: String, token: Option<&str>) -> Response {
             return (StatusCode::BAD_GATEWAY, error_detail(&error)).into_response();
         }
     };
-    (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
+    with_meta(
+        (status, [(header::CONTENT_TYPE, "application/json")], body).into_response(),
+        link.as_deref(),
+        backfill.as_deref(),
+    )
 }
 
 /// Resolve an origin account through the reader's home instance.
@@ -951,22 +1014,39 @@ pub async fn context(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
     Path((host, id)): Path<(String, String)>,
+    Query(before): Query<Before>,
 ) -> Response {
     if !valid_target(&host, &id) {
         return StatusCode::BAD_REQUEST.into_response();
     }
+    if before.max_id.as_deref().is_some_and(|max| !id_valid(max)) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let suffix = before.query(None);
     if let Some(focal) = local_json(&headers, &format!("/api/v1/statuses/{id}"), &host).await
-        && let Some(body) = context_from_origin(
-            &focal,
-            local_json(&headers, &format!("/api/v1/statuses/{id}/context"), &host).await,
+        && let Some(reply) = local_reply(
+            &headers,
+            &format!("/api/v1/statuses/{id}/context{suffix}"),
             &host,
         )
+        .await
     {
-        return Json(body).into_response();
+        let OriginReply {
+            body,
+            link,
+            backfill,
+        } = reply;
+        if let Some(body) = context_from_origin(&focal, Some(body), &host) {
+            return with_meta(
+                Json(body).into_response(),
+                link.as_deref(),
+                backfill.as_deref(),
+            );
+        }
     }
     let (target, id, token) = status_target(&app, &headers, &host, &id).await;
     relay(
-        format!("https://{target}/api/v1/statuses/{id}/context"),
+        format!("https://{target}/api/v1/statuses/{id}/context{suffix}"),
         token.as_deref(),
     )
     .await
@@ -1006,13 +1086,37 @@ pub async fn account(
 #[derive(Debug, Deserialize)]
 pub struct Before {
     pub(crate) max_id: Option<String>,
+    /// Page size the caller asked for; the origin clamps it.
+    pub(crate) limit: Option<u32>,
 }
 
 impl Before {
     /// The first page: no `max_id` bound.
     #[must_use]
     pub(crate) fn first() -> Self {
-        Self { max_id: None }
+        Self {
+            max_id: None,
+            limit: None,
+        }
+    }
+
+    /// The query string for one paged origin read.
+    ///
+    /// `default_limit` is used when the caller named none: account statuses have always
+    /// asked for twenty posts, while the context endpoint keeps its own default.
+    fn query(&self, default_limit: Option<u32>) -> String {
+        let mut parts = Vec::new();
+        if let Some(limit) = self.limit.or(default_limit) {
+            parts.push(format!("limit={limit}"));
+        }
+        if let Some(max_id) = &self.max_id {
+            parts.push(format!("max_id={max_id}"));
+        }
+        if parts.is_empty() {
+            String::new()
+        } else {
+            format!("?{}", parts.join("&"))
+        }
     }
 }
 
@@ -1038,45 +1142,60 @@ pub async fn account_statuses(
         segment
     };
     let (target, id, token) = account_target(&app, &headers, &host, &id).await;
-    let suffix = before
+    let suffix = before.query(Some(20));
+    if token.is_none()
+        && let Some(account) = local_json(&headers, &format!("/api/v1/accounts/{id}"), &host).await
+        && let Some(reply) = local_reply(
+            &headers,
+            &format!("/api/v1/accounts/{id}/statuses{suffix}"),
+            &host,
+        )
+        .await
+    {
+        let OriginReply {
+            body,
+            link,
+            backfill,
+        } = reply;
+        if let Some(body) = statuses_from_origin(&account, Some(body), &host) {
+            return with_meta(
+                Json(body).into_response(),
+                link.as_deref(),
+                backfill.as_deref(),
+            );
+        }
+    }
+    if let Some(reply) = remote_reply(
+        &format!("https://{target}/api/v1/accounts/{id}/statuses{suffix}"),
+        token.as_deref(),
+    )
+    .await
+        && reply
+            .body
+            .as_array()
+            .is_some_and(|items| anonymous || !items.is_empty())
+    {
+        let OriginReply {
+            body,
+            link,
+            backfill,
+        } = reply;
+        return with_meta(
+            Json(body).into_response(),
+            link.as_deref(),
+            backfill.as_deref(),
+        );
+    }
+    let account = hydrate(&format!("/v1/account/{target}/{id}")).await;
+    let hydrate_suffix = before
         .max_id
         .as_ref()
         .map(|max| format!("?max_id={max}"))
         .unwrap_or_default();
-    if token.is_none()
-        && let Some(account) = local_json(&headers, &format!("/api/v1/accounts/{id}"), &host).await
-        && let Some(body) = statuses_from_origin(
-            &account,
-            local_json(
-                &headers,
-                &format!(
-                    "/api/v1/accounts/{id}/statuses?limit=20{}",
-                    suffix.replace('?', "&")
-                ),
-                &host,
-            )
-            .await,
-            &host,
-        )
-    {
-        return Json(body).into_response();
-    }
-    if let Some(value) = json(
-        &format!(
-            "https://{target}/api/v1/accounts/{id}/statuses?limit=20{}",
-            suffix.replace('?', "&")
-        ),
-        token.as_deref(),
-    )
-    .await
-        && value
-            .as_array()
-            .is_some_and(|items| anonymous || !items.is_empty())
-    {
-        return Json(value).into_response();
-    }
-    let account = hydrate(&format!("/v1/account/{target}/{id}")).await;
-    let posts = hydrate(&format!("/v1/account/{target}/{id}/statuses{suffix}")).await;
+    let posts = hydrate(&format!(
+        "/v1/account/{target}/{id}/statuses{hydrate_suffix}"
+    ))
+    .await;
     if let (Some(account), Some(posts)) = (account, posts) {
         let items: Vec<Value> = posts
             .get("items")

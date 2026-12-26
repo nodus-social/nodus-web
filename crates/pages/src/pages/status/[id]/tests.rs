@@ -77,6 +77,7 @@ fn render_thread(focused: Status) -> String {
             card: None,
             age_of: None,
             reply_slot: None,
+            after: None,
         })
         .to_html()
     })

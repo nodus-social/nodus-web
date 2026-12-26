@@ -11,11 +11,13 @@ use nodus_client_core::model::{Account, Context, Relationship, Status, Tag};
 use nodus_client_sdk::page::{PageEntry, PageKind};
 use nodus_client_sdk::{Command, Timeline};
 use nodus_pages::pages::settings::nav::SettingsSection;
+use nodus_route::route::live;
 use nodus_route::route::{
     Action, ActionResult, FeedKind, FeedPeopleView, FeedPostsView, Runtime, SessionView,
-    TimelineKind, TimelineReply,
+    ThreadSlice, ThreadTarget, TimelineKind, TimelineReply,
 };
 use nodus_shared::{AccountItem, PostItem};
+use nodus_web::shared::pagination::PageMeta;
 use nodus_web::shared::router::Route;
 
 use crate::state::bridge::{
@@ -31,6 +33,7 @@ use crate::state::bridge::{
 struct PublicAccount {
     account: Option<Account>,
     statuses: Option<Vec<Status>>,
+    meta: Option<PageMeta>,
 }
 
 thread_local! {
@@ -83,6 +86,26 @@ impl Runtime for ClientRuntime {
         spawn_local(async move {
             done.try_run(timeline::ensure(which, tag, cursor).await.map(|_| ()));
         });
+    }
+
+    fn timeline_pending(&self, kind: &TimelineKind) -> bool {
+        match kind {
+            TimelineKind::Account(id) => crate::state::bridge::dynamic::account_pending(id),
+            _ => false,
+        }
+    }
+
+    fn watch_status_updates(&self, on_update: Callback<Status>) -> Option<Callback<()>> {
+        let token = crate::state::bridge::stream::watch_updates(on_update);
+        Some(Callback::new(move |()| {
+            crate::state::bridge::stream::unwatch_updates(token);
+        }))
+    }
+
+    fn append_timeline_status(&self, kind: &TimelineKind, status: Status) {
+        if let TimelineKind::Account(id) = kind {
+            timeline::append_status(Timeline::Account(id.clone()), None, status);
+        }
     }
 
     fn load_tag(&self, name: String, done: Callback<Result<Option<Tag>, String>>) {
@@ -138,6 +161,23 @@ impl Runtime for ClientRuntime {
                 timeline::upsert(all);
             }
             context.try_run(result);
+        });
+    }
+
+    fn thread_meta(&self, target: &ThreadTarget) -> PageMeta {
+        crate::state::bridge::dynamic::thread_meta(target)
+    }
+
+    fn load_thread_slice(
+        &self,
+        target: ThreadTarget,
+        cursor: Option<String>,
+        done: Callback<Result<ThreadSlice, String>>,
+    ) {
+        spawn_local(async move {
+            let result =
+                crate::state::bridge::dynamic::thread_slice(&target, cursor.as_deref()).await;
+            done.try_run(result);
         });
     }
 
@@ -240,9 +280,16 @@ impl Runtime for ClientRuntime {
             status.try_run(result);
         });
         spawn_local(async move {
-            let result = crate::public::context(&host, &id)
+            let target = ThreadTarget::Public {
+                host: host.clone(),
+                id: id.clone(),
+            };
+            let result = crate::state::bridge::dynamic::thread_slice(&target, None)
                 .await
-                .map_err(|failure| failure.message());
+                .map(|slice| Context {
+                    ancestors: slice.ancestors,
+                    descendants: slice.descendants,
+                });
             context.try_run(result);
         });
     }
@@ -301,6 +348,11 @@ impl Runtime for ClientRuntime {
         })
     }
 
+    fn public_account_meta(&self, host: &str, id: &str) -> Option<PageMeta> {
+        let key = (host.to_owned(), id.to_owned());
+        PUBLIC_ACCOUNT.with(|cache| cache.borrow().get(&key).and_then(|held| held.meta.clone()))
+    }
+
     fn load_public_account_statuses(
         &self,
         host: String,
@@ -309,15 +361,36 @@ impl Runtime for ClientRuntime {
     ) {
         let key = (host.clone(), id.clone());
         spawn_local(async move {
-            let result = crate::public::account_statuses(&host, &id)
+            let result = crate::public::account_statuses_page(&host, &id, None)
                 .await
                 .map_err(|failure| failure.message());
-            if let Ok(statuses) = &result {
+            if let Ok((statuses, meta)) = &result {
                 PUBLIC_ACCOUNT.with(|cache| {
-                    cache.borrow_mut().entry(key).or_default().statuses = Some(statuses.clone());
+                    let mut held_accounts = cache.borrow_mut();
+                    let held = held_accounts.entry(key).or_default();
+                    let had_existing = held.statuses.as_ref().is_some_and(|held| !held.is_empty());
+                    let mut merged = held.statuses.take().unwrap_or_default();
+                    live::append_unique_statuses(&mut merged, statuses.clone());
+                    held.statuses = Some(merged);
+                    let previous_next = held.meta.as_ref().and_then(|held| held.next.clone());
+                    let next = if had_existing && previous_next.is_some() {
+                        previous_next
+                    } else {
+                        live::cursor_after_page(
+                            previous_next,
+                            meta.next.clone(),
+                            statuses.is_empty(),
+                            meta.backfill_pending,
+                        )
+                    };
+                    held.meta = Some(PageMeta {
+                        next,
+                        backfill_pending: meta.backfill_pending,
+                    });
                 });
                 revision().update(|n| *n += 1);
             }
+            let result = result.map(|(statuses, _)| statuses);
             done.try_run(result);
         });
     }
@@ -331,19 +404,30 @@ impl Runtime for ClientRuntime {
     ) {
         let key = (host.clone(), id.clone());
         spawn_local(async move {
-            let result = crate::public::account_statuses_before(&host, &id, &max_id)
+            let result = crate::public::account_statuses_page(&host, &id, Some(&max_id))
                 .await
                 .map_err(|failure| failure.message());
-            if let Ok(older) = &result {
+            if let Ok((older, meta)) = &result {
                 PUBLIC_ACCOUNT.with(|cache| {
                     let mut held_accounts = cache.borrow_mut();
                     let held = held_accounts.entry(key).or_default();
-                    held.statuses
-                        .get_or_insert_with(Vec::new)
-                        .extend(older.iter().cloned());
+                    let mut merged = held.statuses.take().unwrap_or_default();
+                    live::append_unique_statuses(&mut merged, older.clone());
+                    held.statuses = Some(merged);
+                    let previous_next = held.meta.as_ref().and_then(|held| held.next.clone());
+                    held.meta = Some(PageMeta {
+                        next: live::cursor_after_page(
+                            previous_next,
+                            meta.next.clone(),
+                            older.is_empty(),
+                            meta.backfill_pending,
+                        ),
+                        backfill_pending: meta.backfill_pending,
+                    });
                 });
                 revision().update(|n| *n += 1);
             }
+            let result = result.map(|(statuses, _)| statuses);
             done.try_run(result);
         });
     }
@@ -723,6 +807,13 @@ impl Runtime for ClientRuntime {
         Some(std::sync::Arc::new(move || {
             view! { <crate::ui::infinite::Infinite active=active on_load=on_load/> }.into_any()
         }))
+    }
+
+    fn after(&self, delay_ms: u32, f: Callback<()>) {
+        spawn_local(async move {
+            gloo_timers::future::TimeoutFuture::new(delay_ms).await;
+            let _ = f.try_run(());
+        });
     }
 }
 

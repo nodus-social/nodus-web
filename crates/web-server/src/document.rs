@@ -957,6 +957,7 @@ pub fn page_of_shell(
 }
 
 /// A public page: the reader has no account, so the rail shows no signed-in doors.
+#[allow(dead_code)]
 pub fn page_of_public(
     assets: &Assets,
     path: &str,

@@ -6,5 +6,6 @@
 
 pub mod account_state;
 pub mod handles;
+pub mod pagination;
 pub mod router;
 pub mod screens;

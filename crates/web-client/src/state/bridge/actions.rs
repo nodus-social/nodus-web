@@ -198,11 +198,19 @@ pub async fn status(id: &str) -> Result<Status, String> {
 }
 
 /// The ancestors and descendants of a status.
+///
+/// The read also remembers the page cursor and `X-Nodus-Backfill` state, so the thread
+/// screen can page older replies and poll while the background crawl is still filling.
 pub async fn thread(id: &str) -> Result<Context, String> {
-    if let Some(bridge) = misskey_bridge().await {
-        return call(bridge.status_context(id)).await;
-    }
-    call(transport()?.status_context(id)).await
+    let slice = super::dynamic::thread_slice(
+        &nodus_route::route::ThreadTarget::Session(id.to_owned()),
+        None,
+    )
+    .await?;
+    Ok(Context {
+        ancestors: slice.ancestors,
+        descendants: slice.descendants,
+    })
 }
 
 /// One account.

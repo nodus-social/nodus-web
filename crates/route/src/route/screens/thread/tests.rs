@@ -9,6 +9,7 @@ use nodus_client_core::model::{Account, Context, Status, Visibility};
 use super::{ThreadScreen, ThreadScreenProps, reads_through_session};
 use crate::components::CardRenderer;
 use crate::route::{Runtime, SessionView, TimelineKind, TimelineReply};
+use nodus_web::shared::pagination::PageMeta;
 
 fn account() -> Account {
     Account {
@@ -125,6 +126,99 @@ fn render(runtime: ThreadRuntime, host: &str) -> String {
         })
         .to_html()
     })
+}
+
+/// A thread whose page still has older replies to load and background work pending.
+struct PendingThreadRuntime {
+    meta: PageMeta,
+}
+
+impl Runtime for PendingThreadRuntime {
+    fn revision(&self) -> Signal<u64> {
+        Signal::derive(|| 0)
+    }
+
+    fn now_millis(&self) -> f64 {
+        0.0
+    }
+
+    fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
+        TimelineReply::default()
+    }
+
+    fn load_timeline(
+        &self,
+        _kind: TimelineKind,
+        _cursor: Option<String>,
+        _done: Callback<Result<(), String>>,
+    ) {
+    }
+
+    fn session(&self) -> Option<SessionView> {
+        Some(SessionView {
+            host: "example.org".to_owned(),
+            account_id: "1".to_owned(),
+            acct: "ada".to_owned(),
+        })
+    }
+
+    fn status(&self, id: &str) -> Option<Status> {
+        (id == "10").then(status)
+    }
+
+    fn context(&self, id: &str) -> Option<Context> {
+        (id == "10").then_some(Context {
+            ancestors: Vec::new(),
+            descendants: Vec::new(),
+        })
+    }
+
+    fn thread_meta(&self, _target: &crate::route::ThreadTarget) -> PageMeta {
+        self.meta.clone()
+    }
+}
+
+#[test]
+fn a_pending_thread_with_more_replies_offers_the_older_page() {
+    let card: CardRenderer =
+        Arc::new(|_status: Status, _gallery: nodus_ui::media_grid::GalleryMode| ().into_any());
+    let html = Owner::new().with(|| {
+        ThreadScreen(ThreadScreenProps {
+            runtime: Arc::new(PendingThreadRuntime {
+                meta: PageMeta {
+                    next: Some("5".to_owned()),
+                    backfill_pending: true,
+                },
+            }),
+            host: String::new(),
+            id: "10".to_owned(),
+            card,
+        })
+        .to_html()
+    });
+
+    assert!(html.contains("Load older replies"), "{html}");
+    assert!(html.contains("Loading older replies…"), "{html}");
+}
+
+#[test]
+fn a_settled_thread_without_a_cursor_offers_no_older_page() {
+    let card: CardRenderer =
+        Arc::new(|_status: Status, _gallery: nodus_ui::media_grid::GalleryMode| ().into_any());
+    let html = Owner::new().with(|| {
+        ThreadScreen(ThreadScreenProps {
+            runtime: Arc::new(PendingThreadRuntime {
+                meta: PageMeta::default(),
+            }),
+            host: String::new(),
+            id: "10".to_owned(),
+            card,
+        })
+        .to_html()
+    });
+
+    assert!(!html.contains("Load older replies"), "{html}");
+    assert!(!html.contains("Loading older replies…"), "{html}");
 }
 
 #[test]

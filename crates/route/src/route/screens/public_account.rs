@@ -9,30 +9,16 @@ use crate::components::CardRenderer;
 use crate::lists::account_row::AccountRow;
 use crate::relative_age;
 
-use super::super::Runtime;
+use super::super::{BACKFILL_POLL_MS, Runtime, live};
 use super::account::profile_rows;
 use super::profile_state::{failure as profile_failure, loading as profile_loading};
 use super::scroll;
+mod graph;
+mod tab;
+use tab::Tab;
 
 #[cfg(test)]
 mod tests;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Tab {
-    Posts,
-    Followers,
-    Following,
-}
-
-impl Tab {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Posts => "Posts",
-            Self::Followers => "Followers",
-            Self::Following => "Following",
-        }
-    }
-}
 
 #[component]
 #[expect(
@@ -69,6 +55,15 @@ pub fn PublicAccountScreen(
     let tab = RwSignal::new(Tab::Posts);
     let error = RwSignal::new(None::<String>);
     let alive = crate::Alive::new();
+    let meta_host = host.clone();
+    let meta_id = id.clone();
+    let page_meta = Signal::derive(move || {
+        runtime.get_value().revision().get();
+        runtime
+            .get_value()
+            .public_account_meta(&meta_host, &meta_id)
+    });
+    let pending = Signal::derive(move || page_meta.get().is_some_and(|meta| meta.backfill_pending));
 
     let load_host = host.clone();
     let load_id = id.clone();
@@ -126,7 +121,10 @@ pub fn PublicAccountScreen(
                     match result {
                         Ok(found) => {
                             statuses_error.set(None);
-                            statuses.set(found);
+                            error.set(None);
+                            statuses.update(|held| {
+                                live::append_unique_statuses(held, found);
+                            });
                         }
                         Err(message) => statuses_error.set(Some(message)),
                     }
@@ -147,11 +145,57 @@ pub fn PublicAccountScreen(
         }
     });
 
+    let refresh_host = host.clone();
+    let poll_tick = RwSignal::new(0_u32);
+    let refresh_statuses = Callback::new(move |()| {
+        if statuses_pending.get_untracked() {
+            poll_tick.update(|tick| *tick = tick.wrapping_add(1));
+            return;
+        }
+        statuses_pending.set(true);
+        let wanted = resolved.get_untracked();
+        let done = Callback::new(
+            move |result: Result<Vec<nodus_client_core::model::Status>, String>| {
+                alive.if_alive(|| {
+                    statuses_pending.set(false);
+                    match result {
+                        Ok(found) => {
+                            statuses_error.set(None);
+                            error.set(None);
+                            statuses.update(|held| {
+                                live::append_unique_statuses(held, found);
+                            });
+                        }
+                        Err(message) => error.set(Some(message)),
+                    }
+                    poll_tick.update(|tick| *tick = tick.wrapping_add(1));
+                });
+            },
+        );
+        runtime
+            .get_value()
+            .load_public_account_statuses(refresh_host.clone(), wanted, done);
+    });
+    Effect::new(move |_| {
+        if !pending.get() || !alive.is_alive() || statuses_error.get().is_some() {
+            return;
+        }
+        let _ = poll_tick.get();
+        runtime.get_value().after(
+            BACKFILL_POLL_MS,
+            Callback::new(move |()| {
+                alive.if_alive(|| refresh_statuses.run(()));
+            }),
+        );
+    });
+
     // The Posts tab pages by the last status it holds: the sentinel asks for the older page
     // when it reaches the viewport, and the button stays for a paint with no observer.
     // Neither runs on the graph tabs, while a read is on its way, or after one failed.
-    let older_cursor =
-        Signal::derive(move || statuses.with(|held| held.last().map(|status| status.id.clone())));
+    let older_cursor = Signal::derive(move || match page_meta.get() {
+        Some(meta) => meta.next,
+        None => statuses.with(|held| held.last().map(|status| status.id.clone())),
+    });
     let older_host = host.clone();
     let older_id = id.clone();
     let older_pending = RwSignal::new(false);
@@ -173,11 +217,7 @@ pub fn PublicAccountScreen(
                         // an instance that shifted between the two reads must not hand
                         // the list an id it already holds.
                         statuses.update(|held| {
-                            for fresh in older {
-                                if !held.iter().any(|seen| seen.id == fresh.id) {
-                                    held.push(fresh);
-                                }
-                            }
+                            live::append_unique_statuses(held, older);
                         });
                     }
                     Err(message) => error.set(Some(message)),
@@ -217,44 +257,9 @@ pub fn PublicAccountScreen(
     });
 
     let graph_host = host.clone();
-    // The graph callbacks belong to the screen, not to the effect run that starts the
-    // read: switching tabs re-runs the effect and disposes that run's owner, which would
-    // take an in-flight callback with it and leave the list empty with no error.
-    let followers_done = Callback::new(move |result: Result<Vec<Account>, String>| {
-        alive.if_alive(|| match result {
-            Ok(found) => followers.set(Some(found)),
-            Err(message) => error.set(Some(message)),
-        });
-    });
-    let following_done = Callback::new(move |result: Result<Vec<Account>, String>| {
-        alive.if_alive(|| match result {
-            Ok(found) => following.set(Some(found)),
-            Err(message) => error.set(Some(message)),
-        });
-    });
-    Effect::new(move |_| match tab.get() {
-        Tab::Posts => {}
-        Tab::Followers => {
-            if followers.get_untracked().is_some() {
-                return;
-            }
-            runtime.get_value().load_public_account_followers(
-                graph_host.clone(),
-                resolved.get_untracked(),
-                followers_done,
-            );
-        }
-        Tab::Following => {
-            if following.get_untracked().is_some() {
-                return;
-            }
-            runtime.get_value().load_public_account_following(
-                graph_host.clone(),
-                resolved.get_untracked(),
-                following_done,
-            );
-        }
-    });
+    graph::on_tab(
+        runtime, tab, resolved, graph_host, followers, following, error, alive,
+    );
 
     let age_of = Callback::new(move |created: String| {
         relative_age(&created, runtime.get_value().now_millis())
@@ -275,13 +280,7 @@ pub fn PublicAccountScreen(
             <crate::chrome::ButtonTabList
                 labels=vec!["Posts".to_owned(), "Followers".to_owned(), "Following".to_owned()]
                 active=active
-                on_select=Callback::new(move |label: String| {
-                    tab.set(match label.as_str() {
-                        "Followers" => Tab::Followers,
-                        "Following" => Tab::Following,
-                        _ => Tab::Posts,
-                    });
-                })
+                on_select=Callback::new(move |label: String| tab.set(Tab::of(&label)))
             />
         }
         .into_any()
@@ -297,12 +296,22 @@ pub fn PublicAccountScreen(
                     view! {
                         <button
                             class="btn btn-ghost btn-sm w-full"
-                            disabled=move || older_pending.get()
+                            disabled=move || {
+                                older_pending.get() || older_cursor.get().is_none()
+                            }
                             on:click=move |_| load_older.run(older_cursor.get_untracked())
                         >
                             "Load older posts"
                         </button>
                         {sentinel.clone().map(|more| more())}
+                        <Show when=move || pending.get()>
+                            <p class="text-xs opacity-60">"Loading older posts…"</p>
+                        </Show>
+                        <Show when=move || error.get().is_some()>
+                            <crate::Note class="text-error text-xs">
+                                {move || nodus_ui::capabilities::explain(error.get())}
+                            </crate::Note>
+                        </Show>
                     }
                     .into_any()
                 } else {
