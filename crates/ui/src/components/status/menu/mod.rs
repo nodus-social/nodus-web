@@ -30,10 +30,31 @@ pub fn StatusMenu(
     on_delete: Option<Callback<()>>,
 ) -> impl IntoView {
     let disabled = on_delete.is_none();
+    let details_ref = NodeRef::<leptos::html::Details>::new();
+    let summary_ref = NodeRef::<leptos::html::Summary>::new();
 
     view! {
-        <details class="dropdown">
+        <details
+            class="dropdown"
+            node_ref=details_ref
+            on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                #[cfg(not(target_arch = "wasm32"))]
+                let _ = &event;
+                #[cfg(target_arch = "wasm32")]
+                if event.key() == "Escape"
+                    && let Some(details) = details_ref.get()
+                    && details.open()
+                {
+                    event.prevent_default();
+                    details.set_open(false);
+                    if let Some(summary) = summary_ref.get() {
+                        let _ = summary.focus();
+                    }
+                }
+            }
+        >
             <summary
+                node_ref=summary_ref
                 class="btn btn-ghost btn-sm btn-square h-9 min-h-9 w-9 sm:h-8 sm:min-h-8 sm:w-8"
                 title="More actions"
                 aria-label="More actions"
@@ -42,13 +63,19 @@ pub fn StatusMenu(
             </summary>
             <ul class="menu dropdown-content z-20 mt-1 w-36 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg">
                 <li>
-                    <a href=format!("/compose/{id}") on:click=move |event| follow_edit(&event, on_edit)>
+                    <a
+                        href=format!("/compose/{id}")
+                        aria-label="Edit post"
+                        on:click=move |event| follow_edit(&event, on_edit)
+                    >
                         "Edit"
                     </a>
                 </li>
                 <li>
                     <button
+                        type="button"
                         class="text-error"
+                        aria-label="Delete post"
                         disabled=disabled
                         on:click=move |_| {
                             if let Some(on_delete) = on_delete {

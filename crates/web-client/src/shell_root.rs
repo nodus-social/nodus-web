@@ -240,6 +240,7 @@ fn mount_browser_chrome(signed_in: RwSignal<bool>) {
                 <crate::shell::MobileBar/>
             </Show>
             <crate::media::ImageModal/>
+            <crate::ui::toast::ToastHost/>
         }
     })
     .forget();

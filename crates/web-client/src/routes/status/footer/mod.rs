@@ -93,12 +93,31 @@ pub(super) fn card_actions(
             return;
         }
         let want = !shown.get_untracked().bookmarked;
+        let undo_id = id.clone();
+        let undo = Callback::new(move |()| {
+            let undo_id = undo_id.clone();
+            dispatch(
+                async move { actions::bookmark(&undo_id, !want).await },
+                alive,
+                set_shown,
+                set_busy,
+                set_error,
+            );
+        });
         dispatch(
             async move { actions::bookmark(&id, want).await },
             alive,
             set_shown,
             set_busy,
             set_error,
+        );
+        crate::ui::toast::push(
+            if want {
+                "Post bookmarked"
+            } else {
+                "Bookmark removed"
+            },
+            Some(undo),
         );
     });
 

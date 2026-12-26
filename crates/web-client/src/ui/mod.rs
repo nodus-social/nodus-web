@@ -6,3 +6,4 @@
 pub mod drafts;
 pub mod infinite;
 pub mod language;
+pub mod toast;
