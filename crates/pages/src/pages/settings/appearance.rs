@@ -32,9 +32,16 @@ pub fn LayoutEditorCard() -> impl IntoView {
                 when=served
                 fallback=|| view! { <p class="text-sm opacity-60">{ABSENT}</p> }
             >
-                <a href=STYLE_EDITOR_PATH class="btn btn-primary btn-sm w-fit">
-                    "Open layout & appearance editor"
-                </a>
+                <div class="flex flex-col gap-3">
+                    <ul class="flex flex-col gap-1 text-sm opacity-80">
+                        <li>"• Reorder and rename navigation categories"</li>
+                        <li>"• Choose which sidebars and modules appear on desktop"</li>
+                        <li>"• Upload or position custom profile banners"</li>
+                    </ul>
+                    <a href=STYLE_EDITOR_PATH class="btn btn-primary btn-sm w-fit">
+                        "Open layout & appearance editor"
+                    </a>
+                </div>
             </Show>
         </Panel>
     }

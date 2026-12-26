@@ -109,7 +109,7 @@ pub(super) fn MoveForm(
                     />
                 </label>
                 <button
-                    class="btn btn-warning btn-sm"
+                    class="btn btn-error btn-sm"
                     type="button"
                     disabled=move || {
                         busy.get() || on_move.is_none() || handle.get().trim().is_empty()

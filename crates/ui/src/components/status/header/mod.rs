@@ -54,6 +54,7 @@ pub fn StatusHeader(
         <header class="flex items-center gap-3">
             <a
                 class="avatar"
+                aria-label=format!("View {}'s profile", name)
                 href=author_path.clone()
                 on:click=move |event| follow_click(&event, author, on_navigate)
             >

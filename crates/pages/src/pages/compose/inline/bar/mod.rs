@@ -102,7 +102,7 @@ pub fn ComposerBar(
             // does in words.
             <button
                 type="button"
-                class="btn btn-outline btn-sm border-dashed"
+                class="btn btn-ghost btn-sm"
                 disabled=move || busy.get() || on_add_media.is_none()
                 on:click=move |_| {
                     if let Some(on_add_media) = on_add_media {
@@ -115,7 +115,7 @@ pub fn ComposerBar(
 
             <button
                 type="button"
-                class="btn btn-outline btn-sm border-dashed"
+                class="btn btn-ghost btn-sm"
                 disabled=move || busy.get() || on_add_poll.is_none()
                 on:click=move |_| {
                     if let Some(on_add_poll) = on_add_poll {

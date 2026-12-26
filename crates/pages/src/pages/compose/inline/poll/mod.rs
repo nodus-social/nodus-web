@@ -190,7 +190,7 @@ fn PollSettings(
             // decode, and a glyph that outlived its label would need an `aria-label`.
             <button
                 type="button"
-                class="btn btn-outline btn-sm border-dashed"
+                class="btn btn-ghost btn-sm"
                 title=move || {
                     if MAX_OPTIONS == options.get().len() {
                         "A poll holds at most four choices"
