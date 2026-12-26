@@ -52,6 +52,10 @@ pub fn ReactionRow(
     /// picker so a reader can answer with a custom reaction.
     #[prop(optional)]
     emojis: Vec<CustomEmoji>,
+    /// The server that hosts the status's custom emoji, used to qualify a reaction key
+    /// whose shortcode arrives bare (every canonical key names its host).
+    #[prop(optional)]
+    emoji_host: String,
 ) -> impl IntoView {
     // Taken apart rather than read through the struct: the row draws the tally and never
     // keeps it, so the parts belong to the row now.
@@ -60,6 +64,30 @@ pub fn ReactionRow(
         mine,
         reacted,
     } = tally;
+    // Reaction keys name the emoji's host (`:name@host:`) while the account/status emoji
+    // list may carry the shortcode bare. Aliasing each key's token to the declared picture
+    // lets the chip draw the image instead of the literal key.
+    let mut lookup: Vec<CustomEmoji> = emojis.clone();
+    for (key, _) in &entries {
+        let Some(token) = key
+            .strip_prefix(':')
+            .and_then(|rest| rest.strip_suffix(':'))
+            .filter(|token| !token.is_empty())
+        else {
+            continue;
+        };
+        if lookup.iter().any(|emoji| emoji.shortcode == token) {
+            continue;
+        }
+        let name = token.split_once('@').map_or(token, |(name, _)| name);
+        if let Some(declared) = emojis.iter().find(|emoji| emoji.shortcode == name).cloned() {
+            lookup.push(CustomEmoji {
+                shortcode: token.to_owned(),
+                ..declared
+            });
+        }
+    }
+    let emojis = lookup;
     let chips: Vec<AnyView> = entries
         .iter()
         .map(|(key, count)| {
@@ -102,7 +130,15 @@ pub fn ReactionRow(
                                 .filter(|emoji| !emoji.shortcode.trim().is_empty())
                                 .take(12)
                                 .map(|emoji| {
-                                    react_option(format!(":{}:", emoji.shortcode.trim()), &emojis, on_react)
+                                    let shortcode = emoji.shortcode.trim();
+                                    let token = if shortcode.contains('@') {
+                                        shortcode.to_owned()
+                                    } else if !emoji_host.is_empty() {
+                                        format!("{shortcode}@{emoji_host}")
+                                    } else {
+                                        shortcode.to_owned()
+                                    };
+                                    react_option(format!(":{token}:"), &emojis, on_react)
                                 }),
                         )
                         .collect_view()}
@@ -223,6 +259,7 @@ mod tests {
         Owner::new().with(|| {
             ReactionRow(ReactionRowProps {
                 emojis: Vec::new(),
+                emoji_host: String::new(),
                 tally: tally(),
                 on_react: on_react.then(|| Callback::new(|_: String| ())),
                 on_unreact: on_react.then(|| Callback::new(|(): ()| ())),

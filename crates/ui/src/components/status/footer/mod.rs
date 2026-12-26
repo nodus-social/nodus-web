@@ -77,6 +77,12 @@ pub fn StatusFooter(
     let target = StoredValue::new(status.id.clone());
     let mut reaction_emojis = status.account.emojis.clone();
     reaction_emojis.extend(status.emojis.clone());
+    let reaction_host = status
+        .account
+        .acct
+        .rsplit_once('@')
+        .map(|(_, host)| host.to_owned())
+        .or_else(|| crate::links::hosts().web_host().map(str::to_owned));
     let thread = thread_path.unwrap_or_else(|| {
         crate::links::status_path(&status.account.acct, &status.id, status.url.as_deref())
     });
@@ -158,6 +164,7 @@ pub fn StatusFooter(
                             on_unreact=on_unreact
                             note=reactions_note
                             emojis=reaction_emojis.clone()
+                            emoji_host=reaction_host.clone().unwrap_or_default()
                         />
                     }
                 })}
