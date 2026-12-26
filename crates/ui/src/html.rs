@@ -617,10 +617,11 @@ pub(crate) fn with_emojis(html: &str, emojis: &[CustomEmoji]) -> String {
     }
     for emoji in &hosted {
         push(emoji, emoji.shortcode.clone());
-        if let Some((name, _host)) = emoji.shortcode.split_once('@') {
-            if !name.is_empty() && !plain_names.contains(name) {
-                push(emoji, name.to_owned());
-            }
+        if let Some((name, _host)) = emoji.shortcode.split_once('@')
+            && !name.is_empty()
+            && !plain_names.contains(name)
+        {
+            push(emoji, name.to_owned());
         }
     }
 

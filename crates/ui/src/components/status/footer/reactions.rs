@@ -36,6 +36,10 @@ pub const PALETTE: [&str; 6] = ["❤️", "👍", "😂", "🎉", "👀", "🔥"
 
 /// The tally and the two controls that change it.
 #[component]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a Leptos component receives its props by value"
+)]
 pub fn ReactionRow(
     /// The reactions the note carries.
     tally: ReactionTally,
@@ -56,14 +60,14 @@ pub fn ReactionRow(
     /// whose shortcode arrives bare (every canonical key names its host).
     #[prop(optional)]
     emoji_host: String,
+    /// The client's full picker, drawn where the row's palette sits. Absent on the server
+    /// paint, which keeps the small palette fallback below.
+    #[prop(optional_no_strip)]
+    picker: Option<ChildrenFn>,
 ) -> impl IntoView {
     // Taken apart rather than read through the struct: the row draws the tally and never
     // keeps it, so the parts belong to the row now.
-    let ReactionTally {
-        entries,
-        mine,
-        reacted,
-    } = tally;
+    let ReactionTally { entries, mine, .. } = tally;
     // Reaction keys name the emoji's host (`:name@host:`) while the account/status emoji
     // list may carry the shortcode bare. Aliasing each key's token to the declared picture
     // lets the chip draw the image instead of the literal key.
@@ -112,62 +116,48 @@ pub fn ReactionRow(
             chip(key, *count, mine, on_react, on_unreact, glyph)
         })
         .collect();
-    let remove = (reacted && on_unreact.is_some()).then(|| {
-        view! {
-            <button
-                class="btn btn-ghost btn-sm h-8 min-h-8 px-2"
-                title="Remove your reaction"
-                aria-label="Remove your reaction"
-                on:click=move |_| {
-                    if let Some(on_unreact) = on_unreact {
-                        on_unreact.run(());
-                    }
-                }
-            >
-                <Icon icon=Icon::Close/>
-            </button>
-        }
-    });
-    let picker = on_react.map(|on_react| {
-        view! {
-            <details class="dropdown">
-                <summary class="btn btn-ghost btn-sm h-8 min-h-8 px-2" aria-label="Add a reaction">
-                    <Icon icon=Icon::Plus/>
-                </summary>
-                <ul class="dropdown-content menu z-10 mt-1 flex-row gap-1 rounded-box bg-base-100 p-1 shadow">
-                    {PALETTE
-                        .iter()
-                        .map(|key| {
-                            let key = (*key).to_owned();
-                            react_option(key, &declared, origin_host, on_react)
-                        })
-                        .chain(
-                            emojis
-                                .iter()
-                                .filter(|emoji| !emoji.shortcode.trim().is_empty())
-                                .take(12)
-                                .map(|emoji| {
-                                    let shortcode = emoji.shortcode.trim();
-                                    let token = if shortcode.contains('@') {
-                                        shortcode.to_owned()
-                                    } else if !emoji_host.is_empty() {
-                                        format!("{shortcode}@{emoji_host}")
-                                    } else {
-                                        shortcode.to_owned()
-                                    };
-                                    react_option(format!(":{token}:"), &declared, origin_host, on_react)
-                                }),
-                        )
-                        .collect_view()}
-                </ul>
-            </details>
-        }
-    });
+    let picker_slot = picker.is_some();
+    let picker = StoredValue::new(picker);
+    let palette = if picker_slot {
+        None
+    } else {
+        on_react.map(|on_react| {
+            view! {
+                <details class="dropdown">
+                    <summary class="btn btn-ghost btn-sm h-8 min-h-8 px-2" aria-label="Add a reaction">
+                        <Icon icon=Icon::Plus/>
+                    </summary>
+                    <ul class="dropdown-content menu z-10 mt-1 flex-row gap-1 rounded-box bg-base-100 p-1 shadow">
+                        {PALETTE
+                            .iter()
+                            .map(|key| {
+                                let key = (*key).to_owned();
+                                react_option(key, &declared, origin_host, on_react)
+                            })
+                            .chain(
+                                emojis
+                                    .iter()
+                                    .filter(|emoji| !emoji.shortcode.trim().is_empty())
+                                    .take(12)
+                                    .map(|emoji| {
+                                        let token = crate::emoji::qualified_shortcode(
+                                            emoji.shortcode.trim(),
+                                            &emoji_host,
+                                        );
+                                        react_option(format!(":{token}:"), &declared, origin_host, on_react)
+                                    }),
+                            )
+                            .collect_view()}
+                    </ul>
+                </details>
+            }
+        })
+    };
     view! {
         <div class="flex w-full flex-wrap items-center gap-1">
             {chips}
-            {remove}
-            {picker}
+            {picker.with_value(|picker| picker.as_ref().map(|picker| picker()))}
+            {palette}
             {note.map(|note| view! { <span class="text-xs opacity-60">{note}</span> })}
         </div>
     }
@@ -177,6 +167,10 @@ pub fn ReactionRow(
 ///
 /// The key is the label because it *is* the emoji; a count of one is still shown, so the row
 /// reads the same whether a reaction is the reader's own or a stranger's.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the key is owned so the press handler can move it"
+)]
 fn react_option(
     key: String,
     declared: &[(String, String)],
@@ -269,7 +263,9 @@ fn chip(
 
 #[cfg(test)]
 mod tests {
-    use leptos::prelude::{Callback, Owner, RenderHtml as _};
+    use std::sync::Arc;
+
+    use leptos::prelude::*;
 
     use super::{ReactionRow, ReactionRowProps, ReactionTally};
 
@@ -287,6 +283,7 @@ mod tests {
             ReactionRow(ReactionRowProps {
                 emojis: Vec::new(),
                 emoji_host: String::new(),
+                picker: None,
                 tally: tally(),
                 on_react: on_react.then(|| Callback::new(|_: String| ())),
                 on_unreact: on_react.then(|| Callback::new(|(): ()| ())),
@@ -313,9 +310,35 @@ mod tests {
         let rendered = render(true, None);
         assert!(rendered.contains("Add a reaction"), "{rendered}");
         assert!(rendered.contains("React with ❤️"), "{rendered}");
-        assert!(rendered.contains("Remove your reaction"), "{rendered}");
-        // The reader's own key is the button that takes it back, not one that re-places it.
+        // The reader's own key is the one chip that takes it back; there is no separate
+        // remove button beside it.
+        assert_eq!(
+            rendered.matches("Remove your reaction").count(),
+            1,
+            "{rendered}"
+        );
         assert!(rendered.contains("btn-active"), "{rendered}");
+    }
+
+    #[test]
+    fn reaction_row_renders_the_client_picker_instead_of_the_palette_fallback() {
+        let picker: ChildrenFn =
+            Arc::new(|| view! { <span data-client-picker="">"full picker"</span> }.into_any());
+        let rendered = Owner::new().with(|| {
+            ReactionRow(ReactionRowProps {
+                emojis: Vec::new(),
+                emoji_host: String::new(),
+                picker: Some(picker),
+                tally: tally(),
+                on_react: Some(Callback::new(|_: String| ())),
+                on_unreact: Some(Callback::new(|(): ()| ())),
+                note: None,
+            })
+            .to_html()
+        });
+        assert!(rendered.contains("data-client-picker"), "{rendered}");
+        assert!(!rendered.contains("Add a reaction"), "{rendered}");
+        assert!(!rendered.contains("React with ❤️"), "{rendered}");
     }
 
     #[test]

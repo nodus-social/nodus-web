@@ -135,6 +135,7 @@ fn status_of(item: &PostItem, body: String) -> Status {
         pinned: None,
         card: None,
         reactions: Vec::new(),
+        viewer_reaction: None,
     }
 }
 

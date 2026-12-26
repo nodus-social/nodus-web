@@ -494,13 +494,18 @@ fn when_ready(
 /// The emoji picker `emoji-picker-element` provides, mounted on demand.
 ///
 /// Kept separate from the composer so opening it costs one fetch, not a bundle: the picker's
-/// database is an order of magnitude larger than the editor itself.
+/// database is an order of magnitude larger than the editor itself. `on_pick` receives what
+/// the picker reports: a Unicode character, or `:shortcode:` for a custom emoji.
 #[component]
-pub fn EmojiPanel(
+pub fn EmojiPicker(
     /// Whether the panel is showing; the button that opens it owns the toggle.
-    open: ReadSignal<bool>,
+    #[prop(into)]
+    open: Signal<bool>,
     /// The instance's emoji, so the picker offers what this server can render.
-    catalogue: ReadSignal<Vec<CustomEmoji>>,
+    #[prop(into)]
+    catalogue: Signal<Vec<CustomEmoji>>,
+    /// Receives the picked Unicode emoji or `:shortcode:`.
+    on_pick: Callback<String>,
 ) -> impl IntoView {
     let host = NodeRef::<leptos::html::Div>::new();
     let alive = StoredValue::new(true);
@@ -549,8 +554,7 @@ pub fn EmojiPanel(
         let catalogue = catalogue.get_untracked();
 
         let on_pick = Closure::<dyn FnMut(String)>::new(move |text: String| {
-            // A unicode emoji is text; a `:shortcode:` becomes an atom inside the editor.
-            insert_active(&text);
+            on_pick.run(text);
         });
         pick_closure.set_value(Some(on_pick));
 
@@ -583,11 +587,26 @@ pub fn EmojiPanel(
 
     view! {
         <nodus_ui::Popover
-            open=Signal::derive(move || open.get())
+            open=open
             host=host
             class="absolute right-0 top-full z-50 mt-1 w-80 max-w-[calc(100vw-1rem)] rounded-box border border-base-300 bg-base-100 p-2 shadow-xl".to_owned()
         />
     }
+}
+
+/// The composer's picker, which inserts the chosen emoji into the mounted editor.
+#[component]
+pub fn EmojiPanel(
+    /// Whether the panel is showing; the button that opens it owns the toggle.
+    open: ReadSignal<bool>,
+    /// The instance's emoji, so the picker offers what this server can render.
+    catalogue: ReadSignal<Vec<CustomEmoji>>,
+) -> impl IntoView {
+    let on_pick = Callback::new(|text: String| {
+        // A unicode emoji is text; a `:shortcode:` becomes an atom inside the editor.
+        insert_active(&text);
+    });
+    view! { <EmojiPicker open=open catalogue=catalogue on_pick=on_pick/> }
 }
 
 pub use nodus_pages::pages::compose::inline::hints::{EmojiHint, EmojiHintsValue};

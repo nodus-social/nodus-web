@@ -176,6 +176,7 @@ fn card(
         on_react: None,
         on_unreact: None,
         reactions_note: None,
+        picker: None,
         gallery,
     })
 }

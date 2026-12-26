@@ -72,6 +72,7 @@ fn status_with_reactions(reactions: Vec<ReactionCount>) -> Status {
         pinned: None,
         card: None,
         reactions,
+        viewer_reaction: None,
     }
 }
 
@@ -91,6 +92,7 @@ fn painted(status: Status, reactions: Option<ReactionTally>) -> String {
             on_react: None,
             on_unreact: None,
             reactions_note: None,
+            picker: None,
         })
         .to_html()
     })

@@ -1287,6 +1287,7 @@ mod tests {
             pinned: None,
             card: None,
             reactions: Vec::new(),
+            viewer_reaction: None,
         }
     }
 

@@ -8,6 +8,10 @@ use leptos::prelude::*;
 use nodus_client_core::model::{CustomEmoji, PreviewCard as CardData, PreviewStatus};
 
 /// A compact status: author, timestamp, snippet or warning, linking to the thread.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one compact preview: header, body and footer are one tree"
+)]
 pub(super) fn status_card(card: &CardData) -> AnyView {
     let Some(preview) = card.status.as_ref() else {
         return ().into_any();

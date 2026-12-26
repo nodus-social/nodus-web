@@ -61,6 +61,7 @@ fn status_with_reactions(reactions: Vec<ReactionCount>) -> Status {
         pinned: None,
         card: None,
         reactions,
+        viewer_reaction: None,
     }
 }
 

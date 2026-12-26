@@ -37,6 +37,7 @@ use crate::state::oauth;
 pub mod accounts;
 pub mod actions;
 pub mod capabilities;
+pub(crate) mod custom_emojis;
 pub mod media;
 pub mod migration;
 pub mod misskey;
@@ -520,6 +521,7 @@ pub fn install_reactive_root() {
     provider::install();
     misskey::reactions::install();
     capabilities::install();
+    custom_emojis::install();
     admin::install();
     feed_ui();
     posts::install();
@@ -762,6 +764,7 @@ fn forget_account_views() {
     notifications::forget();
     sidebar::forget();
     forget_extension_answer();
+    custom_emojis::forget();
     admin::forget_standing();
 }
 

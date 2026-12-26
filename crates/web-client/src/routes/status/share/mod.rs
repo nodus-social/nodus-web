@@ -35,7 +35,7 @@ pub(super) fn ShareButton(
             plain_links.clone(),
             false,
             set_error,
-            alive.clone(),
+            alive,
             set_copied,
         );
     });
@@ -46,7 +46,7 @@ pub(super) fn ShareButton(
             explicit_links.clone(),
             true,
             set_error,
-            alive.clone(),
+            alive,
             set_explicit_copied,
         );
     });

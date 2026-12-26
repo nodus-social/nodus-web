@@ -1696,6 +1696,7 @@ mod tests {
             pinned: None,
             card: None,
             reactions: Vec::new(),
+            viewer_reaction: None,
         };
 
         let html = feed(
@@ -1904,6 +1905,7 @@ mod tests {
             pinned: None,
             card: None,
             reactions: Vec::new(),
+            viewer_reaction: None,
         }
     }
 

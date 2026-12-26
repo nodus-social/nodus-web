@@ -79,6 +79,7 @@ fn status(id: &str, content: &str, emojis: Vec<CustomEmoji>) -> Status {
         pinned: None,
         card: None,
         reactions: Vec::new(),
+        viewer_reaction: None,
     }
 }
 

@@ -9,6 +9,7 @@ pub mod blurhash;
 pub mod capabilities;
 pub mod components;
 mod drag;
+pub mod emoji;
 pub mod focus;
 pub mod html;
 pub mod links;

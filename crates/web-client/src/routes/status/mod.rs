@@ -18,12 +18,14 @@ use crate::state::alive::Alive;
 mod body;
 mod footer;
 mod menu;
+mod reaction_picker;
 pub(crate) mod reply;
 pub(crate) mod sensitive;
 mod share;
 
 use body::StatusBody;
 use footer::CardActions;
+use reaction_picker::{ReactionPicker, catalogue_for};
 
 /// Whether the thread route has this status open.
 ///
@@ -102,11 +104,25 @@ pub fn StatusCard(
         if !interactive && entries.is_empty() {
             return None;
         }
+        let mine = status.viewer_reaction.clone();
+        let reacted = mine.is_some();
         Some(nodus_ui::status_footer::ReactionTally {
             entries,
-            mine: None,
-            reacted: interactive,
+            mine,
+            reacted,
         })
+    });
+    let interactive_reactions =
+        Signal::derive(move || (misskey.get() && serves.get()) || (nodus.get() && signed_in.get()));
+    let instance_emojis = crate::routes::compose::inline::emoji::catalogue();
+    let fallback_host = nodus_ui::links::hosts()
+        .source_host()
+        .map(str::to_owned)
+        .unwrap_or_default();
+    let picker_catalogue = Signal::derive(move || {
+        let status = shown.get();
+        let host = crate::state::bridge::session_host().unwrap_or_else(|| fallback_host.clone());
+        catalogue_for(&status, &instance_emojis.get(), &host)
     });
     let wanted = header.id.clone();
     Effect::new(move |_| {
@@ -125,6 +141,9 @@ pub fn StatusCard(
         before_verbs,
         after_verbs,
     } = footer::card_actions(shown, set_shown, busy, set_busy, set_error, alive);
+    let picker_slot: ChildrenFn = Arc::new(move || {
+        view! { <ReactionPicker catalogue=picker_catalogue on_pick=on_react/> }.into_any()
+    });
 
     // The whole body opens the post: reading it in place is the point of a timeline, and
     // reaching for the timestamp to do it is a second step nobody wants. Links inside the
@@ -220,10 +239,9 @@ pub fn StatusCard(
                 before_verbs=before_verbs.clone()
                 after_verbs=after_verbs.clone()
                 reactions=if misskey.get() { tally.get() } else { reaction_tally.get() }
-                on_react=((misskey.get() && serves.get()) || (nodus.get() && signed_in.get()))
-                    .then_some(on_react)
-                on_unreact=((misskey.get() && serves.get()) || (nodus.get() && signed_in.get()))
-                    .then_some(on_unreact)
+                on_react=interactive_reactions.get().then_some(on_react)
+                on_unreact=interactive_reactions.get().then_some(on_unreact)
+                picker=interactive_reactions.get().then(|| picker_slot.clone())
                 reactions_note=(misskey.get() && !serves.get())
                     .then(|| "This instance does not serve reactions.".to_owned())
                 body=body.clone()

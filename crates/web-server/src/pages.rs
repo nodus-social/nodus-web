@@ -2229,6 +2229,7 @@ mod painting {
             pinned: None,
             card: None,
             reactions: Vec::new(),
+            viewer_reaction: None,
         };
 
         let profile_html = super::render_account(
@@ -2348,6 +2349,7 @@ mod painting {
             pinned: None,
             card: None,
             reactions: Vec::new(),
+            viewer_reaction: None,
         }
     }
 
@@ -3146,6 +3148,7 @@ mod painting {
             pinned: None,
             card: None,
             reactions: Vec::new(),
+            viewer_reaction: None,
         };
         let context = nodus_client_core::model::Context::default();
 

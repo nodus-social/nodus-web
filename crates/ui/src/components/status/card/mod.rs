@@ -97,6 +97,9 @@ pub fn StatusCard(
     /// Why the reaction row offers no control, when the instance serves none.
     #[prop(optional_no_strip)]
     reactions_note: Option<String>,
+    /// The client's full reaction picker, drawn instead of the palette fallback.
+    #[prop(optional_no_strip)]
+    picker: Option<ChildrenFn>,
     /// Whether the card keeps the compact four-tile media grid or shows its whole gallery.
     #[prop(default = GalleryMode::Compact)]
     gallery: GalleryMode,
@@ -117,6 +120,7 @@ pub fn StatusCard(
     // built once, and a captured `ChildrenFn` would have to be cloned out of a `Fn` closure.
     let body = StoredValue::new(body);
     let extra = StoredValue::new(extra);
+    let picker = StoredValue::new(picker);
 
     view! {
         <li class="card border border-base-300 bg-base-100 shadow-sm">
@@ -195,6 +199,7 @@ pub fn StatusCard(
                     on_react,
                     on_unreact,
                     reactions_note,
+                    picker: picker.with_value(std::clone::Clone::clone),
                 })}
                 {extra.with_value(|extra| extra.as_ref().map(|children| children()))}
             </div>

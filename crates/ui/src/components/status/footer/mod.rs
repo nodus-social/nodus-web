@@ -70,6 +70,9 @@ pub fn StatusFooter(
     /// Why the row offers no control, when the instance said it serves no reactions.
     #[prop(optional, into)]
     reactions_note: Option<String>,
+    /// The client's full reaction picker, drawn instead of the palette fallback.
+    #[prop(optional_no_strip)]
+    picker: Option<ChildrenFn>,
 ) -> impl IntoView {
     // The id is read by four handlers, so it lives in a stored value: a `String` captured by
     // value would make the first handler `FnOnce`, and a stored value is `Copy`. The slots
@@ -90,6 +93,7 @@ pub fn StatusFooter(
     let reply_path = StoredValue::new(reply.clone());
     let before = StoredValue::new(before_verbs);
     let after = StoredValue::new(after_verbs);
+    let picker = StoredValue::new(picker);
     // The bridge's Misskey tally is the interactive row; a status's own forwarded tally is
     // read-only chips. When both exist the bridge owns the row, so the same reactions never
     // paint twice.
@@ -165,6 +169,7 @@ pub fn StatusFooter(
                             note=reactions_note
                             emojis=reaction_emojis.clone()
                             emoji_host=reaction_host.clone().unwrap_or_default()
+                            picker=picker.with_value(std::clone::Clone::clone)
                         />
                     }
                 })}

@@ -79,6 +79,7 @@ fn status_with(content: &str, media: Vec<MediaAttachment>) -> Status {
         pinned: None,
         card: None,
         reactions: Vec::new(),
+        viewer_reaction: None,
     }
 }
 
@@ -111,6 +112,7 @@ fn painted_with(status: Status, revealed_init: bool, on_open: Option<Callback<St
             on_react: None,
             on_unreact: None,
             reactions_note: None,
+            picker: None,
             gallery: crate::media_grid::GalleryMode::Compact,
         })
         .to_html()
@@ -236,6 +238,7 @@ fn an_opened_card_shows_every_attachment_without_the_plus_count() {
             on_react: None,
             on_unreact: None,
             reactions_note: None,
+            picker: None,
             gallery: crate::media_grid::GalleryMode::Full,
         })
         .to_html()
