@@ -88,11 +88,28 @@ pub fn ReactionRow(
         }
     }
     let emojis = lookup;
+    let declared: Vec<(String, String)> = emojis
+        .iter()
+        .map(|emoji| {
+            let url = if emoji.url.trim().is_empty() {
+                emoji.static_url.clone().unwrap_or_default()
+            } else {
+                emoji.url.clone()
+            };
+            (emoji.shortcode.clone(), crate::picture::remote_image(&url))
+        })
+        .collect();
+    let origin_host = (!emoji_host.is_empty()).then_some(emoji_host.as_str());
     let chips: Vec<AnyView> = entries
         .iter()
         .map(|(key, count)| {
             let mine = mine.as_deref() == Some(key);
-            chip(key, *count, mine, on_react, on_unreact, &emojis)
+            let glyph = StoredValue::new(super::forwarded::reaction_glyph(
+                key,
+                &declared,
+                origin_host,
+            ));
+            chip(key, *count, mine, on_react, on_unreact, glyph)
         })
         .collect();
     let remove = (reacted && on_unreact.is_some()).then(|| {
@@ -122,7 +139,7 @@ pub fn ReactionRow(
                         .iter()
                         .map(|key| {
                             let key = (*key).to_owned();
-                            react_option(key, &emojis, on_react)
+                            react_option(key, &declared, origin_host, on_react)
                         })
                         .chain(
                             emojis
@@ -138,7 +155,7 @@ pub fn ReactionRow(
                                     } else {
                                         shortcode.to_owned()
                                     };
-                                    react_option(format!(":{token}:"), &emojis, on_react)
+                                    react_option(format!(":{token}:"), &declared, origin_host, on_react)
                                 }),
                         )
                         .collect_view()}
@@ -160,10 +177,19 @@ pub fn ReactionRow(
 ///
 /// The key is the label because it *is* the emoji; a count of one is still shown, so the row
 /// reads the same whether a reaction is the reader's own or a stranger's.
-fn react_option(key: String, emojis: &[CustomEmoji], on_react: Callback<String>) -> AnyView {
+fn react_option(
+    key: String,
+    declared: &[(String, String)],
+    origin_host: Option<&str>,
+    on_react: Callback<String>,
+) -> AnyView {
     let label = format!("React with {key}");
     let picked = key.clone();
-    let html = crate::html::text_with_emojis(&key, emojis);
+    let glyph = StoredValue::new(super::forwarded::reaction_glyph(
+        &key,
+        declared,
+        origin_host,
+    ));
     view! {
         <li>
             <button
@@ -171,7 +197,7 @@ fn react_option(key: String, emojis: &[CustomEmoji], on_react: Callback<String>)
                 aria-label=label
                 on:click=move |_| on_react.run(picked.clone())
             >
-                <span inner_html=html></span>
+                <super::forwarded::ReactionGlyph glyph=glyph/>
             </button>
         </li>
     }
@@ -184,7 +210,7 @@ fn chip(
     mine: bool,
     on_react: Option<Callback<String>>,
     on_unreact: Option<Callback<()>>,
-    emojis: &[CustomEmoji],
+    glyph: StoredValue<super::forwarded::Glyph>,
 ) -> AnyView {
     let label = format!("{key} reaction, {count}");
     let class = if mine {
@@ -194,10 +220,11 @@ fn chip(
     };
     // Built twice rather than once: a view is moved into the tree it is placed in, so the
     // button and the span each need their own.
-    let key_html = crate::html::text_with_emojis(key, emojis);
     let body = || {
         view! {
-            <span inner_html=key_html.clone()></span>
+            <span class="inline-flex min-w-0 items-center">
+                <super::forwarded::ReactionGlyph glyph=glyph/>
+            </span>
             <span class="ml-1 text-xs">{count}</span>
         }
     };

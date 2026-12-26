@@ -91,7 +91,7 @@ mod tests;
 
 /// The emoji image for a reaction key, or its literal text.
 #[derive(Clone)]
-enum Glyph {
+pub(crate) enum Glyph {
     /// A Unicode emoji, a literal key with no known emoji, or a key that failed to load.
     Text(String),
     /// A custom emoji image, resolved from declarations or the origin's emoji endpoint.
@@ -101,7 +101,11 @@ enum Glyph {
 /// Resolves one reaction key: Unicode stays text; a `:shortcode:` uses a declared custom
 /// emoji when the status or its author carries one, else Misskey's `:name@host:` (or
 /// `:name@.:` for the note's own host) resolves against `https://{host}/emoji/{name}.webp`.
-fn reaction_glyph(key: &str, declared: &[(String, String)], origin_host: Option<&str>) -> Glyph {
+pub(crate) fn reaction_glyph(
+    key: &str,
+    declared: &[(String, String)],
+    origin_host: Option<&str>,
+) -> Glyph {
     let Some(token) = key
         .strip_prefix(':')
         .and_then(|rest| rest.strip_suffix(':'))
@@ -150,7 +154,7 @@ fn reaction_glyph(key: &str, declared: &[(String, String)], origin_host: Option<
 
 /// One reaction glyph; a failed image falls back to the key text instead of a broken icon.
 #[component]
-fn ReactionGlyph(glyph: StoredValue<Glyph>) -> AnyView {
+pub(crate) fn ReactionGlyph(glyph: StoredValue<Glyph>) -> AnyView {
     match glyph.get_value() {
         Glyph::Text(text) => view! { {text} }.into_any(),
         Glyph::Image { token, src } => {
