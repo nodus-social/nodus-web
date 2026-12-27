@@ -92,8 +92,15 @@ pub fn StatusCard(
     });
     // The map is asked for on its own, once the probe has said the session speaks Misskey:
     // the first card paints while the probe is still answering, and a status a card received
-    // from a public read carries no map to draw.
+    // from a public read carries no map to draw. Gated on `mounted` so the first hydration
+    // pass matches the server's SSR paint (which renders no interactive reaction picker)
+    // before effects mount the live reaction row.
+    let (mounted, set_mounted) = signal(false);
+    Effect::new(move |_| set_mounted.set(true));
     let reaction_tally = Signal::derive(move || {
+        if !mounted.get() {
+            return None;
+        }
         let status = shown.get();
         let entries: Vec<(String, u64)> = status
             .reactions
@@ -112,8 +119,9 @@ pub fn StatusCard(
             reacted,
         })
     });
-    let interactive_reactions =
-        Signal::derive(move || (misskey.get() && serves.get()) || (nodus.get() && signed_in.get()));
+    let interactive_reactions = Signal::derive(move || {
+        mounted.get() && ((misskey.get() && serves.get()) || (nodus.get() && signed_in.get()))
+    });
     let instance_emojis = crate::routes::compose::inline::emoji::catalogue();
     let fallback_host = nodus_ui::links::hosts()
         .source_host()
@@ -238,7 +246,13 @@ pub fn StatusCard(
                 on_bookmark=(!misskey.get() && signed_in.get()).then_some(on_bookmark)
                 before_verbs=before_verbs.clone()
                 after_verbs=after_verbs.clone()
-                reactions=if misskey.get() { tally.get() } else { reaction_tally.get() }
+                reactions=if !mounted.get() {
+                    None
+                } else if misskey.get() {
+                    tally.get()
+                } else {
+                    reaction_tally.get()
+                }
                 on_react=interactive_reactions.get().then_some(on_react)
                 on_unreact=interactive_reactions.get().then_some(on_unreact)
                 picker=interactive_reactions.get().then(|| picker_slot.clone())
