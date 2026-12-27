@@ -24,9 +24,10 @@ pub fn EmojiToggleButton(
         <button
             type="button"
             data-emoji-toggle
-            class="btn btn-outline btn-sm px-2 text-lg leading-none"
+            class="btn btn-ghost btn-sm px-2 text-lg leading-none"
             class:bg-base-200=move || open.get()
             title="Insert an emoji"
+            aria-label="Insert an emoji"
             aria-expanded=move || open.get().to_string()
             disabled=move || busy.get() || on_toggle.is_none()
             on:click=move |_| {

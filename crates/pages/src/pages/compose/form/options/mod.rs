@@ -52,6 +52,7 @@ pub fn ComposerOptions(
         <div class="flex flex-wrap items-center gap-2">
             <select
                 class="select select-bordered select-sm"
+                aria-label="Who can see this post"
                 disabled=move || on_visibility.is_none()
                 on:change=move |event| {
                     if let Some(on_visibility) = on_visibility {
@@ -76,7 +77,9 @@ pub fn ComposerOptions(
             {language.map(|language| language())}
 
             <button
+                type="button"
                 class="btn btn-ghost btn-sm"
+                aria-pressed=move || warning_open.try_get().unwrap_or(false).to_string()
                 disabled=move || on_toggle_warning.is_none()
                 on:click=move |_| {
                     if let Some(on_toggle_warning) = on_toggle_warning {

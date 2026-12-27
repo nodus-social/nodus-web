@@ -60,7 +60,15 @@ pub fn SchedulePanel(
                 aria-label="Close the schedule panel"
                 on:click=move |_| close.run(())
             ></button>
-            <div class="absolute top-full right-0 z-30 mt-2 w-80 rounded-box border border-base-300 bg-base-100 p-2 shadow-xl">
+            <div
+                class="absolute top-full right-0 z-30 mt-2 w-80 max-w-[calc(100vw-1rem)] rounded-box border border-base-300 bg-base-100 p-2 shadow-xl"
+                on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                    if event.key() == "Escape" {
+                        event.prevent_default();
+                        close.run(());
+                    }
+                }
+            >
                 <ul class="menu w-full gap-0 p-0">
                     <For each=move || quick.clone() key=|quick| quick.label.clone() let:quick>
                         <Quick quick=quick set_at=set_at close=close describe=describe/>

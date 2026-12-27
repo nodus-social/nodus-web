@@ -146,6 +146,7 @@ fn AttachmentTile(
                 type="button"
                 class="btn btn-circle btn-sm absolute -right-1 -top-1"
                 title="Remove this attachment"
+                aria-label="Remove this attachment"
                 on:click=move |_| {
                     if let Some(on_remove) = on_remove {
                         on_remove.run(remove_id.clone());
@@ -160,6 +161,7 @@ fn AttachmentTile(
                     type="button"
                     class="btn btn-ghost px-1 btn-sm"
                     title="Describe this attachment for someone who cannot see it"
+                    aria-expanded=move || editing.get().to_string()
                     class:text-warning=move || !label_set.get()
                     on:click=move |_| set_editing.update(|open| *open = !*open)
                 >

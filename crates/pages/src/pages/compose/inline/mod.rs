@@ -74,7 +74,7 @@ pub fn InlineComposer(
             })}
 
             {move || notice.and_then(|notice| notice.get()).map(|line| view! {
-                <p class="text-xs text-success">{line}</p>
+                <p class="text-xs text-success" role="status">{line}</p>
             })}
 
             {move || done.and_then(|done| done.get()).map(|posted| view! {
