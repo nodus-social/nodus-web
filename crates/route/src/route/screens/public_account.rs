@@ -336,13 +336,32 @@ pub fn PublicAccountScreen(
                         .into_any();
                     };
                     if shown.is_empty() {
-                        let empty = if is_followers {
-                            "No followers yet."
+                        let expected = account.get().map_or(0, |a| {
+                            if is_followers {
+                                a.followers_count
+                            } else {
+                                a.following_count
+                            }
+                        });
+                        let empty = if expected > 0 {
+                            if is_followers {
+                                format!(
+                                    "This account has {expected} followers, but their server or privacy settings do not share the list."
+                                )
+                            } else {
+                                format!(
+                                    "This account follows {expected} accounts, but their server or privacy settings do not share the list."
+                                )
+                            }
+                        } else if is_followers {
+                            "No followers yet.".to_owned()
                         } else {
-                            "Not following anyone yet."
+                            "Not following anyone yet.".to_owned()
                         };
                         return view! {
-                            <p class="text-sm opacity-60">{empty}</p>
+                            <p class="rounded-box border border-base-300 bg-base-100 p-4 text-sm opacity-75">
+                                {empty}
+                            </p>
                         }
                         .into_any();
                     }
