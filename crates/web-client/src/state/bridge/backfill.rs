@@ -1,9 +1,18 @@
 //! Ask the recommender to crawl what the reader just opened.
 
+use std::cell::RefCell;
+use std::collections::HashSet;
+
 use gloo_net::http::Request;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::state::bridge::{session_token, with_sdk};
+
+thread_local! {
+    /// URLs already sent to the user's home Mastodon instance for `resolve=true` in this
+    /// session, so repeated visits do not hammer `/api/v2/search`.
+    static HYDRATED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+}
 
 /// Records a status or profile visit as backfill work.
 ///
@@ -43,6 +52,15 @@ pub fn hydrate(url: String) {
     let Some(token) = session_token() else {
         return;
     };
+    let fresh = HYDRATED.with_borrow_mut(|seen| {
+        if seen.len() > 512 {
+            seen.clear();
+        }
+        seen.insert(url.clone())
+    });
+    if !fresh {
+        return;
+    }
     let query = encode(&url);
     let request = Request::get(&format!(
         "https://{host}/api/v2/search?q={query}&resolve=true&limit=1"
