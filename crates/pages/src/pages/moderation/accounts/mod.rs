@@ -514,6 +514,10 @@ pub fn AccountsPage(
                         || nodus_ui::display_handle(&account.username),
                         |public| nodus_ui::display_handle(&public.acct),
                     );
+                    let is_remote = account
+                        .account
+                        .as_ref()
+                        .is_some_and(|public| public.acct.contains('@'));
                     let standing = account.standing().to_owned();
                     let email = account.email.clone().unwrap_or_default();
                     let reports = account.open_reports;
@@ -579,9 +583,20 @@ pub fn AccountsPage(
                                 </p>
                             </Show>
                             <div class="mt-1 flex flex-wrap items-center gap-2">
-                                {role_cell(id, facts, mine, write, administrator, on_role, role_label)}
-                                <Show when=move || write.get() && !mine.get() && on_warn.is_some()>
+                                {if is_remote {
+                                    view! {
+                                        <span class="badge badge-soft badge-xs opacity-70">
+                                            "Remote account"
+                                        </span>
+                                    }
+                                    .into_any()
+                                } else {
+                                    role_cell(id, facts, mine, write, administrator, on_role, role_label)
+                                        .into_any()
+                                }}
+                                <Show when=move || !is_remote && write.get() && !mine.get() && on_warn.is_some()>
                                     <button
+                                        type="button"
                                         class="btn btn-ghost btn-sm"
                                         aria-label=warn_label.clone()
                                         on:click=move |_| {
