@@ -11,38 +11,26 @@
 use leptos::prelude::*;
 use nodus_web::shared::router::STYLE_EDITOR_PATH;
 
-use crate::capabilities::admits_extensions;
 use crate::components::panel::Panel;
 
-/// The sentence a reader on an instance without the extension surface reads instead.
-const ABSENT: &str = "The visual editor is served by Nodus, and this instance does not offer \
-                      it. Your other appearance settings still work here.";
-
-/// The door into the fullscreen layout editor, gated on Nodus's extension surface.
+/// The door into the fullscreen layout editor — available for all instances (Nodus,
+/// Mastodon, Misskey, Pleroma, GoToSocial).
 #[component]
 pub fn LayoutEditorCard() -> impl IntoView {
-    let at = crate::capabilities::serves();
-    let served = move || admits_extensions(at.get().as_ref());
     view! {
         <Panel
             title="Layout & appearance"
-            description="Arrange your navigation, categories and profile banners in the visual editor."
+            description="Arrange your navigation, categories and sidebar modules in the visual editor."
         >
-            <Show
-                when=served
-                fallback=|| view! { <p class="text-sm opacity-60">{ABSENT}</p> }
-            >
-                <div class="flex flex-col gap-3">
-                    <ul class="flex flex-col gap-1 text-sm opacity-80">
-                        <li>"• Reorder and rename navigation categories"</li>
-                        <li>"• Choose which sidebars and modules appear on desktop"</li>
-                        <li>"• Upload or position custom profile banners"</li>
-                    </ul>
-                    <a href=STYLE_EDITOR_PATH class="btn btn-primary btn-sm w-fit">
-                        "Open layout & appearance editor"
-                    </a>
-                </div>
-            </Show>
+            <div class="flex flex-col gap-3">
+                <ul class="flex flex-col gap-1 text-sm opacity-80">
+                    <li>"• Reorder and rename navigation categories"</li>
+                    <li>"• Choose which sidebars and modules appear on desktop"</li>
+                </ul>
+                <a href=STYLE_EDITOR_PATH class="btn btn-primary btn-sm w-fit">
+                    "Open layout & appearance editor"
+                </a>
+            </div>
         </Panel>
     }
 }

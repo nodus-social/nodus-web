@@ -60,11 +60,9 @@ pub fn request(kind: &'static str, host: String, id: String, acct: Option<String
     });
 }
 
-/// Ask the reader's own Mastodon server to pull this URL over ActivityPub.
-///
-/// `resolve=true` is the one public API that makes the home instance fetch a remote
-/// account or post it has not seen. It does not backfill an entire outbox, but it makes
-/// the next read of the profile or thread local.
+/// Ask the reader's own server to pull this URL over ActivityPub using the best
+/// compatibility endpoint for the active protocol (`POST /api/ap/show` on Misskey,
+/// `GET /api/v2/search?resolve=true` on Mastodon/Pleroma/GoToSocial/Nodus).
 pub fn hydrate(url: String) {
     let Some(host) = with_sdk(|sdk| sdk.state().session.get().map(|session| session.host)) else {
         return;
@@ -79,6 +77,20 @@ pub fn hydrate(url: String) {
         seen.insert(url.clone())
     });
     if !fresh {
+        return;
+    }
+    let protocol = super::provider::protocol().get_untracked();
+    if protocol == nodus_client_sdk::protocol::Protocol::Misskey {
+        let body = serde_json::json!({ "i": token, "uri": url });
+        let Ok(request) = Request::post(&format!("https://{host}/api/ap/show"))
+            .header("content-type", "application/json")
+            .body(body.to_string())
+        else {
+            return;
+        };
+        spawn_local(async move {
+            let _ = request.send().await;
+        });
         return;
     }
     let query = encode(&url);
