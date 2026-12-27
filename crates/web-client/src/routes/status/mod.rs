@@ -162,7 +162,7 @@ pub fn StatusCard(
     let open_id = header.id.clone();
     let body: ChildrenFn = Arc::new(move || {
         let path = thread_path.get_value();
-        if is_open_status(&router::route().get(), &open_id) {
+        if !mounted.get() || is_open_status(&router::route().get(), &open_id) {
             view! {
                 <div>
                     <StatusBody shown=shown set_shown=set_shown gallery=gallery/>
