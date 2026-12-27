@@ -90,8 +90,12 @@ pub(super) fn negotiate(sdk: &Rc<WebSdk>) {
         return;
     }
     let sdk = Rc::clone(sdk);
+    let fallback = match super::provider::protocol().get_untracked() {
+        nodus_client_sdk::protocol::Protocol::Misskey => Capabilities::misskey(),
+        _ => Capabilities::mastodon(),
+    };
     wasm_bindgen_futures::spawn_local(async move {
-        sdk.load_capabilities().await;
+        sdk.load_capabilities_with_fallback(fallback).await;
         ASKING.with_borrow_mut(|asking| {
             asking.retain(|held| held.upgrade().is_some_and(|held| !Rc::ptr_eq(&held, &sdk)));
         });
