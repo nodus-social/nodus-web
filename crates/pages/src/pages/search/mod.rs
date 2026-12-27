@@ -78,7 +78,7 @@ pub fn SearchPage(
                     }
                 />
                 <button
-                    class="btn btn-primary btn-sm"
+                    class="btn btn-primary"
                     type="submit"
                     disabled=move || loading.get() || on_search.is_none()
                 >

@@ -332,7 +332,16 @@ pub fn ThreadScreen(
             fallback=move || {
                 view! {
                     <crate::Screen>
-                        <Show when=move || error.get().is_some()>
+                        <h1 class="text-lg font-semibold">"Thread"</h1>
+                        <Show
+                            when=move || error.get().is_some()
+                            fallback=|| view! {
+                                <p class="flex items-center gap-2 text-sm opacity-70" role="status">
+                                    <span class="loading loading-spinner loading-xs"></span>
+                                    "Loading thread…"
+                                </p>
+                            }
+                        >
                             <crate::Note class="text-error text-xs">
                                 {move || nodus_ui::capabilities::explain(error.get())}
                             </crate::Note>

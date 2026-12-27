@@ -47,10 +47,12 @@ pub fn DirectoryPage(
                 description="Accounts this instance suggests, most active first"
             />
 
-            <div role="tablist" class="tabs tabs-box w-fit">
+            <div role="tablist" class="tabs tabs-box w-fit max-w-full flex-wrap">
                 <button
+                    type="button"
                     role="tab"
-                    class="tab"
+                    class="tab min-h-10"
+                    aria-selected=move || if local_only.get() { "true" } else { "false" }
                     class:tab-active=move || local_only.get()
                     disabled=on_scope.is_none()
                     on:click=move |_| {
@@ -62,8 +64,10 @@ pub fn DirectoryPage(
                     "This instance"
                 </button>
                 <button
+                    type="button"
                     role="tab"
-                    class="tab"
+                    class="tab min-h-10"
+                    aria-selected=move || if !local_only.get() { "true" } else { "false" }
                     class:tab-active=move || !local_only.get()
                     disabled=on_scope.is_none()
                     on:click=move |_| {

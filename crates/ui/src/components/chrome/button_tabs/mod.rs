@@ -25,15 +25,18 @@ pub fn ButtonTabList(
     on_select: Option<Callback<String>>,
 ) -> impl IntoView {
     view! {
-        <div role="tablist" class="tabs tabs-box w-fit">
+        <div role="tablist" class="tabs tabs-box w-fit max-w-full flex-wrap">
             <For each=move || labels.clone() key=|label| label.clone() let:label>
                 {
                     let on_show = label.clone();
+                    let on_selected = label.clone();
                     let picked = label.clone();
                     view! {
                         <button
+                            type="button"
                             role="tab"
-                            class="tab"
+                            class="tab min-h-10"
+                            aria-selected=move || if active.get() == on_selected { "true" } else { "false" }
                             class:tab-active=move || active.get() == on_show
                             disabled=on_select.is_none()
                             on:click=move |_| {

@@ -10,6 +10,7 @@ use leptos::prelude::*;
 pub(super) fn loading(message: &'static str) -> AnyView {
     view! {
         <crate::Screen>
+            <h1 class="text-lg font-semibold">"Profile"</h1>
             <p class="flex items-center gap-2 text-sm opacity-70" role="status">
                 <span class="loading loading-spinner loading-xs"></span>
                 {message}
@@ -23,6 +24,7 @@ pub(super) fn loading(message: &'static str) -> AnyView {
 pub(super) fn failure(message: String, retry: Option<Callback<()>>) -> AnyView {
     view! {
         <crate::Screen>
+            <h1 class="text-lg font-semibold">"Profile"</h1>
             <div class="alert alert-soft alert-error text-sm" role="alert">
                 <span>{nodus_ui::capabilities::explain(Some(message))}</span>
                 {retry.map(|retry| {

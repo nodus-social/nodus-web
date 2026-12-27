@@ -241,9 +241,9 @@ pub fn StatusCard(
                 thread_path=thread_path.get_value()
                 on_navigate=navigate
                 on_reply=Some(on_reply)
-                on_boost=(!misskey.get() && signed_in.get()).then_some(on_boost)
-                on_favourite=(signed_in.get()).then_some(on_favourite)
-                on_bookmark=(!misskey.get() && signed_in.get()).then_some(on_bookmark)
+                on_boost=(mounted.get() && !misskey.get() && signed_in.get()).then_some(on_boost)
+                on_favourite=(mounted.get() && signed_in.get()).then_some(on_favourite)
+                on_bookmark=(mounted.get() && !misskey.get() && signed_in.get()).then_some(on_bookmark)
                 before_verbs=before_verbs.clone()
                 after_verbs=after_verbs.clone()
                 reactions=if !mounted.get() {

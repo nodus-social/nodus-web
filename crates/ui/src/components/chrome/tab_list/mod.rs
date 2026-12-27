@@ -36,7 +36,7 @@ pub fn TabList(
     #[prop(optional)] on_navigate: Option<Callback<String>>,
 ) -> impl IntoView {
     view! {
-        <div role="tablist" class="tabs tabs-box">
+        <div role="tablist" class="tabs tabs-box flex-wrap">
             <For each=move || tabs.clone() key=|tab| tab.href.clone() let:tab>
                 {
                     let href = tab.href.clone();
@@ -47,7 +47,7 @@ pub fn TabList(
                     view! {
                         <a
                             role="tab"
-                            class="tab"
+                            class="tab min-h-10"
                             class:tab-active=is_active
                             aria-selected=if is_active { "true" } else { "false" }
                             href=href

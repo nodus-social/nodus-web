@@ -104,6 +104,7 @@ pub fn ThreadPage(
 
     view! {
         <Screen>
+            <h1 class="sr-only">"Thread"</h1>
             {has_ancestors.then(|| view! {
                 <ul class="flex flex-col gap-3">{ancestor_rows}</ul>
             })}

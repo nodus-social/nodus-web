@@ -58,12 +58,13 @@ pub fn SavedPage(
         <Screen>
             <PageHeader title="Saved" description="Your favourites and bookmarks, newest first"/>
 
-            <div role="tablist" class="tabs tabs-box w-fit">
+            <div role="tablist" class="tabs tabs-box w-fit max-w-full flex-wrap">
                 <For each=|| Shelf::ALL key=|which| which.slug() let:which>
                     <a
                         role="tab"
-                        class="tab"
+                        class="tab min-h-10"
                         href=format!("/saved/{}", which.slug())
+                        aria-selected=move || if shelf.get() == which { "true" } else { "false" }
                         class:tab-active=move || shelf.get() == which
                         on:click=move |event| pick_shelf(&event, which, on_shelf)
                     >
