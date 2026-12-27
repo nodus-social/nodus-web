@@ -138,6 +138,8 @@ pub fn ImageModal() -> impl IntoView {
     let alt = move || picture().map(|picture| picture.alt).unwrap_or_default();
     let many = move || gallery().is_some_and(|gallery| gallery.len() > 1);
     let press = RwSignal::new(None::<(f64, f64)>);
+    let dragging = RwSignal::new(false);
+    let drag_x = RwSignal::new(0.0_f64);
     let swiped = RwSignal::new(false);
     let position = move || {
         gallery()
@@ -147,7 +149,20 @@ pub fn ImageModal() -> impl IntoView {
 
     let start = move |(x, y): (f64, f64)| {
         press.set(Some((x, y)));
+        dragging.set(true);
+        drag_x.set(0.0);
         swiped.set(false);
+    };
+    let drag_move = move |(x, y): (f64, f64)| {
+        let Some((from_x, from_y)) = press.get_untracked() else {
+            return;
+        };
+        let dx = x - from_x;
+        let dy = y - from_y;
+        if dx.abs() > 6.0 && dx.abs() > dy.abs() {
+            let scale = if many() { 1.0 } else { 0.25 };
+            drag_x.set(dx * scale);
+        }
     };
     let end = move |(x, y): (f64, f64)| {
         let Some((from_x, from_y)) = press.get_untracked() else {
@@ -157,15 +172,31 @@ pub fn ImageModal() -> impl IntoView {
         let dx = x - from_x;
         let dy = y - from_y;
         // Horizontal, deliberate, and not a vertical scroll that wandered.
-        if dx.abs() < 60.0 || dx.abs() <= dy.abs() {
+        if !many() || dx.abs() < 60.0 || dx.abs() <= dy.abs() {
+            dragging.set(false);
+            drag_x.set(0.0);
             return;
         }
         swiped.set(true);
-        if dx < 0.0 {
+        let enter_from = if dx < 0.0 {
             next();
+            48.0
         } else {
             previous();
-        }
+            -48.0
+        };
+        // Position the incoming image slightly off-center without transition, then
+        // animate it smoothly to 0 on the next frame.
+        drag_x.set(enter_from);
+        request_animation_frame(move || {
+            dragging.set(false);
+            drag_x.set(0.0);
+        });
+    };
+    let cancel = move |()| {
+        press.set(None);
+        dragging.set(false);
+        drag_x.set(0.0);
     };
 
     view! {
@@ -176,12 +207,15 @@ pub fn ImageModal() -> impl IntoView {
             many=Signal::derive(many)
             position=Signal::derive(position)
             swiped=Signal::derive(move || swiped.get())
+            drag_offset=Signal::derive(move || drag_x.get())
+            dragging=Signal::derive(move || dragging.get())
             on_close=Some(Callback::new(|()| close()))
             on_previous=Some(Callback::new(|()| previous()))
             on_next=Some(Callback::new(|()| next()))
             on_press=Some(Callback::new(start))
+            on_move=Some(Callback::new(drag_move))
             on_release=Some(Callback::new(end))
-            on_cancel=Some(Callback::new(move |()| press.set(None)))
+            on_cancel=Some(Callback::new(cancel))
             on_swipe_consumed=Some(Callback::new(move |()| swiped.set(false)))
         />
     }

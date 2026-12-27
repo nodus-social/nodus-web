@@ -25,9 +25,12 @@ pub fn Lightbox(
     #[prop(optional_no_strip)] on_previous: Option<Callback<()>>,
     #[prop(optional_no_strip)] on_next: Option<Callback<()>>,
     #[prop(optional_no_strip)] on_press: Option<Callback<(f64, f64)>>,
+    #[prop(optional_no_strip)] on_move: Option<Callback<(f64, f64)>>,
     #[prop(optional_no_strip)] on_release: Option<Callback<(f64, f64)>>,
     #[prop(optional_no_strip)] on_cancel: Option<Callback<()>>,
     #[prop(optional_no_strip)] on_swipe_consumed: Option<Callback<()>>,
+    #[prop(optional, into)] drag_offset: Option<Signal<f64>>,
+    #[prop(optional, into)] dragging: Option<Signal<bool>>,
 ) -> impl IntoView {
     let panel_element = NodeRef::<leptos::html::Div>::new();
     let panel_for_focus = panel_element;
@@ -75,14 +78,44 @@ pub fn Lightbox(
                     role="presentation"
                 >
                     <img
-                        class="pointer-events-auto max-h-[92vh] max-w-[96vw] touch-pan-y rounded-box object-contain"
+                        class="pointer-events-auto max-h-[92vh] max-w-[96vw] select-none touch-pan-y rounded-box object-contain will-change-transform"
+                        class:cursor-grab=move || many.get() && !dragging.is_some_and(|d| d.get())
+                        class:cursor-grabbing=move || many.get() && dragging.is_some_and(|d| d.get())
+                        draggable="false"
+                        style=move || {
+                            let dx = drag_offset.map_or(0.0, |d| d.get());
+                            let active = dragging.is_some_and(|d| d.get());
+                            let opacity = (1.0 - (dx.abs() / 600.0).min(0.35)).max(0.65);
+                            let transition = if active {
+                                "none"
+                            } else {
+                                "transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out"
+                            };
+                            format!(
+                                "transform: translate3d({dx:.1}px, 0, 0); opacity: {opacity:.3}; transition: {transition};"
+                            )
+                        }
                         src=move || url.get()
                         alt=move || alt.get()
                         referrerpolicy="no-referrer"
                         on:pointerdown=move |event| {
                             event.stop_propagation();
+                            #[cfg(target_arch = "wasm32")]
+                            if let Some(target) = event.current_target()
+                                && let Ok(el) = wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(target)
+                            {
+                                let _ = el.set_pointer_capture(event.pointer_id());
+                            }
                             if let Some(on_press) = on_press {
                                 on_press.run((
+                                    f64::from(event.client_x()),
+                                    f64::from(event.client_y()),
+                                ));
+                            }
+                        }
+                        on:pointermove=move |event| {
+                            if let Some(on_move) = on_move {
+                                on_move.run((
                                     f64::from(event.client_x()),
                                     f64::from(event.client_y()),
                                 ));

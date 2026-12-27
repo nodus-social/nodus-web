@@ -17,9 +17,12 @@ fn render(open: bool, many: bool) -> String {
             on_previous: Some(Callback::new(|()| ())),
             on_next: Some(Callback::new(|()| ())),
             on_press: None,
+            on_move: None,
             on_release: None,
             on_cancel: None,
             on_swipe_consumed: None,
+            drag_offset: None,
+            dragging: None,
         })
         .to_html()
     })
