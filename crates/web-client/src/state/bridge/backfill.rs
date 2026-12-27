@@ -20,7 +20,20 @@ thread_local! {
 /// needs a token, so an anonymous public page must not send one. It used to, and every
 /// visitor's first load logged a `400` for a request whose answer was discarded.
 pub fn request(kind: &'static str, host: String, id: String, acct: Option<String>) {
-    if session_token().is_none() {
+    let Some(token) = session_token() else {
+        return;
+    };
+    if host.trim().is_empty() || id.trim().is_empty() {
+        return;
+    }
+    let key = format!("browse:{kind}:{host}:{id}");
+    let fresh = HYDRATED.with_borrow_mut(|seen| {
+        if seen.len() > 512 {
+            seen.clear();
+        }
+        seen.insert(key)
+    });
+    if !fresh {
         return;
     }
     let body = serde_json::json!({
@@ -31,6 +44,7 @@ pub fn request(kind: &'static str, host: String, id: String, acct: Option<String
     });
     let Ok(request) = Request::post("/api/v1/browse")
         .header("content-type", "application/json")
+        .header("authorization", &format!("Bearer {token}"))
         .body(body.to_string())
     else {
         return;

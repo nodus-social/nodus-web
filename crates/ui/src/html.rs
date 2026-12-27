@@ -558,7 +558,124 @@ pub fn prepared(content: &str, emojis: &[CustomEmoji]) -> String {
 /// Sanitises a body, writes mention links with the hosts in scope, and expands custom emoji.
 #[must_use]
 pub fn prepared_with_hosts(content: &str, emojis: &[CustomEmoji], hosts: &LinkHosts) -> String {
-    with_emojis(&body_with_hosts(content, hosts), emojis)
+    let sanitized = body_with_hosts(content, hosts);
+    let linked = linkify_bare_urls(&sanitized);
+    with_emojis(&linked, emojis)
+}
+
+/// Turns bare `https://` / `http://` URLs in text nodes into clickable `<a href>` links,
+/// skipping text already inside `<a>`, `<code>`, or `<pre>`.
+fn linkify_bare_urls(html: &str) -> String {
+    if !html.contains("http://") && !html.contains("https://") {
+        return html.to_owned();
+    }
+    let mut out = String::with_capacity(html.len() + 32);
+    let mut skip_depth: usize = 0;
+    let mut rest = html;
+    while !rest.is_empty() {
+        if let Some(lt) = rest.find('<') {
+            let text = &rest[..lt];
+            if !text.is_empty() {
+                if skip_depth == 0 {
+                    if let Some(linked) = linkify_text_chunk(text) {
+                        out.push_str(&linked);
+                    } else {
+                        out.push_str(text);
+                    }
+                } else {
+                    out.push_str(text);
+                }
+            }
+            let after_lt = &rest[lt..];
+            let Some(gt) = after_lt.find('>') else {
+                out.push_str(after_lt);
+                break;
+            };
+            let tag = &after_lt[..=gt];
+            let inner = tag[1..gt].trim_start();
+            let is_close = inner.starts_with('/');
+            let name = inner
+                .trim_start_matches('/')
+                .split(|c: char| c.is_whitespace() || c == '/')
+                .next()
+                .unwrap_or("");
+            if name.eq_ignore_ascii_case("a")
+                || name.eq_ignore_ascii_case("code")
+                || name.eq_ignore_ascii_case("pre")
+            {
+                if is_close {
+                    skip_depth = skip_depth.saturating_sub(1);
+                } else if !tag.ends_with("/>") {
+                    skip_depth += 1;
+                }
+            }
+            out.push_str(tag);
+            rest = &after_lt[gt + 1..];
+        } else {
+            if skip_depth == 0 {
+                if let Some(linked) = linkify_text_chunk(rest) {
+                    out.push_str(&linked);
+                } else {
+                    out.push_str(rest);
+                }
+            } else {
+                out.push_str(rest);
+            }
+            break;
+        }
+    }
+    out
+}
+
+fn linkify_text_chunk(text: &str) -> Option<String> {
+    if !text.contains("http://") && !text.contains("https://") {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len() + 32);
+    let mut rest = text;
+    let mut changed = false;
+    while let Some(pos) = find_scheme(rest) {
+        out.push_str(&rest[..pos]);
+        let candidate = &rest[pos..];
+        let raw_end = candidate
+            .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\''))
+            .unwrap_or(candidate.len());
+        let mut url = &candidate[..raw_end];
+        while let Some(last) = url.chars().last() {
+            if matches!(last, '.' | ',' | '!' | '?' | ';' | ':')
+                || (last == ')' && url.matches('(').count() < url.matches(')').count())
+            {
+                url = &url[..url.len() - last.len_utf8()];
+            } else {
+                break;
+            }
+        }
+        if safe_url(url) && url.len() > "https://".len() {
+            let escaped = escape(url);
+            out.push_str(&format!(
+                "<a href=\"{escaped}\" rel=\"noopener noreferrer\" target=\"_blank\">{escaped}</a>"
+            ));
+            changed = true;
+            rest = &candidate[url.len()..];
+        } else {
+            out.push_str(&candidate[..raw_end]);
+            rest = &candidate[raw_end..];
+        }
+    }
+    if !changed {
+        return None;
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
+fn find_scheme(s: &str) -> Option<usize> {
+    match (s.find("https://"), s.find("http://")) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
 }
 
 /// Escapes plain text and expands the custom emoji its author declared.

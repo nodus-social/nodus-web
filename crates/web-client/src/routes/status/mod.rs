@@ -170,35 +170,23 @@ pub fn StatusCard(
             }
             .into_any()
         } else {
+            let href = path.clone();
             view! {
-                <div
-                    class="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    role="link"
-                    tabindex="0"
-                    on:click={
-                        let path = path.clone();
-                        move |event: web_sys::MouseEvent| {
-                            if event.default_prevented() || inside_control(event.target()) {
-                                return;
-                            }
-                            router::link(event, &path);
+                <div class="relative">
+                    <a
+                        href=href
+                        aria-label="Open post"
+                        class="absolute inset-0 z-0 rounded-box focus-visible:outline-2 focus-visible:outline-primary"
+                        on:click={
+                            let path = path.clone();
+                            move |event| router::link(event, &path)
                         }
-                    }
-                    on:keydown={
-                        let path = path.clone();
-                        move |event: web_sys::KeyboardEvent| {
-                            if event.key() != "Enter" && event.key() != " " {
-                                return;
-                            }
-                            if inside_control(event.target()) {
-                                return;
-                            }
-                            event.prevent_default();
-                            router::navigate_href(&path);
-                        }
-                    }
-                >
-                    <StatusBody shown=shown set_shown=set_shown gallery=gallery/>
+                    >
+                        <span class="sr-only">"Open post"</span>
+                    </a>
+                    <div class="pointer-events-none relative z-10 [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_details]:pointer-events-auto [&_img]:pointer-events-auto [&_input]:pointer-events-auto [&_summary]:pointer-events-auto [&_video]:pointer-events-auto">
+                        <StatusBody shown=shown set_shown=set_shown gallery=gallery/>
+                    </div>
                 </div>
             }
             .into_any()
