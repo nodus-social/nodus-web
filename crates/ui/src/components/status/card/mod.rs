@@ -158,6 +158,7 @@ pub fn StatusCard(
                                     <div
                                         class="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                         role="link"
+                                        aria-label="Open post"
                                         tabindex="0"
                                         on:click=move |_| {
                                             on_open.run(open_path.get_value());

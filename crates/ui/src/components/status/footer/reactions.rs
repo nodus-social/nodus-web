@@ -122,9 +122,33 @@ pub fn ReactionRow(
         None
     } else {
         on_react.map(|on_react| {
+            let details_ref = NodeRef::<leptos::html::Details>::new();
+            let summary_ref = NodeRef::<leptos::html::Summary>::new();
             view! {
-                <details class="dropdown">
-                    <summary class="btn btn-ghost btn-sm h-8 min-h-8 px-2" aria-label="Add a reaction">
+                <details
+                    class="dropdown"
+                    node_ref=details_ref
+                    on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let _ = &event;
+                        #[cfg(target_arch = "wasm32")]
+                        if event.key() == "Escape"
+                            && let Some(details) = details_ref.get()
+                            && details.open()
+                        {
+                            event.prevent_default();
+                            details.set_open(false);
+                            if let Some(summary) = summary_ref.get() {
+                                let _ = summary.focus();
+                            }
+                        }
+                    }
+                >
+                    <summary
+                        node_ref=summary_ref
+                        class="btn btn-ghost btn-sm h-11 min-h-11 px-2.5 sm:h-8 sm:min-h-8 sm:px-2"
+                        aria-label="Add a reaction"
+                    >
                         <Icon icon=Icon::Plus/>
                     </summary>
                     <ul class="dropdown-content menu z-10 mt-1 flex-row gap-1 rounded-box bg-base-100 p-1 shadow">

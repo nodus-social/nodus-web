@@ -315,10 +315,37 @@ pub fn PublicAccountScreen(
                     }
                     .into_any()
                 } else {
-                    let shown = match tab.get() {
-                        Tab::Followers => followers.get().unwrap_or_default(),
-                        _ => following.get().unwrap_or_default(),
+                    let is_followers = matches!(tab.get(), Tab::Followers);
+                    let list = if is_followers {
+                        followers.get()
+                    } else {
+                        following.get()
                     };
+                    let Some(shown) = list else {
+                        let msg = if is_followers {
+                            "Loading followers…"
+                        } else {
+                            "Loading following…"
+                        };
+                        return view! {
+                            <p class="flex items-center gap-2 text-sm opacity-70" role="status">
+                                <span class="loading loading-spinner loading-xs"></span>
+                                {msg}
+                            </p>
+                        }
+                        .into_any();
+                    };
+                    if shown.is_empty() {
+                        let empty = if is_followers {
+                            "No followers yet."
+                        } else {
+                            "Not following anyone yet."
+                        };
+                        return view! {
+                            <p class="text-sm opacity-60">{empty}</p>
+                        }
+                        .into_any();
+                    }
                     // A row's account from this instance's own API carries a bare local
                     // `acct`; qualify it with the host the page was read from, so the
                     // handle link names that account and not one with the same name here.

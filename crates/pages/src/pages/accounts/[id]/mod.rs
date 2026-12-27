@@ -327,9 +327,16 @@ pub fn ProfilePage(
                     {fields.map(|fields| metadata(fields, field_emojis))}
                     <Show when=move || show_verbs>
                         <div class="flex flex-wrap items-center gap-2">
-                            {verb(follow, "btn btn-primary btn-sm", follow_on, target, on_follow, ready)}
+                            {verb(
+                                follow,
+                                if follow_on { "btn btn-primary btn-sm" } else { "btn btn-outline btn-sm" },
+                                follow_on,
+                                target,
+                                on_follow,
+                                ready,
+                            )}
                             {verb(mute, "btn btn-ghost btn-sm", mute_on, target, on_mute, ready)}
-                            {verb(block, "btn btn-ghost btn-sm", block_on, target, on_block, ready)}
+                            {verb(block, "btn btn-ghost btn-sm text-error", block_on, target, on_block, ready)}
                         </div>
                     </Show>
                 </div>
@@ -492,6 +499,7 @@ fn verb(
     let disabled = !ready || send.is_none();
     view! {
         <button
+            type="button"
             class=class
             disabled=disabled
             on:click=move |_| {

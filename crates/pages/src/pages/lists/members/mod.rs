@@ -30,7 +30,7 @@ pub fn Members(
     view! {
         <Show when=move || list_id.get().is_some()>
             <div class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-100 p-3">
-                <h3 class="text-sm font-semibold">"Members"</h3>
+                <h2 class="text-sm font-semibold">"Members"</h2>
                 <ul class="flex flex-wrap gap-1">
                     <For each=move || members.get() key=|account| account.id.clone() let:account>
                         {
@@ -40,8 +40,10 @@ pub fn Members(
                                 <li class="badge badge-lg gap-1">
                                     <span>{handle}</span>
                                     <button
+                                        type="button"
                                         class="btn btn-ghost btn-sm"
                                         title="Remove from this list"
+                                        aria-label="Remove from this list"
                                         disabled=move || busy.get() || on_remove.is_none()
                                         on:click=move |_| {
                                             if let Some(on_remove) = on_remove {
@@ -58,7 +60,7 @@ pub fn Members(
                 </ul>
                 {add.clone().map(|add| add())}
                 <Show when=move || error.get().is_some()>
-                    <p class="text-error text-xs">{move || error.get().unwrap_or_default()}</p>
+                    <p class="text-error text-xs" role="alert">{move || error.get().unwrap_or_default()}</p>
                 </Show>
             </div>
         </Show>

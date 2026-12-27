@@ -23,7 +23,8 @@ pub fn ShareButton(
 
     view! {
         <button
-            class="btn btn-ghost btn-sm h-9 min-h-9 px-3 sm:h-8 sm:min-h-8"
+            type="button"
+            class="btn btn-ghost btn-sm h-11 min-h-11 px-3 sm:h-8 sm:min-h-8"
             disabled=disabled
             title=move || if copied.get() { "Copied" } else { "Copy link" }
             aria-label=move || if copied.get() { "Copied" } else { "Copy link" }
@@ -55,7 +56,8 @@ pub fn ExplicitShareButton(
 
     view! {
         <button
-            class="btn btn-ghost btn-sm h-9 min-h-9 px-3 sm:h-8 sm:min-h-8"
+            type="button"
+            class="btn btn-ghost btn-sm h-11 min-h-11 px-3 sm:h-8 sm:min-h-8"
             disabled=disabled
             title=move || if copied.get() { "Copied explicit link" } else { "Copy explicit-content link" }
             aria-label=move || if copied.get() { "Copied explicit link" } else { "Copy explicit-content link" }

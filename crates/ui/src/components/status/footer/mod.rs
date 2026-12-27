@@ -110,7 +110,7 @@ pub fn StatusFooter(
             <span class="shrink-0 text-xs opacity-60">{format!("{} replies", status.replies_count)}</span>
             <div class="flex w-full min-w-0 flex-wrap items-center justify-between gap-0.5 sm:w-auto sm:justify-end sm:gap-1">
                 <a
-                    class="btn btn-ghost btn-sm h-9 min-h-9 px-1 sm:h-8 sm:min-h-8 sm:px-3"
+                    class="btn btn-ghost btn-sm h-11 min-h-11 px-2 sm:h-8 sm:min-h-8 sm:px-3"
                     href=reply
                     title="Reply to this post"
                     aria-label="Reply to this post"
@@ -230,14 +230,14 @@ fn verb(
     id: StoredValue<String>,
 ) -> AnyView {
     let class = if active {
-        "btn btn-ghost btn-sm btn-active h-9 min-h-9 px-1 sm:h-8 sm:min-h-8 sm:px-3"
+        "btn btn-ghost btn-sm btn-active h-11 min-h-11 px-2 sm:h-8 sm:min-h-8 sm:px-3"
     } else {
-        "btn btn-ghost btn-sm h-9 min-h-9 px-1 sm:h-8 sm:min-h-8 sm:px-3"
+        "btn btn-ghost btn-sm h-11 min-h-11 px-2 sm:h-8 sm:min-h-8 sm:px-3"
     };
     let badge = count.map(|count| view! { <span class="ml-1 tabular-nums">{count}</span> });
     if let Some(on_click) = on_click {
         return view! {
-            <button class=class title=title aria-label=title on:click=move |_| on_click.run(id.get_value())>
+            <button type="button" class=class title=title aria-label=title on:click=move |_| on_click.run(id.get_value())>
                 <Icon icon=icon/>
                 {badge}
             </button>
