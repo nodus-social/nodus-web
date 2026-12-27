@@ -246,8 +246,28 @@ pub async fn application_server_key() -> Result<Vec<u8>, PushError> {
 /// The instance document is only asked when there is no row: a subscribed account names its
 /// own key through `server_key`, and one fewer request on the settings tab is one fewer thing
 /// the page waits on.
+fn notification_permission_granted() -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let Ok(notif) = js_sys::Reflect::get(&window, &"Notification".into()) else {
+        return false;
+    };
+    js_sys::Reflect::get(&notif, &"permission".into())
+        .ok()
+        .and_then(|v| v.as_string())
+        .is_some_and(|p| p == "granted")
+}
+
 pub async fn state() -> Result<State, PushError> {
-    let subscription = read().await?;
+    // Only query `/api/v1/push/subscription` when this browser has actually granted
+    // Notification permission; otherwise a subscription cannot exist here and asking
+    // would only produce a 404 in DevTools.
+    let subscription = if notification_permission_granted() {
+        read().await?
+    } else {
+        None
+    };
     let keyed = subscription.is_some() || instance_key().await.is_some();
     Ok(State {
         keyed,
