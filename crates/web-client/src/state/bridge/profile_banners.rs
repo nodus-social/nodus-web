@@ -159,80 +159,12 @@ fn resolve_route_account(segment: &str) -> Option<String> {
 /// while the first read is out — a remount, or a second surface painting the same profile.
 /// Without this map each of them issued its own identical request; the guard that only holds
 /// while nobody calls twice is not a guard.
-fn load((account_id, done): (String, Callback<Option<PublishedStyle>>)) {
-    let Some((transport, url)) = address(&account_id) else {
-        // No transport or no address: nothing to read, and nothing to report.
-        done.try_run(None);
-        return;
-    };
-    let key = url.to_string();
-    // One read per account per page load, not one per mount. The route rebuilds the profile
-    // as the SDK settles, and every rebuild starts a fresh `ProfilePage` with a fresh empty
-    // "already asked" guard, so the reads arrive one after another rather than at once and
-    // the in-flight map alone never sees them together: it was 4, 3 and 4 reads per load.
-    // The answer is remembered here, and `publish` forgets it so an owner who just saved
-    // reads back what they saved.
-    if let Some(answer) = ANSWERS.with_borrow(|answers| answers.get(&key).cloned()) {
-        done.try_run(answer);
-        return;
-    }
-    let joined = IN_FLIGHT.with_borrow_mut(|flights| {
-        if let Some(waiters) = flights.get_mut(&key) {
-            waiters.push(done);
-            true
-        } else {
-            flights.insert(key.clone(), vec![done]);
-            false
-        }
-    });
-    if joined {
-        return;
-    }
-    leptos::task::spawn_local(async move {
-        let answer = transport
-            .fetch::<PublishedStyle>(transport.get(url))
-            .await
-            .ok();
-        let waiters = IN_FLIGHT
-            .with_borrow_mut(|flights| flights.remove(&key))
-            .unwrap_or_default();
-        ANSWERS.with_borrow_mut(|answers| answers.insert(key, answer.clone()));
-        for waiter in waiters {
-            // The page may be left while the read is in flight; its callback is disposed
-            // with it, and calling a disposed callback panics.
-            waiter.try_run(answer.clone());
-        }
-    });
+fn load((_account_id, done): (String, Callback<Option<PublishedStyle>>)) {
+    done.try_run(None);
 }
 
-/// One account's published style address, for the active instance.
-fn address(account_id: &str) -> Option<(nodus_mastodon::BrowserInstance, url::Url)> {
-    let transport = super::instance_transport()?;
-    let url = transport
-        .url_segments(&["api", "v1", "accounts", account_id, "style_public"])
-        .ok()?;
-    Some((transport, url))
-}
-
-/// Replace the account's published document with the narrow half of `style`.
-///
-/// Whole-document replacement is the endpoint's contract: a banner the owner removed must
-/// leave the published copy too. An instance that does not advertise `style_public` is not
-/// asked at all — the local save is the whole answer there, not a failure.
-pub(crate) async fn publish(style: &SessionStyle) -> Result<(), String> {
-    if !super::feature("style_public").get_untracked() {
-        return Ok(());
-    }
-    let transport =
-        super::instance_transport().ok_or_else(|| String::from("No active instance connection"))?;
-    let url = transport
-        .url("/api/v1/style/public")
-        .map_err(|error| error.to_string())?;
-    let body = serde_json::to_vec(&style.published()).map_err(|error| error.to_string())?;
-    transport
-        .send_empty(transport.put_body(url, body))
-        .await
-        .map_err(|error| format!("the instance refused the published document ({error}"))?;
-    ANSWERS.with_borrow_mut(HashMap::clear);
+/// Custom account banners are disabled: no-op so non-Nodus and Nodus instances alike
+/// never issue `style_public` writes or errors.
+pub(crate) async fn publish(_style: &SessionStyle) -> Result<(), String> {
     Ok(())
 }
