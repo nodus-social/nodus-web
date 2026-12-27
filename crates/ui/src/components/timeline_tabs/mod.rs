@@ -38,18 +38,22 @@ pub fn TimelineTabs(
     let rows = Signal::derive(move || links.map_or_else(timelines, |links| links.get()));
 
     view! {
-        <div role="tablist" class="tabs tabs-box mb-2 w-full flex-wrap">
+        <div role="tablist" class="tabs tabs-box mb-3 w-full flex-wrap border border-base-300 bg-base-100 p-1 shadow-xs">
             <For each=move || rows.get() key=|link| link.href.clone() let:link>
                 {
                     let is_active = link.href.clone();
+                    let is_bold = link.href.clone();
+                    let is_current = link.href.clone();
                     let href = link.href.clone();
                     let click = link.href.clone();
                     view! {
                         <a
                             role="tab"
-                            class="tab"
+                            class="tab min-h-10 flex-1 font-medium transition-colors"
                             href=href
+                            aria-current=move || (active.get() == is_current).then_some("page")
                             class:tab-active=move || active.get() == is_active
+                            class:font-semibold=move || active.get() == is_bold
                             on:click=move |event| {
                                 if let Some(navigate) = on_navigate {
                                     event.prevent_default();
