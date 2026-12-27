@@ -37,7 +37,7 @@ pub fn SettingsPage(
     let drawn = move || section.get().drawn(at.get().as_ref());
     let sentence = move || section.get().absent();
     view! {
-        <section class="mx-auto grid w-full max-w-5xl grid-cols-1 gap-4 px-2 xl:grid-cols-[12rem_minmax(0,1fr)] xl:gap-6">
+        <section class="mx-auto grid w-full max-w-5xl grid-cols-1 items-start gap-4 px-2 xl:grid-cols-[12rem_minmax(0,1fr)] xl:grid-rows-[auto_1fr] xl:gap-6">
             <div class="xl:col-start-2 xl:row-start-1">
                 {move || {
                     let section = section.get();

@@ -49,11 +49,15 @@ pub(super) enum TranslationProgress {
 /// Whether a status has text worth translating and names a different language from the
 /// reader's.
 pub(super) fn can_translate(source: Option<&str>, target: &str, has_text: bool) -> bool {
-    has_text
-        && source.is_some_and(|source| {
-            let source = source.trim();
-            !source.is_empty() && !same_language(source, target)
-        })
+    if !has_text {
+        return false;
+    }
+    match source.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(source) => !same_language(source, target),
+        // Many remote posts (e.g. Misskey) omit a language tag; offer Translate and let
+        // the translation service auto-detect the source language.
+        None => true,
+    }
 }
 
 /// Whether two codes name the same language. `en-US` and `en` do, and a reader who set
