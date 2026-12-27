@@ -342,6 +342,7 @@ pub fn AccountsPage(
                 />
                 <select
                     class="select select-bordered select-sm"
+                    aria-label="Filter by account status"
                     on:change=move |event| {
                         if let Some(on_query) = on_query {
                             let picked = event_target_value(&event);
@@ -362,6 +363,7 @@ pub fn AccountsPage(
                 </select>
                 <select
                     class="select select-bordered select-sm"
+                    aria-label="Filter by account origin"
                     on:change=move |event| {
                         if let Some(on_query) = on_query {
                             let picked = event_target_value(&event);

@@ -80,7 +80,7 @@ pub fn AnnouncementsPage(
             </Show>
             <Panel title="Announcements" description="Messages this instance shows to its members">
                 <Show when=move || error.get().is_some()>
-                    <p class="alert alert-error alert-soft py-1 text-sm">
+                    <p class="alert alert-error alert-soft py-1 text-sm" role="alert">
                         {move || error.get().unwrap_or_default()}
                     </p>
                 </Show>
@@ -107,6 +107,7 @@ pub fn AnnouncementsPage(
                                                 </div>
                                                 <div class="flex shrink-0 gap-1">
                                                     <button
+                                                        type="button"
                                                         class="btn btn-ghost btn-sm"
                                                         disabled=move || busy.get() || on_edit.is_none() || !may.get()
                                                         title=move || crate::props::refusal(write, administrator)
@@ -119,7 +120,8 @@ pub fn AnnouncementsPage(
                                                         "Edit"
                                                     </button>
                                                     <button
-                                                        class="btn btn-ghost btn-sm"
+                                                        type="button"
+                                                        class="btn btn-ghost btn-sm text-error"
                                                         disabled=move || busy.get() || on_delete.is_none() || !may.get()
                                                         title=move || crate::props::refusal(write, administrator)
                                                         on:click=move |_| {

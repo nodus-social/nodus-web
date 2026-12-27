@@ -62,7 +62,7 @@ pub fn RegistrationsPage(
                     </div>
 
                     {move || error.get().map(|message| view! {
-                        <p class="text-sm text-error">{message}</p>
+                        <p class="text-sm text-error" role="alert">{message}</p>
                     })}
 
                     <Show when=move || busy.get() && items.get().is_empty()>
@@ -108,8 +108,9 @@ fn ApprovalRow(
                 <p class="truncate text-sm font-medium">{handle}</p>
                 <p class="truncate text-xs opacity-60">{format!("registered {joined}")}</p>
             </div>
-            <div class="flex shrink-0 gap-1">
+            <div class="flex shrink-0 gap-2">
                 <button
+                    type="button"
                     class="btn btn-primary btn-sm"
                     disabled=move || busy.get() || decide.is_none()
                     on:click=move |_| {
@@ -121,7 +122,8 @@ fn ApprovalRow(
                     "Approve"
                 </button>
                 <button
-                    class="btn btn-ghost btn-sm"
+                    type="button"
+                    class="btn btn-ghost btn-sm text-error"
                     disabled=move || busy.get() || decide.is_none()
                     on:click=move |_| {
                         if let Some(decide) = decide {
