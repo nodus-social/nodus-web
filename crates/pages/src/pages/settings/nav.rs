@@ -168,7 +168,7 @@ impl SettingsSection {
     /// name withholds the tab while the section keeps its address.
     #[must_use]
     pub const fn offered(self) -> bool {
-        true
+        !matches!(self, Self::Media)
     }
 
     /// Whether a paint with this answer should draw the section.
@@ -178,7 +178,7 @@ impl SettingsSection {
     /// behind it would make a request this server has said it cannot answer.
     #[must_use]
     pub fn drawn(self, at: Option<&Capabilities>) -> bool {
-        crate::capabilities::admits_feature(at, self.gate())
+        self.offered() && crate::capabilities::admits_feature(at, self.gate())
     }
 
     /// What a direct visit says when the server does not serve this section.
