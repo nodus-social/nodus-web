@@ -73,13 +73,17 @@ pub fn is_player(kind: MediaKind) -> bool {
 
 /// The inline style for a tile whose size may be unknown, which is what a Leptos view has
 /// in hand before it has an attachment.
+///
+/// `auto <ratio>` reserves the ratio before the file arrives (preventing layout shift when
+/// dimensions match) and lets the browser adopt the true intrinsic aspect ratio once loaded
+/// (preventing cropping when dimensions are absent or mismatched).
 #[must_use]
 pub fn style_for(width: Option<u32>, height: Option<u32>) -> String {
     match (width, height) {
         (Some(width), Some(height)) if width > 0 && height > 0 => {
-            format!("aspect-ratio: {width} / {height};")
+            format!("aspect-ratio: auto {width} / {height};")
         }
-        _ => "aspect-ratio: 16 / 9;".to_owned(),
+        _ => "aspect-ratio: auto 16 / 9;".to_owned(),
     }
 }
 

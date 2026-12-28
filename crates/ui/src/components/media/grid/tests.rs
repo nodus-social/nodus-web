@@ -151,5 +151,41 @@ fn an_image_without_dimensions_reserves_sixteen_by_nine() {
     item.meta_width = None;
     item.meta_height = None;
     let html = render(vec![item], false, false, false);
-    assert!(html.contains("aspect-ratio: 16 / 9;"), "{html}");
+    assert!(
+        html.contains(r#"<div class="relative w-full overflow-hidden rounded-box bg-base-300""#),
+        "{html}"
+    );
+    assert!(
+        !html.contains(r#"<div class="relative max-h-[50rem]"#),
+        "{html}"
+    );
+    assert!(
+        html.contains(r#"class="mx-auto block h-auto max-h-[50rem] w-full object-contain""#),
+        "{html}"
+    );
+    assert!(html.contains("aspect-ratio: auto 16 / 9;"), "{html}");
+    assert!(!html.contains(r#"width="""#), "{html}");
+    assert!(!html.contains(r#"height="""#), "{html}");
+}
+
+#[test]
+fn an_image_with_dimensions_sets_auto_ratio_and_size_on_the_img() {
+    let mut item = attachment("portrait", MediaKind::Image, false);
+    item.meta_width = Some(752);
+    item.meta_height = Some(1062);
+    let html = render(vec![item], false, false, false);
+    assert!(
+        html.contains("aspect-ratio: auto 752 / 1062;"),
+        "{html}"
+    );
+    assert!(html.contains(r#"width="752""#), "{html}");
+    assert!(html.contains(r#"height="1062""#), "{html}");
+    assert!(
+        html.contains(r#"class="mx-auto block h-auto max-h-[50rem] w-full object-contain""#),
+        "{html}"
+    );
+    let wrapper_end = html.find("<img").expect("img tag");
+    let wrapper = &html[..wrapper_end];
+    assert!(!wrapper.contains("aspect-ratio:"), "{wrapper}");
+    assert!(!wrapper.contains("max-h-[50rem]"), "{wrapper}");
 }

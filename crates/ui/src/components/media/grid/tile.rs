@@ -87,17 +87,24 @@ pub(super) fn MediaTile(
                     }
                 >
                     <div
-                        class="relative max-h-[50rem] w-full overflow-hidden rounded-box bg-base-300"
-                        style=move || format!("{} {}", box_ratio.get(), placeholder())
+                        class="relative w-full overflow-hidden rounded-box bg-base-300"
+                        style=placeholder
                     >
                         <img
-                            class="mx-auto block h-full max-h-[50rem] w-full object-contain"
-                            style=veil
+                            class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
+                            style=move || {
+                                let ratio = box_ratio.get();
+                                if veil.is_empty() {
+                                    ratio
+                                } else {
+                                    format!("{ratio} {veil}")
+                                }
+                            }
                             src=move || source.get()
                             alt=move || description.get()
                             title=move || description.get()
-                            width=move || width.get().map(|width| width.to_string()).unwrap_or_default()
-                            height=move || height.get().map(|height| height.to_string()).unwrap_or_default()
+                            width=move || width.get().map(|width| width.to_string())
+                            height=move || height.get().map(|height| height.to_string())
                             loading="lazy"
                             decoding="async"
                             referrerpolicy="no-referrer"
@@ -110,16 +117,23 @@ pub(super) fn MediaTile(
             </Show>
             <Show when=move || is_image && !interactive>
                 <div
-                    class="relative max-h-[50rem] w-full overflow-hidden rounded-box bg-base-300"
-                    style=move || format!("{} {}", box_ratio.get(), placeholder())
+                    class="relative w-full overflow-hidden rounded-box bg-base-300"
+                    style=placeholder
                 >
                     <img
-                        class="mx-auto block h-full max-h-[50rem] w-full object-contain"
-                        style=veil
+                        class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
+                        style=move || {
+                            let ratio = box_ratio.get();
+                            if veil.is_empty() {
+                                ratio
+                            } else {
+                                format!("{ratio} {veil}")
+                            }
+                        }
                         src=move || source.get()
                         alt=move || description.get()
-                        width=move || width.get().map(|width| width.to_string()).unwrap_or_default()
-                        height=move || height.get().map(|height| height.to_string()).unwrap_or_default()
+                        width=move || width.get().map(|width| width.to_string())
+                        height=move || height.get().map(|height| height.to_string())
                         loading="lazy"
                         decoding="async"
                         referrerpolicy="no-referrer"
@@ -165,8 +179,8 @@ pub(super) fn MediaTile(
                         style=move || format!("{} {}", box_ratio.get(), veil)
                         src=move || source.get()
                         alt=move || description.get()
-                        width=move || width.get().map(|width| width.to_string()).unwrap_or_default()
-                        height=move || height.get().map(|height| height.to_string()).unwrap_or_default()
+                        width=move || width.get().map(|width| width.to_string())
+                        height=move || height.get().map(|height| height.to_string())
                         loading="lazy"
                         decoding="async"
                         referrerpolicy="no-referrer"

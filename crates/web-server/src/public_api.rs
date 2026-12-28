@@ -537,8 +537,8 @@ fn hydrated_status(post: &Value, account: &Value) -> Value {
                         "processing_progress": forwarded(media, "processing_progress", Value::Null),
                         "meta": {
                             "original": {
-                                "width": media.get("width").cloned().unwrap_or(Value::Null),
-                                "height": media.get("height").cloned().unwrap_or(Value::Null)
+                                "width": width,
+                                "height": height
                             }
                         }
                     })
