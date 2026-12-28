@@ -37,7 +37,7 @@ pub fn NotificationCard(
             <div class="card-body gap-2 p-4">
                 <div class="flex items-center gap-2">
                     <a class="avatar" href=profile.clone()>
-                        <div class="w-8 rounded-full bg-base-300">
+                        <div class="h-8 w-8 shrink-0 overflow-hidden rounded-full bg-base-300">
                             <crate::picture::Picture
                                 src=avatar
                                 still=still

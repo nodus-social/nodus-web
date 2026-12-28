@@ -534,41 +534,47 @@ pub fn PublicAccountScreen(
     let tabs = StoredValue::new(tabs);
     let rows = StoredValue::new(rows);
 
+    let show_failure =
+        Memo::new(move |_| account_error.get().is_some() && account.with(Option::is_none));
+    let profile_signal = Signal::derive(move || {
+        account.get().unwrap_or_else(|| {
+            super::profile_state::rough_account(
+                placeholder_id.clone(),
+                format!("{placeholder_id}@{placeholder_host}"),
+                placeholder_id.clone(),
+            )
+        })
+    });
+    let show_statuses = Signal::derive(move || tab.get() == Tab::Posts);
+    let loading_profile = Signal::derive(move || !account_loaded.get());
+
     view! {
-        {move || {
-            if let Some(message) = account_error.get() {
-                if account.get().is_none() {
-                    return profile_failure(message, Some(retry));
-                }
+        <Show
+            when=move || !show_failure.get()
+            fallback=move || {
+                profile_failure(account_error.get().unwrap_or_default(), Some(retry))
             }
-            let profile = account.get().unwrap_or_else(|| {
-                super::profile_state::rough_account(
-                    placeholder_id.clone(),
-                    format!("{placeholder_id}@{placeholder_host}"),
-                    placeholder_id.clone(),
-                )
-            });
-            view! {
-                <crate::profile::ProfilePage
-                    account=profile
-                    relationship=None
-                    statuses=statuses_view
-                    show_statuses=tab.get() == Tab::Posts
-                    show_verbs=false
-                    tabs=tabs.get_value()
-                    after=rows.get_value()
-                    card=card.get_value()
-                    age_of=age_of.get_value()
-                    fields=fields
-                    // A visitor's account was read from its own instance, so the id it
-                    // carries is that instance's numbering; asking the active instance's
-                    // style endpoint for it could draw a different local account's
-                    // banners. The server paints this page with no reader either, so the
-                    // visitor stays banner-free.
-                    banners=None
-                />
-            }
-            .into_any()
-        }}
+        >
+            <crate::profile::ProfilePage
+                account=profile_signal
+                relationship=Signal::stored(None)
+                statuses=statuses_view
+                show_statuses=show_statuses
+                show_verbs=Signal::stored(false)
+                tabs=tabs.get_value()
+                after=rows.get_value()
+                card=card.get_value()
+                age_of=age_of.get_value()
+                fields=fields
+                // A visitor's account was read from its own instance, so the id it
+                // carries is that instance's numbering; asking the active instance's
+                // style endpoint for it could draw a different local account's
+                // banners. The server paints this page with no reader either, so the
+                // visitor stays banner-free.
+                banners=None
+                owner=Signal::stored(false)
+                loading=loading_profile
+            />
+        </Show>
     }
 }

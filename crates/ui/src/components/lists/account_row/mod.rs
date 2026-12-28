@@ -67,7 +67,7 @@ pub fn AccountRow(
                     // The box is drawn whether or not there is a file: the client's row
                     // already reserves it, and a row that grows once the image lands moves
                     // everything under it.
-                    <div class="w-10 rounded-full bg-base-300">
+                    <div class="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-base-300">
                         {has_avatar
                             .then(move || {
                                 view! {

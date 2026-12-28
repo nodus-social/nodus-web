@@ -69,9 +69,11 @@ fn painted_row(
 #[component]
 pub fn ThreadPage(
     /// The statuses above the focused one, oldest first.
-    ancestors: Vec<Status>,
+    #[prop(into)]
+    ancestors: Signal<Vec<Status>>,
     /// The status the address names.
-    focused: Status,
+    #[prop(into)]
+    focused: Signal<Status>,
     /// The answers under it, as the caller last read them.
     #[prop(into)]
     replies: Signal<Vec<Status>>,
@@ -89,26 +91,28 @@ pub fn ThreadPage(
     #[prop(optional)]
     after: Option<ChildrenFn>,
 ) -> impl IntoView {
-    // Everything above the answers is fixed for the life of the page, so it is painted once,
-    // in reading order, before the macro: only the replies under it can grow.
-    let has_ancestors = !ancestors.is_empty();
-    let ancestor_rows = ancestors
-        .into_iter()
-        .map(|status| painted_row(status, card.as_deref(), age_of))
-        .collect_view();
-    let focused_row = painted_row(focused, card.as_deref(), age_of);
-    // The answers repaint whenever one lands, so the renderer and the clock belong to that
-    // closure: a page built once cannot lend them to it.
+    let ancestors_card = StoredValue::new(card.clone());
+    let focused_card = card.clone();
     let replies_card = card;
     let reply_slot = StoredValue::new(reply_slot);
 
     view! {
         <Screen>
             <h1 class="sr-only">"Thread"</h1>
-            {has_ancestors.then(|| view! {
-                <ul class="flex flex-col gap-3">{ancestor_rows}</ul>
-            })}
-            <ul class="flex flex-col gap-3">{focused_row}</ul>
+            <Show when=move || !ancestors.with(Vec::is_empty)>
+                <ul class="flex flex-col gap-3" data-thread-ancestors="">
+                    <For
+                        each=move || ancestors.get()
+                        key=|status| status.id.clone()
+                        let:status
+                    >
+                        {ancestors_card.with_value(|card| painted_row(status, card.as_deref(), age_of))}
+                    </For>
+                </ul>
+            </Show>
+            <ul class="flex flex-col gap-3" data-thread-focal="">
+                {move || painted_row(focused.get(), focused_card.as_deref(), age_of)}
+            </ul>
 
             {move || {
                 let answers = replies.get();

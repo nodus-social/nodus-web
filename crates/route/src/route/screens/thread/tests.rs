@@ -221,6 +221,53 @@ fn a_settled_thread_without_a_cursor_offers_no_older_page() {
     assert!(!html.contains("Loading older replies…"), "{html}");
 }
 
+struct CachedStatusOnlyRuntime;
+
+impl Runtime for CachedStatusOnlyRuntime {
+    fn revision(&self) -> Signal<u64> {
+        Signal::derive(|| 0)
+    }
+
+    fn now_millis(&self) -> f64 {
+        0.0
+    }
+
+    fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
+        TimelineReply::default()
+    }
+
+    fn load_timeline(
+        &self,
+        _kind: TimelineKind,
+        _cursor: Option<String>,
+        _done: Callback<Result<(), String>>,
+    ) {
+    }
+
+    fn status(&self, id: &str) -> Option<Status> {
+        (id == "10").then(status)
+    }
+}
+
+#[test]
+fn a_cached_status_renders_immediately_before_context_arrives() {
+    let card: CardRenderer =
+        Arc::new(|s: Status, _| view! { <p data-focused=s.id>{s.content}</p> }.into_any());
+    let html = Owner::new().with(|| {
+        ThreadScreen(ThreadScreenProps {
+            runtime: Arc::new(CachedStatusOnlyRuntime),
+            host: "example.org".to_owned(),
+            id: "10".to_owned(),
+            card,
+        })
+        .to_html()
+    });
+
+    assert!(html.contains("Root post"), "{html}");
+    assert!(!html.contains("Loading thread…"), "{html}");
+    assert!(html.contains("Loading replies…"), "{html}");
+}
+
 #[test]
 fn a_signed_in_thread_fallback_composer_carries_the_reply_landing_target() {
     let html = render(

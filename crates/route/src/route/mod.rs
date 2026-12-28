@@ -296,6 +296,16 @@ pub trait Runtime: Send + Sync + 'static {
         None
     }
 
+    /// An account already in hand, matched by handle (`name` at `host`).
+    fn account_by_handle(&self, _host: &str, _name: &str) -> Option<Account> {
+        None
+    }
+
+    /// A public status already in hand, if any.
+    fn public_status(&self, _host: &str, _id: &str) -> Option<Status> {
+        None
+    }
+
     /// The viewer's relationship to an account.
     fn relationship(&self, _id: &str) -> Option<Relationship> {
         None

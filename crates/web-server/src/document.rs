@@ -907,16 +907,40 @@ pub fn page_of_with_style(
     island: Option<String>,
     style: Option<&nodus_ui::session_style::SessionStyle>,
 ) -> String {
+    page_of_with_style_preloads(assets, reader, staff, path, title, inner, island, style, &[])
+}
+
+/// Same as [`page_of_with_style`], emitting `<link rel="preload" as="image">` tags for
+/// critical above-the-fold images (e.g. a profile's banner and avatar).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "document envelope takes asset manifest, session state, route metadata, style, and preloads"
+)]
+pub fn page_of_with_style_preloads(
+    assets: &Assets,
+    reader: &Reader,
+    staff: bool,
+    path: &str,
+    title: &str,
+    inner: &str,
+    island: Option<String>,
+    style: Option<&nodus_ui::session_style::SessionStyle>,
+    image_preloads: &[String],
+) -> String {
     // The island is the document's one copy of the capability answer: the screens gate on
     // it and the client adopts it, so the first render needs no probe.
     let island = island.map(|json| with_capabilities(json, &reader.host));
-    page_with_style(
+    page_marked(
         assets,
         &format!("{title} · {}", reader.acct),
         &chrome_with_style(true, staff, path, inner, style, Some(reader)),
         island.as_deref(),
         style,
         false,
+        None,
+        false,
+        None,
+        image_preloads,
     )
 }
 
@@ -953,6 +977,7 @@ pub fn page_of_shell(
         seed.as_deref(),
         hydrated,
         None,
+        &[],
     )
 }
 
@@ -977,6 +1002,19 @@ pub fn page_of_public_meta(
     noindex: bool,
     meta: Option<&SocialMeta>,
 ) -> String {
+    page_of_public_meta_preloads(assets, path, title, inner, noindex, meta, &[])
+}
+
+/// A public page with social metadata and critical above-the-fold image preloads.
+pub fn page_of_public_meta_preloads(
+    assets: &Assets,
+    path: &str,
+    title: &str,
+    inner: &str,
+    noindex: bool,
+    meta: Option<&SocialMeta>,
+    image_preloads: &[String],
+) -> String {
     page_marked(
         assets,
         title,
@@ -987,6 +1025,7 @@ pub fn page_of_public_meta(
         None,
         false,
         meta,
+        image_preloads,
     )
 }
 
@@ -1138,7 +1177,7 @@ fn page_with_style(
     noindex: bool,
 ) -> String {
     page_marked(
-        assets, title, body, island, style, noindex, None, false, None,
+        assets, title, body, island, style, noindex, None, false, None, &[],
     )
 }
 
@@ -1235,6 +1274,7 @@ fn page_marked(
     shell: Option<&str>,
     hydrated: bool,
     meta: Option<&SocialMeta>,
+    image_preloads: &[String],
 ) -> String {
     let stylesheet = match (&assets.stylesheet_css, &assets.stylesheet) {
         (Some(css), _) => format!("<style>{}</style>", css.replace("</style", "<\\/style")),
@@ -1269,12 +1309,22 @@ fn page_marked(
     // the module runs, so without these the 1.8 MB wasm fetch waits for the JS round trip.
     // The body's inline module still imports the same two hashed files; these links just
     // let the browser start both fetches while the parser is still in the head.
-    let preload = format!(
+    let mut preload = format!(
         "<link rel=\"modulepreload\" href=\"{script}\">\
          <link rel=\"preload\" as=\"fetch\" crossorigin href=\"{wasm}\">",
         script = escape(&assets.script),
         wasm = escape(&assets.wasm),
     );
+    for img in image_preloads
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        preload.push_str(&format!(
+            "<link rel=\"preload\" as=\"image\" href=\"{}\">",
+            escape(img)
+        ));
+    }
     let meta_html = social_meta_html(title, meta);
     format!(
         "<!doctype html>\

@@ -41,9 +41,108 @@ thread_local! {
     static PUBLIC_ACCOUNT: std::cell::RefCell<
         std::collections::HashMap<(String, String), PublicAccount>,
     > = std::cell::RefCell::new(std::collections::HashMap::new());
+    static PUBLIC_STATUS: std::cell::RefCell<
+        std::collections::HashMap<String, Status>,
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
     static PUBLIC_EDGES: std::cell::RefCell<
         std::collections::HashMap<(String, String, bool), (Vec<Account>, Option<String>)>,
     > = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn cache_public_account(host: &str, account: &Account) {
+    let default_host = host.trim().to_ascii_lowercase();
+    let acct_norm = account
+        .acct
+        .trim()
+        .trim_start_matches('@')
+        .to_ascii_lowercase();
+    let (name, acct_host) = match acct_norm.split_once('@') {
+        Some((n, h)) if !h.is_empty() => (n.to_owned(), h.to_owned()),
+        _ => (acct_norm.clone(), default_host.clone()),
+    };
+    PUBLIC_ACCOUNT.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if !default_host.is_empty() {
+            map.entry((default_host.clone(), account.id.clone()))
+                .or_default()
+                .account = Some(account.clone());
+        }
+        if !acct_host.is_empty() {
+            map.entry((acct_host.clone(), account.id.clone()))
+                .or_default()
+                .account = Some(account.clone());
+            if !name.is_empty() {
+                map.entry((acct_host, name)).or_default().account = Some(account.clone());
+            }
+        }
+    });
+}
+
+fn cache_public_status(host: &str, status: &Status) {
+    cache_public_status_bounded(host, status, 0);
+}
+
+fn cache_public_status_bounded(host: &str, status: &Status, depth: u8) {
+    cache_public_account(host, &status.account);
+    PUBLIC_STATUS.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if depth == 0 {
+            map.insert(status.id.clone(), status.clone());
+        } else {
+            map.entry(status.id.clone())
+                .or_insert_with(|| status.clone());
+        }
+    });
+    if depth >= 3 {
+        return;
+    }
+    if let Some(reblog) = status.reblog.as_deref() {
+        cache_public_status_bounded(host, reblog, depth + 1);
+    }
+    if let Some(quote) = status.quote.as_deref() {
+        cache_public_status_bounded(host, quote, depth + 1);
+    }
+}
+
+fn find_public_status(id: &str) -> Option<Status> {
+    let trimmed = id.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let suffix = format!("/{trimmed}");
+    PUBLIC_STATUS.with(|cache| {
+        let map = cache.borrow();
+        map.get(trimmed).cloned().or_else(|| {
+            map.values()
+                .find(|s| {
+                    s.url
+                        .as_deref()
+                        .is_some_and(|u| u.trim_end_matches('/').ends_with(&suffix))
+                })
+                .cloned()
+        })
+    })
+}
+
+fn find_public_account_by_handle(host: &str, name: &str) -> Option<Account> {
+    let wanted_host = host.trim().to_ascii_lowercase();
+    let wanted_name = name.trim().trim_start_matches('@').to_ascii_lowercase();
+    if wanted_host.is_empty() || wanted_name.is_empty() {
+        return None;
+    }
+    let wanted_full = format!("{wanted_name}@{wanted_host}");
+    PUBLIC_ACCOUNT.with(|cache| {
+        let map = cache.borrow();
+        map.get(&(wanted_host.clone(), wanted_name.clone()))
+            .and_then(|held| held.account.clone())
+            .or_else(|| {
+                map.values().find_map(|held| {
+                    let acct = held.account.as_ref()?;
+                    let norm = acct.acct.trim().trim_start_matches('@').to_ascii_lowercase();
+                    (norm == wanted_full).then(|| acct.clone())
+                })
+            })
+    })
 }
 
 /// Remembers the screen under a More page, so its section stays marked while the page is open.
@@ -277,6 +376,9 @@ impl Runtime for ClientRuntime {
             let result = crate::public::status(&for_status.0, &for_status.1)
                 .await
                 .map_err(|failure| failure.message());
+            if let Ok(found) = &result {
+                cache_public_status(&for_status.0, found);
+            }
             status.try_run(result);
         });
         spawn_local(async move {
@@ -286,9 +388,14 @@ impl Runtime for ClientRuntime {
             };
             let result = crate::state::bridge::dynamic::thread_slice(&target, None)
                 .await
-                .map(|slice| Context {
-                    ancestors: slice.ancestors,
-                    descendants: slice.descendants,
+                .map(|slice| {
+                    for s in slice.ancestors.iter().chain(slice.descendants.iter()) {
+                        cache_public_status(&host, s);
+                    }
+                    Context {
+                        ancestors: slice.ancestors,
+                        descendants: slice.descendants,
+                    }
                 });
             context.try_run(result);
         });
@@ -296,12 +403,18 @@ impl Runtime for ClientRuntime {
 
     fn public_account(&self, host: &str, id: &str) -> Option<Account> {
         let key = (host.to_owned(), id.to_owned());
-        PUBLIC_ACCOUNT.with(|cache| {
-            cache
-                .borrow()
-                .get(&key)
-                .and_then(|held| held.account.clone())
-        })
+        PUBLIC_ACCOUNT
+            .with(|cache| {
+                cache
+                    .borrow()
+                    .get(&key)
+                    .and_then(|held| held.account.clone())
+            })
+            .or_else(|| find_public_account_by_handle(host, id))
+            .or_else(|| {
+                let local_host = self.session().map(|s| s.host);
+                with_sdk(|sdk| sdk.read_account_by_handle(host, id, local_host.as_deref()))
+            })
     }
 
     fn load_public_account(
@@ -316,6 +429,7 @@ impl Runtime for ClientRuntime {
                 .await
                 .map_err(|failure| failure.message());
             if let Ok(account) = &result {
+                cache_public_account(&host, account);
                 PUBLIC_ACCOUNT.with(|cache| {
                     cache.borrow_mut().entry(key).or_default().account = Some(account.clone());
                 });
@@ -365,6 +479,9 @@ impl Runtime for ClientRuntime {
                 .await
                 .map_err(|failure| failure.message());
             if let Ok((statuses, meta)) = &result {
+                for s in statuses {
+                    cache_public_status(&host, s);
+                }
                 PUBLIC_ACCOUNT.with(|cache| {
                     let mut held_accounts = cache.borrow_mut();
                     let held = held_accounts.entry(key).or_default();
@@ -408,6 +525,9 @@ impl Runtime for ClientRuntime {
                 .await
                 .map_err(|failure| failure.message());
             if let Ok((older, meta)) = &result {
+                for s in older {
+                    cache_public_status(&host, s);
+                }
                 PUBLIC_ACCOUNT.with(|cache| {
                     let mut held_accounts = cache.borrow_mut();
                     let held = held_accounts.entry(key).or_default();
@@ -574,10 +694,21 @@ impl Runtime for ClientRuntime {
         // the relationship is healed over the wire.
         let painted = crate::state::bridge::seed::painted_account(&id);
         let for_account = id.clone();
+        let asked = crate::state::bridge::session_identity();
         spawn_local(async move {
             let found = match painted {
                 Some(painted) => Ok(painted),
-                None => actions::account(&for_account).await,
+                None => {
+                    let res = actions::account(&for_account).await;
+                    if let Ok(acc) = &res {
+                        if crate::state::bridge::still_signed_in_as(asked.as_ref()) {
+                            dispatch(Command::AccountsUpserted {
+                                accounts: vec![acc.clone()],
+                            });
+                        }
+                    }
+                    res
+                }
             };
             account.try_run(found);
         });
@@ -846,7 +977,15 @@ impl Runtime for ClientRuntime {
     }
 
     fn status(&self, id: &str) -> Option<Status> {
-        with_sdk(|sdk| sdk.read_status(id))
+        crate::state::bridge::seed::painted_status(id)
+            .or_else(|| with_sdk(|sdk| sdk.read_status(id)))
+            .or_else(|| find_public_status(id))
+    }
+
+    fn public_status(&self, _host: &str, id: &str) -> Option<Status> {
+        find_public_status(id)
+            .or_else(|| crate::state::bridge::seed::painted_status(id))
+            .or_else(|| with_sdk(|sdk| sdk.read_status(id)))
     }
 
     fn context(&self, id: &str) -> Option<Context> {
@@ -856,6 +995,13 @@ impl Runtime for ClientRuntime {
     fn account(&self, id: &str) -> Option<Account> {
         crate::state::bridge::seed::painted_account(id)
             .or_else(|| with_sdk(|sdk| sdk.read_account(id)))
+    }
+
+    fn account_by_handle(&self, host: &str, name: &str) -> Option<Account> {
+        let local_host = self.session().map(|s| s.host);
+        crate::state::bridge::seed::painted_account_by_handle(host, name, local_host.as_deref())
+            .or_else(|| with_sdk(|sdk| sdk.read_account_by_handle(host, name, local_host.as_deref())))
+            .or_else(|| find_public_account_by_handle(host, name))
     }
 
     fn relationship(&self, id: &str) -> Option<Relationship> {
@@ -904,6 +1050,9 @@ fn load_public_edge_page(
         .map(|(accounts, meta)| (accounts, meta.next))
         .map_err(|failure| failure.message());
         if let Ok((ref accounts, ref next)) = result {
+            for acct in accounts {
+                cache_public_account(&host, acct);
+            }
             if !has_query {
                 PUBLIC_EDGES.with(|cache| {
                     let mut map = cache.borrow_mut();

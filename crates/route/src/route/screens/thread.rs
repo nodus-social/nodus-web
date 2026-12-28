@@ -62,7 +62,15 @@ pub fn ThreadScreen(
     }
 
     let seeded = runtime.context(&id);
-    let status = RwSignal::new(runtime.status(&id));
+    let initial_status = if local {
+        runtime.status(&id)
+    } else {
+        runtime
+            .public_status(&host, &id)
+            .or_else(|| runtime.status(&id))
+    };
+    let status = RwSignal::new(initial_status);
+    let has_status = Memo::new(move |_| status.with(Option::is_some));
     let ancestors = RwSignal::new(
         seeded
             .as_ref()
@@ -281,6 +289,12 @@ pub fn ThreadScreen(
     let after: ChildrenFn = Arc::new(move || {
         let auto_more = auto_more.clone();
         view! {
+            <Show when=move || !ready.get() && error.get().is_none()>
+                <p class="flex items-center gap-2 text-xs opacity-60" role="status">
+                    <span class="loading loading-spinner loading-xs"></span>
+                    "Loading replies…"
+                </p>
+            </Show>
             <Show when=move || next.get().is_some()>
                 <button
                     class="btn btn-ghost btn-sm w-full"
@@ -328,7 +342,7 @@ pub fn ThreadScreen(
 
     view! {
         <Show
-            when=move || status.get().is_some() && ready.get()
+            when=move || has_status.get()
             fallback=move || {
                 view! {
                     <crate::Screen>
@@ -356,10 +370,14 @@ pub fn ThreadScreen(
                 let reply_slot = reply_slot.get_value();
                 let after = after.get_value();
                 let age_of = age_of.get_value();
-                status.get().map(|focused| {
+                let first = status.get_untracked();
+                first.map(|fallback| {
+                    let focused = Signal::derive(move || {
+                        status.get().unwrap_or_else(|| fallback.clone())
+                    });
                     view! {
                         <crate::thread::ThreadPage
-                            ancestors=ancestors.get()
+                            ancestors=ancestors
                             focused=focused
                             replies=replies
                             card=card.clone()

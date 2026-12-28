@@ -28,7 +28,7 @@ pub fn Identity(
         <div class="flex items-start justify-between gap-3">
             <div class="flex min-w-0 items-center gap-3">
                 <div class="avatar">
-                    <div class="w-10 rounded-full bg-base-300">
+                    <div class="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-base-300">
                         <nodus_ui::picture::Picture
                             src=nodus_ui::picture::avatar(&avatar_url)
                             still=still

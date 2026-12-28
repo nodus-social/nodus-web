@@ -286,6 +286,30 @@ impl Runtime for StaticRuntime {
         self.accounts.get(id).cloned()
     }
 
+    fn account_by_handle(&self, host: &str, name: &str) -> Option<Account> {
+        let wanted_host = host.trim().to_ascii_lowercase();
+        let wanted_name = name.trim().trim_start_matches('@').to_ascii_lowercase();
+        let wanted_full = format!("{wanted_name}@{wanted_host}");
+        let local_host = self.session.as_ref().map(|s| s.host.as_str());
+        let local_matches = local_host.is_some_and(|mine| {
+            mine.trim()
+                .trim_start_matches("https://")
+                .trim_start_matches("http://")
+                .trim_end_matches('/')
+                .split(':')
+                .next()
+                .unwrap_or("")
+                .eq_ignore_ascii_case(&wanted_host)
+        });
+        self.accounts
+            .values()
+            .find(|acct| {
+                let norm = acct.acct.trim().trim_start_matches('@').to_ascii_lowercase();
+                norm == wanted_full || (local_matches && !norm.contains('@') && norm == wanted_name)
+            })
+            .cloned()
+    }
+
     fn relationship(&self, id: &str) -> Option<Relationship> {
         self.relationships.get(id).cloned()
     }

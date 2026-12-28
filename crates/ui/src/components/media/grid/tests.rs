@@ -144,3 +144,12 @@ fn a_full_gallery_paints_every_attachment_without_an_overflow_badge() {
     assert!(!html.contains("more attachments"), "{html}");
     assert!(!html.contains("+3"), "{html}");
 }
+
+#[test]
+fn an_image_without_dimensions_reserves_sixteen_by_nine() {
+    let mut item = attachment("unknown", MediaKind::Image, false);
+    item.meta_width = None;
+    item.meta_height = None;
+    let html = render(vec![item], false, false, false);
+    assert!(html.contains("aspect-ratio: 16 / 9;"), "{html}");
+}

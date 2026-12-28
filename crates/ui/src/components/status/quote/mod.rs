@@ -101,7 +101,7 @@ pub fn QuoteCard(
                     href=href
                     data-quote-author=""
                 >
-                    <span class="w-8 shrink-0 rounded-full bg-base-300">
+                    <span class="h-8 w-8 shrink-0 overflow-hidden rounded-full bg-base-300">
                         {has_avatar
                             .then(|| {
                                 view! {

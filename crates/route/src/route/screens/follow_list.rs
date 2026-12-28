@@ -282,61 +282,59 @@ pub fn RichFollowList(
 
     view! {
         <div class="flex flex-col gap-3">
-            <Show when=move || mounted.get()>
-                <div class="flex flex-wrap items-center gap-2 rounded-box border border-base-300 bg-base-100 p-2">
-                    <input
-                        type="search"
-                        class="input input-bordered input-sm min-w-44 flex-1"
-                        placeholder=placeholder.clone()
-                        aria-label=placeholder.clone()
-                        prop:value=move || query.get()
-                        on:input=move |ev| {
-                            let val = event_target_value(&ev);
-                            set_query.set(val.clone());
-                            if has_more.get_untracked() {
-                                if let Some(cb) = on_server_search {
-                                    cb.run(val);
-                                }
+            <div class="flex min-h-12 flex-wrap items-center gap-2 rounded-box border border-base-300 bg-base-100 p-2">
+                <input
+                    type="search"
+                    class="input input-bordered input-sm min-w-44 flex-1"
+                    placeholder=placeholder.clone()
+                    aria-label=placeholder.clone()
+                    prop:value=move || query.get()
+                    on:input=move |ev| {
+                        let val = event_target_value(&ev);
+                        set_query.set(val.clone());
+                        if has_more.get_untracked() {
+                            if let Some(cb) = on_server_search {
+                                cb.run(val);
                             }
                         }
-                    />
-                    <select
-                        class="select select-bordered select-sm"
-                        aria-label="Filter accounts"
-                        prop:value=move || filter.get().as_str()
-                        on:change=move |ev| {
-                            set_filter.set(FollowFilter::from_str(&event_target_value(&ev)));
+                    }
+                />
+                <select
+                    class="select select-bordered select-sm"
+                    aria-label="Filter accounts"
+                    prop:value=move || filter.get().as_str()
+                    on:change=move |ev| {
+                        set_filter.set(FollowFilter::from_str(&event_target_value(&ev)));
+                    }
+                >
+                    {filter_options.clone().into_iter().map(|opt| {
+                        view! { <option value=opt.as_str()>{opt.label()}</option> }
+                    }).collect_view()}
+                </select>
+                <select
+                    class="select select-bordered select-sm"
+                    aria-label="Sort accounts"
+                    prop:value=move || sort.get().as_str()
+                    on:change=move |ev| {
+                        set_sort.set(FollowSort::from_str(&event_target_value(&ev)));
+                    }
+                >
+                    {FollowSort::ALL.into_iter().map(|opt| {
+                        view! { <option value=opt.as_str()>{opt.label()}</option> }
+                    }).collect_view()}
+                </select>
+                <span class="text-xs opacity-60 tabular-nums">
+                    {move || {
+                        let shown = processed.with(Vec::len);
+                        let loaded = rows.with(Vec::len);
+                        if has_more.get() {
+                            format!("{shown} shown · {loaded}+ loaded")
+                        } else {
+                            format!("{shown} of {loaded}")
                         }
-                    >
-                        {filter_options.clone().into_iter().map(|opt| {
-                            view! { <option value=opt.as_str()>{opt.label()}</option> }
-                        }).collect_view()}
-                    </select>
-                    <select
-                        class="select select-bordered select-sm"
-                        aria-label="Sort accounts"
-                        prop:value=move || sort.get().as_str()
-                        on:change=move |ev| {
-                            set_sort.set(FollowSort::from_str(&event_target_value(&ev)));
-                        }
-                    >
-                        {FollowSort::ALL.into_iter().map(|opt| {
-                            view! { <option value=opt.as_str()>{opt.label()}</option> }
-                        }).collect_view()}
-                    </select>
-                    <span class="text-xs opacity-60">
-                        {move || {
-                            let shown = processed.with(Vec::len);
-                            let loaded = rows.with(Vec::len);
-                            if has_more.get() {
-                                format!("{shown} shown · {loaded}+ loaded")
-                            } else {
-                                format!("{shown} of {loaded}")
-                            }
-                        }}
-                    </span>
-                </div>
-            </Show>
+                    }}
+                </span>
+            </div>
 
             <ul class="flex flex-col gap-2">
                 <For each=move || processed.get() key=|a| a.id.clone() let:account>
@@ -346,8 +344,8 @@ pub fn RichFollowList(
                         let after: ChildrenFn = Arc::new(move || {
                             let id = id.clone();
                             view! {
-                                <div class="flex shrink-0 flex-col items-end gap-1 text-right">
-                                    <span class="text-xs opacity-70">
+                                <div class="flex min-h-8 min-w-[5.5rem] shrink-0 flex-col items-end gap-1 text-right">
+                                    <span class="text-xs opacity-70 tabular-nums">
                                         {format!("{} followers", format_count(count))}
                                     </span>
                                     <Show when=move || mounted.get()>

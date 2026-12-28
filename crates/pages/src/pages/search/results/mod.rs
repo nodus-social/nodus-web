@@ -59,7 +59,7 @@ pub fn Results(
                             href=nodus_ui::links::account_path(&account.acct)
                         >
                             <div class="avatar">
-                                <div class="w-10 rounded-full bg-base-300">
+                                <div class="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-base-300">
                                     <nodus_ui::picture::Picture
                                         src=nodus_ui::picture::avatar(&account.avatar)
                                         still=nodus_ui::picture::avatar_still(&account.avatar)

@@ -640,7 +640,8 @@ pub(crate) fn render_account_page_with_style(
         "cursor": cursor,
         "backfill_pending": backfill_pending,
     });
-    document::page_of_with_style(
+    let image_preloads = profile_image_preloads(&account);
+    document::page_of_with_style_preloads(
         assets,
         reader,
         staff,
@@ -649,6 +650,7 @@ pub(crate) fn render_account_page_with_style(
         &painted,
         Some(island.to_string()),
         style,
+        &image_preloads,
     )
 }
 
@@ -1741,7 +1743,29 @@ pub(crate) fn render_public_account_with_web_tab(
         kind: "profile",
         discord_component: None,
     };
-    document::page_of_public_meta(assets, &path, &display, &inner, noindex, Some(&meta))
+    let image_preloads = profile_image_preloads(&account);
+    document::page_of_public_meta_preloads(
+        assets,
+        &path,
+        &display,
+        &inner,
+        noindex,
+        Some(&meta),
+        &image_preloads,
+    )
+}
+
+fn profile_image_preloads(account: &nodus_client_core::model::Account) -> Vec<String> {
+    let mut out = Vec::new();
+    let header = nodus_ui::picture::banner(&account.header);
+    if !header.trim().is_empty() {
+        out.push(header);
+    }
+    let avatar = nodus_ui::picture::avatar(&account.avatar);
+    if !avatar.trim().is_empty() {
+        out.push(avatar);
+    }
+    out
 }
 
 /// The last route seam: any path the data readers did not claim is drawn by the same

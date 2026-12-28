@@ -117,6 +117,8 @@ fn card_body(
                 class="h-16 w-16 shrink-0 rounded-box bg-base-300 object-cover"
                 src=src
                 alt=image_alt
+                width="64"
+                height="64"
                 loading="lazy"
                 decoding="async"
                 referrerpolicy="no-referrer"
@@ -136,6 +138,8 @@ fn card_body(
                     class="h-4 w-4 shrink-0 rounded-sm object-cover"
                     src=src
                     alt=""
+                    width="16"
+                    height="16"
                     loading="lazy"
                     decoding="async"
                     referrerpolicy="no-referrer"

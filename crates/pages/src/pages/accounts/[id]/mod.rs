@@ -49,14 +49,17 @@ pub struct ProfileBanners {
 )]
 pub fn ProfilePage(
     /// The account this page is about.
-    account: Account,
+    #[prop(into)]
+    account: Signal<Account>,
     /// How the reader stands with the account, or `None` while nobody has answered: a verb
     /// without an answer would have to guess "follow" or "unfollow".
-    relationship: Option<Relationship>,
+    #[prop(into)]
+    relationship: Signal<Option<Relationship>>,
     /// The posts, as a signal so the client can append a page without rebuilding the header.
     statuses: Signal<Vec<Status>>,
     /// Whether the status list is the tab on show.
-    show_statuses: bool,
+    #[prop(into)]
+    show_statuses: Signal<bool>,
     /// The screen's own tab strip, drawn between the header and the list.
     #[prop(optional)]
     tabs: Option<ChildrenFn>,
@@ -83,8 +86,8 @@ pub fn ProfilePage(
     #[prop(optional)]
     on_avatar: Option<Callback<String>>,
     /// Whether the reader can act on the relationship at all.
-    #[prop(default = true)]
-    show_verbs: bool,
+    #[prop(into, default = Signal::stored(true))]
+    show_verbs: Signal<bool>,
     /// The metadata rows this account carries, or `None` when the caller has none to show.
     ///
     /// The rows the account published on its profile, ticked where the instance verified
@@ -94,16 +97,20 @@ pub fn ProfilePage(
     fields: Option<Signal<Vec<ProfileField>>>,
     /// Whether the reader owns this profile. The owner gets one door into Settings, where
     /// the account pictures are edited; nobody edits on the page.
-    #[prop(default = false)]
-    owner: bool,
+    #[prop(into, default = Signal::stored(false))]
+    owner: Signal<bool>,
     /// How this paint reads the banners the account published for readers. Absent on the
     /// server, which has no transport and draws no banners.
     banners: Option<ProfileBanners>,
+    /// True while the full profile document has not arrived yet, reserving fixed-height
+    /// banner and bio placeholders to prevent layout shift.
+    #[prop(into, default = Signal::stored(false))]
+    loading: Signal<bool>,
 ) -> impl IntoView {
     let published = RwSignal::new(None::<PublishedStyle>);
     let capability = nodus_ui::capabilities::serves();
+    let account_id = Memo::new(move |_| account.with(|a| a.id.clone()));
     if let Some(banners) = banners {
-        let account_id = account.id.clone();
         // One read per account, even if the capability answer arrives in two steps: the
         // second run sees the id already asked for and leaves the answer alone.
         let requested = StoredValue::new(None::<String>);
@@ -114,236 +121,302 @@ pub fn ProfilePage(
         let done = Callback::new(move |style: Option<PublishedStyle>| published.set(style));
         Effect::new(move |_| {
             let at = capability.get();
+            let id = account_id.get();
             if !nodus_ui::capabilities::reads_public_banners(at.as_ref(), true) {
                 requested.set_value(None);
                 return;
             }
-            if requested.get_value().as_deref() == Some(account_id.as_str()) {
+            if requested.get_value().as_deref() == Some(id.as_str()) {
                 return;
             }
-            requested.set_value(Some(account_id.clone()));
+            requested.set_value(Some(id.clone()));
             // The previous account's banners must not stand in for this account's while
             // its own read is in flight.
             published.set(None);
-            banners.load.run((account_id.clone(), done));
+            banners.load.run((id, done));
         });
     }
-    let name = display_name(&account.display_name, &account.acct);
-    let name_emojis = account.emojis.clone();
-    let handle = display_handle(&account.acct);
-    let local_account = is_local_account(&account.acct);
-    let badge_roles: Vec<nodus_client_core::model::AccountRole> = account
-        .roles
-        .iter()
-        .filter(|role| role.badge)
-        .cloned()
-        .collect();
-    let descriptive_roles: Vec<nodus_client_core::model::AccountRole> = account
-        .roles
-        .iter()
-        .filter(|role| !role.badge)
-        .cloned()
-        .collect();
-    let has_badges = badge_roles.iter().any(|role| !role.name.trim().is_empty());
-    let has_descriptive_roles = descriptive_roles
-        .iter()
-        .any(|role| !role.name.trim().is_empty());
-    let badge_chips = has_badges.then(|| {
-        view! {
-            <div
-                class="mt-1 flex flex-wrap items-center gap-1"
-                role="group"
-                aria-label=if local_account { "Profile tags" } else { "Profile badges" }
-                data-profile-badges=""
-                data-local-account=local_account.to_string()
-            >
-                {nodus_ui::components::account_roles::RoleChips(
-                    nodus_ui::components::account_roles::RoleChipsProps {
-                        roles: badge_roles,
-                        badges_only: true,
-                        limit: usize::MAX,
-                        chip_class: "badge badge-outline badge-sm gap-1",
-                    },
-                )}
-            </div>
-        }
+
+    // Memoize header media & bio so tab switches, relationship loads, and count updates
+    // never reload images or remount TranslatableBio.
+    let banner_state = Memo::new(move |_| {
+        account.with(|a| {
+            let header = nodus_ui::picture::banner(&a.header);
+            let header_still = nodus_ui::picture::banner_still(&a.header);
+            let header_shape = nodus_ui::picture::banner_box(a.header_shape());
+            (header, header_still, header_shape, loading.get())
+        })
     });
-    let descriptive_chips = has_descriptive_roles.then(|| {
-        view! {
-            <div class="mt-2 flex flex-wrap items-center gap-1" data-profile-roles="">
-                <span class="text-xs opacity-60">"Roles"</span>
-                {nodus_ui::components::account_roles::RoleChips(
-                    nodus_ui::components::account_roles::RoleChipsProps {
-                        roles: descriptive_roles,
-                        badges_only: false,
-                        limit: usize::MAX,
-                        chip_class: "badge badge-outline badge-sm gap-1",
-                    },
-                )}
-            </div>
-        }
+    let avatar_state = Memo::new(move |_| {
+        account.with(|a| {
+            let avatar = nodus_ui::picture::avatar(&a.avatar);
+            let avatar_shape = nodus_ui::picture::avatar_box(a.avatar_shape());
+            let has_header = !nodus_ui::picture::banner(&a.header).is_empty();
+            (avatar, avatar_shape, has_header)
+        })
     });
-    // A move is a redirect the reader can choose to follow: the old profile stays, and this
-    // notice is the only place the target is named.
-    let moved = account.moved_to.as_ref().map(MovedTarget::of);
-    let counts = format!(
-        "{} posts · {} following · {} followers",
-        account.statuses_count, account.following_count, account.followers_count,
-    );
-    // The bio is HTML from the instance, sanitised here before `inner_html`: drawing it as
-    // text would show a reader the tags instead of the links, and `inner_html` is safe once
-    // filtered through the shared allowlist. The account's custom emoji expand in the bio's
-    // text nodes. An empty note draws no paragraph rather than an empty one.
-    let links = nodus_ui::links::hosts();
-    let bio = nodus_ui::html::prepared_with_hosts(&account.note, &account.emojis, &links);
-    let field_emojis = account.emojis.clone();
-    let has_bio = !bio.is_empty();
-    let header = nodus_ui::picture::banner(&account.header);
-    let header_still = nodus_ui::picture::banner_still(&account.header);
-    let header_shape = nodus_ui::picture::banner_box(account.header_shape());
-    // With a published shape the ratio owns the height; without one the layout keeps its
-    // shallow strip, exactly as it painted before shapes were read.
-    let header_class = if header_shape.is_some() {
-        "w-full object-cover"
-    } else {
-        "h-32 w-full object-cover"
-    };
-    let has_header = !header.is_empty();
-    let avatar = nodus_ui::picture::avatar(&account.avatar);
-    let avatar_shape = nodus_ui::picture::avatar_box(account.avatar_shape());
-    let has_avatar = !avatar.is_empty();
-    let picture = StoredValue::new(avatar.clone());
-    // The id is read by three handlers, so it lives in a stored value: a `String` captured
-    // by value would make the first handler `FnOnce`, and a stored value is `Copy`.
-    let target = StoredValue::new(account.id.clone());
-    // An unanswered relationship promises no verb, so every label says nothing ("…") and
-    // every button is disabled. A guessed "Follow" is a claim about state nobody has.
-    let ready = relationship.is_some();
-    let ((follow, follow_on), (mute, mute_on), (block, block_on)) = match relationship {
-        Some(found) => (
-            if found.following {
-                ("Unfollow", false)
-            } else {
-                ("Follow", true)
-            },
-            if found.muting {
-                ("Unmute", false)
-            } else {
-                ("Mute", true)
-            },
-            if found.blocking {
-                ("Unblock", false)
-            } else {
-                ("Block", true)
-            },
-        ),
-        None => (("…", false), ("…", false), ("…", false)),
-    };
+    let bio_state = Memo::new(move |_| {
+        account.with(|a| {
+            let links = nodus_ui::links::hosts();
+            let has_bio = !nodus_ui::html::prepared_with_hosts(&a.note, &a.emojis, &links).is_empty();
+            (has_bio, a.note.clone(), a.emojis.clone(), loading.get())
+        })
+    });
+
     // Stored for the same reason the card stores its slots: the children are taken out of
     // the page once, and a captured `ChildrenFn` would have to be cloned out of `Fn`.
     let tabs = StoredValue::new(tabs);
     let after = StoredValue::new(after);
+    let custom = StoredValue::new(card);
 
     let rows = move || statuses.get();
-    let custom = card;
-    let render = move |status: Status| match custom.as_ref() {
-        Some(card) => card(status, nodus_ui::media_grid::GalleryMode::Compact),
-        None => default_card(status, age_of),
+    let render = move |status: Status| {
+        custom.with_value(|custom| match custom.as_ref() {
+            Some(card) => card(status, nodus_ui::media_grid::GalleryMode::Compact),
+            None => default_card(status, age_of),
+        })
     };
-    let list = show_statuses.then(|| {
-        view! {
-            <ul class="flex flex-col gap-3">
-                <For each=rows key=|status| status.id.clone() let:status>
-                    {render(status)}
-                </For>
-            </ul>
-        }
-    });
 
     view! {
         <crate::Screen>
             <nodus_ui::PublishedTopBanner style=Signal::derive(move || published.get()) />
             <header class="card overflow-hidden border border-base-300 bg-base-100 shadow-sm">
-                {has_header.then(|| view! {
-                    // The banner fills the header's width. Its published shape supplies
-                    // the height through `aspect-ratio`; an unpublished shape leaves the
-                    // layout's fixed strip in place.
-                    <nodus_ui::picture::Picture
-                        src=header
-                        still=header_still
-                        shape=header_shape
-                        class=header_class
-                        priority=true
-                    />
-                })}
+                {move || {
+                    let (header, header_still, header_shape, is_loading) = banner_state.get();
+                    if !header.is_empty() {
+                        // With a published shape the ratio owns the height (capped to keep
+                        // tall banners bounded); without one the layout keeps its fixed strip.
+                        let header_class = if header_shape.is_some() {
+                            "max-h-56 w-full object-cover"
+                        } else {
+                            "h-32 w-full object-cover"
+                        };
+                        view! {
+                            <nodus_ui::picture::Picture
+                                src=header
+                                still=header_still
+                                shape=header_shape
+                                class=header_class
+                                priority=true
+                            />
+                        }
+                        .into_any()
+                    } else if is_loading {
+                        view! {
+                            <div
+                                class="h-32 w-full animate-pulse bg-base-300/60"
+                                aria-hidden="true"
+                                data-profile-banner-placeholder=""
+                            ></div>
+                        }
+                        .into_any()
+                    } else {
+                        ().into_any()
+                    }
+                }}
                 <div class="card-body gap-3 p-4">
                     <div class="flex items-start gap-3">
-                        {face(has_avatar, avatar, avatar_shape, picture, on_avatar, !has_header)}
+                        {move || {
+                            let (avatar, avatar_shape, has_header) = avatar_state.get();
+                            let has_avatar = !avatar.is_empty();
+                            let picture = StoredValue::new(avatar.clone());
+                            face(has_avatar, avatar, avatar_shape, picture, on_avatar, !has_header)
+                        }}
                         <div class="min-w-0 flex-1">
                             <h1 class="truncate text-lg font-semibold">
-                                <crate::EmojiText text=name emojis=name_emojis/>
+                                {move || {
+                                    let (name, emojis) = account.with(|a| {
+                                        (display_name(&a.display_name, &a.acct), a.emojis.clone())
+                                    });
+                                    view! { <crate::EmojiText text=name emojis=emojis/> }
+                                }}
                             </h1>
-                            {badge_chips}
-                            <p class="truncate text-sm opacity-60">{handle}</p>
-                            {moved
-                                .map(|target| {
-                                    let MovedTarget { label, href } = target;
+                            {move || {
+                                let (local_account, badge_roles) = account.with(|a| {
+                                    let roles: Vec<nodus_client_core::model::AccountRole> = a
+                                        .roles
+                                        .iter()
+                                        .filter(|role| role.badge)
+                                        .cloned()
+                                        .collect();
+                                    (is_local_account(&a.acct), roles)
+                                });
+                                let has_badges = badge_roles
+                                    .iter()
+                                    .any(|role| !role.name.trim().is_empty());
+                                has_badges.then(|| {
                                     view! {
                                         <div
-                                            class="mt-2 rounded-box border border-warning/40 bg-warning/10 p-3 text-sm"
-                                            data-profile-moved=""
+                                            class="mt-1 flex flex-wrap items-center gap-1"
+                                            role="group"
+                                            aria-label=if local_account { "Profile tags" } else { "Profile badges" }
+                                            data-profile-badges=""
+                                            data-local-account=local_account.to_string()
                                         >
-                                            <p>
-                                                "This account has moved to "
-                                                {match href {
-                                                    Some(href) => {
-                                                        view! { <a class="link" href=href>{label}</a> }
-                                                            .into_any()
-                                                    }
-                                                    None => view! { <span>{label}</span> }.into_any(),
-                                                }}
-                                                "."
-                                            </p>
-                                            <p class="mt-1 text-xs opacity-70">
-                                                "Follow the new account to keep seeing its posts; this profile is a redirect."
-                                            </p>
+                                            {nodus_ui::components::account_roles::RoleChips(
+                                                nodus_ui::components::account_roles::RoleChipsProps {
+                                                    roles: badge_roles,
+                                                    badges_only: true,
+                                                    limit: usize::MAX,
+                                                    chip_class: "badge badge-outline badge-sm gap-1",
+                                                },
+                                            )}
                                         </div>
                                     }
-                                })}
-                            <p class="mt-2 text-xs opacity-60">{counts}</p>
+                                })
+                            }}
+                            <p class="truncate text-sm opacity-60">
+                                {move || account.with(|a| display_handle(&a.acct))}
+                            </p>
+                            {move || {
+                                account
+                                    .with(|a| a.moved_to.as_ref().map(MovedTarget::of))
+                                    .map(|target| {
+                                        let MovedTarget { label, href } = target;
+                                        view! {
+                                            <div
+                                                class="mt-2 rounded-box border border-warning/40 bg-warning/10 p-3 text-sm"
+                                                data-profile-moved=""
+                                            >
+                                                <p>
+                                                    "This account has moved to "
+                                                    {match href {
+                                                        Some(href) => {
+                                                            view! { <a class="link" href=href>{label}</a> }
+                                                                .into_any()
+                                                        }
+                                                        None => view! { <span>{label}</span> }.into_any(),
+                                                    }}
+                                                    "."
+                                                </p>
+                                                <p class="mt-1 text-xs opacity-70">
+                                                    "Follow the new account to keep seeing its posts; this profile is a redirect."
+                                                </p>
+                                            </div>
+                                        }
+                                    })
+                            }}
+                            <p class="mt-2 min-h-4 text-xs opacity-60 tabular-nums">
+                                {move || {
+                                    account.with(|a| {
+                                        format!(
+                                            "{} posts · {} following · {} followers",
+                                            a.statuses_count, a.following_count, a.followers_count,
+                                        )
+                                    })
+                                }}
+                            </p>
                         </div>
                     </div>
-                    {owner.then(owner_door)}
-                    {has_bio
-                        .then(|| {
+                    <Show when=move || owner.get()>{owner_door}</Show>
+                    {move || {
+                        let (has_bio, note, emojis, is_loading) = bio_state.get();
+                        if has_bio {
                             view! {
                                 <nodus_ui::components::status::body::translate::TranslatableBio
-                                    raw=account.note.clone()
-                                    emojis=account.emojis.clone()
+                                    raw=note
+                                    emojis=emojis
                                 />
                             }
-                        })}
-                    {descriptive_chips}
-                    {fields.map(|fields| metadata(fields, field_emojis))}
-                    <Show when=move || show_verbs>
-                        <div class="flex flex-wrap items-center gap-2">
-                            {verb(
-                                follow,
-                                if follow_on { "btn btn-primary btn-sm" } else { "btn btn-outline btn-sm" },
-                                follow_on,
-                                target,
-                                on_follow,
-                                ready,
-                            )}
-                            {verb(mute, "btn btn-ghost btn-sm", mute_on, target, on_mute, ready)}
-                            {verb(block, "btn btn-ghost btn-sm text-error", block_on, target, on_block, ready)}
-                        </div>
+                            .into_any()
+                        } else if is_loading {
+                            view! {
+                                <div
+                                    class="flex min-h-10 flex-col gap-2"
+                                    aria-hidden="true"
+                                    data-profile-bio-placeholder=""
+                                >
+                                    <div class="h-3.5 w-3/4 animate-pulse rounded bg-base-300/70"></div>
+                                    <div class="h-3.5 w-1/2 animate-pulse rounded bg-base-300/70"></div>
+                                </div>
+                            }
+                            .into_any()
+                        } else {
+                            ().into_any()
+                        }
+                    }}
+                    {move || {
+                        let descriptive_roles: Vec<nodus_client_core::model::AccountRole> =
+                            account.with(|a| {
+                                a.roles
+                                    .iter()
+                                    .filter(|role| !role.badge)
+                                    .cloned()
+                                    .collect()
+                            });
+                        let has_descriptive_roles = descriptive_roles
+                            .iter()
+                            .any(|role| !role.name.trim().is_empty());
+                        has_descriptive_roles.then(|| {
+                            view! {
+                                <div class="mt-2 flex flex-wrap items-center gap-1" data-profile-roles="">
+                                    <span class="text-xs opacity-60">"Roles"</span>
+                                    {nodus_ui::components::account_roles::RoleChips(
+                                        nodus_ui::components::account_roles::RoleChipsProps {
+                                            roles: descriptive_roles,
+                                            badges_only: false,
+                                            limit: usize::MAX,
+                                            chip_class: "badge badge-outline badge-sm gap-1",
+                                        },
+                                    )}
+                                </div>
+                            }
+                        })
+                    }}
+                    {fields.map(|fields| metadata(fields, account))}
+                    <Show when=move || show_verbs.get()>
+                        {move || {
+                            let rel = relationship.get();
+                            let target = StoredValue::new(account_id.get_untracked());
+                            let ready = rel.is_some();
+                            let ((follow, follow_on), (mute, mute_on), (block, block_on)) =
+                                match rel {
+                                    Some(found) => (
+                                        if found.following {
+                                            ("Unfollow", false)
+                                        } else {
+                                            ("Follow", true)
+                                        },
+                                        if found.muting {
+                                            ("Unmute", false)
+                                        } else {
+                                            ("Mute", true)
+                                        },
+                                        if found.blocking {
+                                            ("Unblock", false)
+                                        } else {
+                                            ("Block", true)
+                                        },
+                                    ),
+                                    None => (("…", false), ("…", false), ("…", false)),
+                                };
+                            view! {
+                                <div class="flex flex-wrap items-center gap-2">
+                                    {verb(
+                                        follow,
+                                        if follow_on { "btn btn-primary btn-sm" } else { "btn btn-outline btn-sm" },
+                                        follow_on,
+                                        target,
+                                        on_follow,
+                                        ready,
+                                    )}
+                                    {verb(mute, "btn btn-ghost btn-sm", mute_on, target, on_mute, ready)}
+                                    {verb(block, "btn btn-ghost btn-sm text-error", block_on, target, on_block, ready)}
+                                </div>
+                            }
+                        }}
                     </Show>
                 </div>
             </header>
 
             {tabs.with_value(|tabs| tabs.as_ref().map(|tabs| tabs()))}
-            {list}
+            <Show when=move || show_statuses.get()>
+                <ul class="flex flex-col gap-3">
+                    <For each=rows key=|status| status.id.clone() let:status>
+                        {render(status)}
+                    </For>
+                </ul>
+            </Show>
             {after.with_value(|after| after.as_ref().map(|after| after()))}
         </crate::Screen>
     }
@@ -405,14 +478,14 @@ fn face(
                 title="Expand picture"
                 on:click=move |_| on_avatar.run(source.get_value())
             >
-                <div class="w-16 rounded-full bg-base-300">{picture}</div>
+                <div class="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-base-300">{picture}</div>
             </button>
         }
         .into_any();
     }
     view! {
         <span class="avatar cursor-default pointer-events-none" title="Expand picture">
-            <div class="w-16 rounded-full bg-base-300">{picture}</div>
+            <div class="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-base-300">{picture}</div>
         </span>
     }
     .into_any()
@@ -423,18 +496,16 @@ fn face(
 /// The block is absent when there are no rows, and each value is a `rel="me"` link only
 /// when it is one: the mark says the instance verified a link, so a tick beside a sentence
 /// would be a claim about something the instance never checked.
-fn metadata(fields: Signal<Vec<ProfileField>>, emojis: Vec<CustomEmoji>) -> AnyView {
-    let emojis = StoredValue::new(emojis);
+fn metadata(fields: Signal<Vec<ProfileField>>, account: Signal<Account>) -> AnyView {
     view! {
         <Show when=move || !fields.get().is_empty()>
             <dl class="mt-2 flex flex-col gap-1 text-sm">
                 {move || {
+                    let emojis = account.with(|a| a.emojis.clone());
                     fields
                         .get()
                         .into_iter()
-                        .map(|field| {
-                            emojis.with_value(|emojis| metadata_row(field, emojis))
-                        })
+                        .map(|field| metadata_row(field, &emojis))
                         .collect_view()
                 }}
             </dl>
@@ -553,10 +624,10 @@ mod tests {
         Owner::new().with(|| {
             let statuses = Signal::derive(Vec::new);
             ProfilePage(ProfilePageProps {
-                account,
-                relationship: None,
+                account: Signal::stored(account),
+                relationship: Signal::stored(None),
                 statuses,
-                show_statuses: true,
+                show_statuses: Signal::stored(true),
                 tabs: None,
                 after: None,
                 card: None,
@@ -565,10 +636,11 @@ mod tests {
                 on_mute: None,
                 on_block: None,
                 on_avatar: None,
-                show_verbs: false,
+                show_verbs: Signal::stored(false),
                 fields: None,
-                owner: false,
+                owner: Signal::stored(false),
                 banners: None,
+                loading: Signal::stored(false),
             })
             .to_html()
         })
@@ -578,10 +650,10 @@ mod tests {
         Owner::new().with(|| {
             let statuses = Signal::derive(Vec::new);
             ProfilePage(ProfilePageProps {
-                account: account_with_picture(),
-                relationship: None,
+                account: Signal::stored(account_with_picture()),
+                relationship: Signal::stored(None),
                 statuses,
-                show_statuses: false,
+                show_statuses: Signal::stored(false),
                 tabs: None,
                 after: None,
                 card: None,
@@ -590,13 +662,50 @@ mod tests {
                 on_mute: None,
                 on_block: None,
                 on_avatar: None,
-                show_verbs: false,
+                show_verbs: Signal::stored(false),
                 fields: None,
-                owner: true,
+                owner: Signal::stored(true),
                 banners: None,
+                loading: Signal::stored(false),
             })
             .to_html()
         })
+    }
+
+    #[test]
+    fn loading_profile_reserves_banner_avatar_and_bio_placeholders() {
+        let mut account = account_with_picture();
+        account.header = String::new();
+        account.avatar = String::new();
+        account.note = String::new();
+        let html = Owner::new().with(|| {
+            let statuses = Signal::derive(Vec::new);
+            ProfilePage(ProfilePageProps {
+                account: Signal::stored(account),
+                relationship: Signal::stored(None),
+                statuses,
+                show_statuses: Signal::stored(false),
+                tabs: None,
+                after: None,
+                card: None,
+                age_of: None,
+                on_follow: None,
+                on_mute: None,
+                on_block: None,
+                on_avatar: None,
+                show_verbs: Signal::stored(false),
+                fields: None,
+                owner: Signal::stored(false),
+                banners: None,
+                loading: Signal::stored(true),
+            })
+            .to_html()
+        });
+        assert!(html.contains("data-profile-banner-placeholder"), "{html}");
+        assert!(html.contains("h-32 w-full"), "{html}");
+        assert!(html.contains("data-profile-bio-placeholder"), "{html}");
+        assert!(html.contains("h-16 w-16 shrink-0"), "{html}");
+        assert!(html.contains("tabular-nums"), "{html}");
     }
 
     fn account_with_picture() -> Account {
@@ -726,10 +835,10 @@ mod tests {
         Owner::new().with(|| {
             let statuses = Signal::derive(Vec::new);
             ProfilePage(ProfilePageProps {
-                account,
-                relationship: None,
+                account: Signal::stored(account),
+                relationship: Signal::stored(None),
                 statuses,
-                show_statuses: false,
+                show_statuses: Signal::stored(false),
                 tabs: None,
                 after: None,
                 card: None,
@@ -738,10 +847,11 @@ mod tests {
                 on_mute: None,
                 on_block: None,
                 on_avatar: None,
-                show_verbs: false,
+                show_verbs: Signal::stored(false),
                 fields: Some(Signal::derive(move || fields.clone())),
-                owner: false,
+                owner: Signal::stored(false),
                 banners: None,
+                loading: Signal::stored(false),
             })
             .to_html()
         })

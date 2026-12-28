@@ -36,6 +36,7 @@ pub fn AccountScreen(
     let card = StoredValue::new(card);
     let account = RwSignal::new(runtime.get_value().account(&id));
     let relationship = RwSignal::new(runtime.get_value().relationship(&id));
+    let relationship_failed = RwSignal::new(false);
     let account_loaded = RwSignal::new(account.get_untracked().is_some());
     let account_error = RwSignal::new(None::<String>);
     let profile_requested = RwSignal::new(false);
@@ -188,12 +189,16 @@ pub fn AccountScreen(
         let relationship_done =
             Callback::new(move |result: Result<Option<Relationship>, String>| {
                 alive.if_alive(|| match result {
-                    Ok(found) => relationship.set(found),
+                    Ok(found) => {
+                        relationship_failed.set(false);
+                        relationship.set(found);
+                    }
                     // A profile whose relationship could not be read has no verbs worth
                     // drawing: three dead buttons read as "this account cannot be acted
                     // on", which is a claim, and the wrong one. The reason is shown
                     // instead, and the header keeps only what is true.
                     Err(message) => {
+                        relationship_failed.set(true);
                         error.set(Some(message));
                     }
                 });
@@ -376,81 +381,102 @@ pub fn AccountScreen(
         );
     });
 
+    let show_failure =
+        Memo::new(move |_| account_error.get().is_some() && account.with(Option::is_none));
+    let profile_signal = Signal::derive(move || {
+        account.get().unwrap_or_else(|| {
+            let raw_id = page_id.get_value();
+            super::profile_state::rough_account(raw_id.clone(), raw_id.clone(), raw_id)
+        })
+    });
+    let show_statuses = Signal::derive(move || tab.get() == Tab::Posts);
+    let show_verbs = Signal::derive(move || {
+        (relationship.get().is_some()
+            || (runtime.get_value().session().is_some() && !relationship_failed.get()))
+            && !own_profile.get()
+    });
+    let loading_profile = Signal::derive(move || !account_loaded.get());
+    let tabs = StoredValue::new(tabs);
+    let after = StoredValue::new(after);
+    let current_id = move || {
+        account.with_untracked(|a| {
+            a.as_ref()
+                .map(|a| a.id.clone())
+                .unwrap_or_else(|| page_id.get_value())
+        })
+    };
+
     view! {
-        {move || {
-            if let Some(message) = account_error.get() {
-                if account.get().is_none() {
-                    return profile_failure(message, Some(retry_profile));
-                }
+        <Show
+            when=move || !show_failure.get()
+            fallback=move || {
+                profile_failure(
+                    account_error.get().unwrap_or_default(),
+                    Some(retry_profile),
+                )
             }
-            let profile = account.get().unwrap_or_else(|| {
-                let raw_id = page_id.get_value();
-                super::profile_state::rough_account(raw_id.clone(), raw_id.clone(), raw_id)
-            });
-            let id = profile.id.clone();
-            // The owner gets a door into Settings, where the account pictures are edited;
-            // nobody edits on the page itself.
-            let owner = own_profile.get();
-            view! {
-                <crate::profile::ProfilePage
-                    account=profile
-                    relationship=relationship.get()
-                    statuses=statuses_filtered
-                    show_statuses=tab.get() == Tab::Posts
-                    // Nobody follows, mutes or blocks themselves: the instance's answer
-                    // about a relationship with one's own account is not an offer to act.
-                    show_verbs=relationship.get().is_some() && !own_profile.get()
-                    tabs=tabs.clone()
-                    after=after.clone()
-                    card=card.get_value()
-                    age_of=age_of.get_value()
-                    on_follow=Callback::new({
-                        let id = id.clone();
-                        move |(_, on): (String, bool)| {
-                            toggle(
-                                &runtime.get_value(),
-                                Action::Follow { id: id.clone(), on },
-                                relationship,
-                                busy,
-                                error,
-                                alive,
-                            );
-                        }
-                    })
-                    on_mute=Callback::new({
-                        let id = id.clone();
-                        move |(_, on): (String, bool)| {
-                            toggle(
-                                &runtime.get_value(),
-                                Action::Mute { id: id.clone(), on },
-                                relationship,
-                                busy,
-                                error,
-                                alive,
-                            );
-                        }
-                    })
-                    on_block=Callback::new({
-                        let id = id.clone();
-                        move |(_, on): (String, bool)| {
-                            toggle(
-                                &runtime.get_value(),
-                                Action::Block { id: id.clone(), on },
-                                relationship,
-                                busy,
-                                error,
-                                alive,
-                            );
-                        }
-                    })
-                    fields=fields
-                    owner=owner
-                    banners=runtime.get_value().profile_banners()
-                    on_avatar=on_avatar
-                />
-            }
-            .into_any()
-        }}
+        >
+            <crate::profile::ProfilePage
+                account=profile_signal
+                relationship=relationship
+                statuses=statuses_filtered
+                show_statuses=show_statuses
+                // Nobody follows, mutes or blocks themselves: the instance's answer
+                // about a relationship with one's own account is not an offer to act.
+                // While a signed-in reader awaits the relationship answer for someone
+                // else, keep the fixed-height disabled placeholder row so the card
+                // does not jump when the buttons resolve.
+                show_verbs=show_verbs
+                tabs=tabs.get_value()
+                after=after.get_value()
+                card=card.get_value()
+                age_of=age_of.get_value()
+                on_follow=Callback::new(move |(_, on): (String, bool)| {
+                    toggle(
+                        &runtime.get_value(),
+                        Action::Follow {
+                            id: current_id(),
+                            on,
+                        },
+                        relationship,
+                        busy,
+                        error,
+                        alive,
+                    );
+                })
+                on_mute=Callback::new(move |(_, on): (String, bool)| {
+                    toggle(
+                        &runtime.get_value(),
+                        Action::Mute {
+                            id: current_id(),
+                            on,
+                        },
+                        relationship,
+                        busy,
+                        error,
+                        alive,
+                    );
+                })
+                on_block=Callback::new(move |(_, on): (String, bool)| {
+                    toggle(
+                        &runtime.get_value(),
+                        Action::Block {
+                            id: current_id(),
+                            on,
+                        },
+                        relationship,
+                        busy,
+                        error,
+                        alive,
+                    );
+                })
+                fields=fields
+                owner=own_profile
+                banners=runtime.get_value().profile_banners()
+                on_avatar=on_avatar
+                loading=loading_profile
+            />
+        </Show>
     }
 }
 

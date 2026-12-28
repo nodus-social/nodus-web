@@ -135,8 +135,8 @@ pub fn filter_and_sort(statuses: Vec<Status>, filter: PostFilter, sort: PostSort
     out
 }
 
-/// Filter & sort bar rendered above a profile's Posts list (gated on `mounted` for
-/// identical SSR/CSR first-paint hydration).
+/// Filter & sort bar rendered above a profile's Posts list on both SSR and CSR so the
+/// row reserves its height from the first paint with zero hydration shift.
 #[component]
 pub fn PostFilterBar(
     filter: RwSignal<PostFilter>,
@@ -144,36 +144,31 @@ pub fn PostFilterBar(
     total: Signal<usize>,
     shown: Signal<usize>,
 ) -> impl IntoView {
-    let mounted = RwSignal::new(false);
-    Effect::new(move |_| mounted.set(true));
-
     view! {
-        <Show when=move || mounted.get()>
-            <div class="flex flex-wrap items-center gap-2 rounded-box border border-base-300 bg-base-100 p-2">
-                <select
-                    class="select select-bordered select-sm"
-                    aria-label="Filter profile posts"
-                    prop:value=move || filter.get().as_str()
-                    on:change=move |ev| filter.set(PostFilter::from_str(&event_target_value(&ev)))
-                >
-                    {PostFilter::ALL.into_iter().map(|opt| {
-                        view! { <option value=opt.as_str()>{opt.label()}</option> }
-                    }).collect_view()}
-                </select>
-                <select
-                    class="select select-bordered select-sm"
-                    aria-label="Sort profile posts"
-                    prop:value=move || sort.get().as_str()
-                    on:change=move |ev| sort.set(PostSort::from_str(&event_target_value(&ev)))
-                >
-                    {PostSort::ALL.into_iter().map(|opt| {
-                        view! { <option value=opt.as_str()>{opt.label()}</option> }
-                    }).collect_view()}
-                </select>
-                <span class="ml-auto text-xs opacity-60">
-                    {move || format!("{} of {} loaded", shown.get(), total.get())}
-                </span>
-            </div>
-        </Show>
+        <div class="flex min-h-12 flex-wrap items-center gap-2 rounded-box border border-base-300 bg-base-100 p-2">
+            <select
+                class="select select-bordered select-sm"
+                aria-label="Filter profile posts"
+                prop:value=move || filter.get().as_str()
+                on:change=move |ev| filter.set(PostFilter::from_str(&event_target_value(&ev)))
+            >
+                {PostFilter::ALL.into_iter().map(|opt| {
+                    view! { <option value=opt.as_str()>{opt.label()}</option> }
+                }).collect_view()}
+            </select>
+            <select
+                class="select select-bordered select-sm"
+                aria-label="Sort profile posts"
+                prop:value=move || sort.get().as_str()
+                on:change=move |ev| sort.set(PostSort::from_str(&event_target_value(&ev)))
+            >
+                {PostSort::ALL.into_iter().map(|opt| {
+                    view! { <option value=opt.as_str()>{opt.label()}</option> }
+                }).collect_view()}
+            </select>
+            <span class="ml-auto text-xs opacity-60 tabular-nums">
+                {move || format!("{} of {} loaded", shown.get(), total.get())}
+            </span>
+        </div>
     }
 }

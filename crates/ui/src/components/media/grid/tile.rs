@@ -64,6 +64,7 @@ pub(super) fn MediaTile(
 
     let veil = veil(blurred);
     let placeholder = move || crate::blurhash::placeholder_style(&blurhash.get());
+    let (box_ratio, _) = signal(crate::media::style_for(media.meta_width, media.meta_height));
 
     view! {
         <li class="relative self-start overflow-hidden rounded-box">
@@ -86,11 +87,11 @@ pub(super) fn MediaTile(
                     }
                 >
                     <div
-                        class="relative w-full overflow-hidden rounded-box bg-base-300"
-                        style=placeholder
+                        class="relative max-h-[50rem] w-full overflow-hidden rounded-box bg-base-300"
+                        style=move || format!("{} {}", box_ratio.get(), placeholder())
                     >
                         <img
-                            class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
+                            class="mx-auto block h-full max-h-[50rem] w-full object-contain"
                             style=veil
                             src=move || source.get()
                             alt=move || description.get()
@@ -109,11 +110,11 @@ pub(super) fn MediaTile(
             </Show>
             <Show when=move || is_image && !interactive>
                 <div
-                    class="relative w-full overflow-hidden rounded-box bg-base-300"
-                    style=placeholder
+                    class="relative max-h-[50rem] w-full overflow-hidden rounded-box bg-base-300"
+                    style=move || format!("{} {}", box_ratio.get(), placeholder())
                 >
                     <img
-                        class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
+                        class="mx-auto block h-full max-h-[50rem] w-full object-contain"
                         style=veil
                         src=move || source.get()
                         alt=move || description.get()
@@ -131,7 +132,7 @@ pub(super) fn MediaTile(
             <Show when=move || plays && interactive && playing.get()>
                 <video
                     class="mx-auto block h-auto max-h-[50rem] w-full rounded-box bg-base-300 object-contain"
-                    style=move || format!("{} {}", placeholder(), veil)
+                    style=move || format!("{} {} {}", box_ratio.get(), placeholder(), veil)
                     controls
                     autoplay
                     playsinline
@@ -161,9 +162,11 @@ pub(super) fn MediaTile(
                 >
                     <img
                         class="mx-auto block h-auto max-h-[50rem] w-full rounded-box bg-base-300 object-contain"
-                        style=veil
+                        style=move || format!("{} {}", box_ratio.get(), veil)
                         src=move || source.get()
                         alt=move || description.get()
+                        width=move || width.get().map(|width| width.to_string()).unwrap_or_default()
+                        height=move || height.get().map(|height| height.to_string()).unwrap_or_default()
                         loading="lazy"
                         decoding="async"
                         referrerpolicy="no-referrer"
@@ -178,7 +181,7 @@ pub(super) fn MediaTile(
             <Show when=move || plays && !interactive>
                 <video
                     class="mx-auto block h-auto max-h-[50rem] w-full rounded-box bg-base-300 object-contain"
-                    style=move || format!("{} {}", placeholder(), veil)
+                    style=move || format!("{} {} {}", box_ratio.get(), placeholder(), veil)
                     controls
                     playsinline
                     preload="metadata"

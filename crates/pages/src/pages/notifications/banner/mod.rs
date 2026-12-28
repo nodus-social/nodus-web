@@ -58,7 +58,7 @@ pub fn RequestBanner(
                                 view! {
                                     <li class="flex items-center gap-2">
                                         <a class="avatar" href=href.clone()>
-                                            <div class="w-8 rounded-full bg-base-300">
+                                            <div class="h-8 w-8 shrink-0 overflow-hidden rounded-full bg-base-300">
                                                 <nodus_ui::picture::Picture
                                                     src=nodus_ui::picture::avatar(&account.avatar)
                                                     still=still

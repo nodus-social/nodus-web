@@ -223,6 +223,105 @@ pub fn painted_account(id: &str) -> Option<Account> {
     })
 }
 
+/// The account painted into an `/accounts/{id}` island, matched by handle.
+#[must_use]
+pub fn painted_account_by_handle(
+    host: &str,
+    name: &str,
+    local_host: Option<&str>,
+) -> Option<Account> {
+    let wanted_host = host.trim().to_ascii_lowercase();
+    let wanted_name = name.trim().trim_start_matches('@').to_ascii_lowercase();
+    if wanted_host.is_empty() || wanted_name.is_empty() {
+        return None;
+    }
+    let wanted_full = format!("{wanted_name}@{wanted_host}");
+    let local_matches = local_host.is_some_and(|mine| {
+        mine.trim()
+            .trim_start_matches("https://")
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .eq_ignore_ascii_case(&wanted_host)
+    });
+    PAINTED.with(|painted| {
+        let painted = painted.borrow();
+        let island = painted.as_ref()?;
+        if island.kind != "account" {
+            return None;
+        }
+        let candidate = island.account.as_ref()?;
+        let norm = candidate
+            .acct
+            .trim()
+            .trim_start_matches('@')
+            .to_ascii_lowercase();
+        if norm == wanted_full || (local_matches && !norm.contains('@') && norm == wanted_name) {
+            let mut account = candidate.clone();
+            nodus_ui::html::sanitize_account(&mut account);
+            return Some(account);
+        }
+        None
+    })
+}
+
+/// A status painted into a `/status/{id}` island (or embedded in it as a quote/boost).
+#[must_use]
+pub fn painted_status(id: &str) -> Option<Status> {
+    let trimmed = id.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let matches = |s: &Status| -> bool {
+        s.id == trimmed
+            || s.url
+                .as_deref()
+                .is_some_and(|u| u.trim_end_matches('/').ends_with(&format!("/{trimmed}")))
+    };
+    let find_in = |root: &Status| -> Option<Status> {
+        if matches(root) {
+            return Some(root.clone());
+        }
+        if let Some(reblog) = root.reblog.as_deref() {
+            if matches(reblog) {
+                return Some(reblog.clone());
+            }
+            if let Some(quote) = reblog.quote.as_deref() {
+                if matches(quote) {
+                    return Some(quote.clone());
+                }
+            }
+        }
+        if let Some(quote) = root.quote.as_deref() {
+            if matches(quote) {
+                return Some(quote.clone());
+            }
+        }
+        None
+    };
+    PAINTED.with(|painted| {
+        let painted = painted.borrow();
+        let island = painted.as_ref()?;
+        let mut found = island
+            .status
+            .as_ref()
+            .and_then(find_in)
+            .or_else(|| island.statuses.iter().find_map(find_in))
+            .or_else(|| {
+                island.context.as_ref().and_then(|ctx| {
+                    ctx.ancestors
+                        .iter()
+                        .chain(ctx.descendants.iter())
+                        .find_map(find_in)
+                })
+            })?;
+        nodus_ui::html::sanitize_status(&mut found);
+        Some(found)
+    })
+}
+
 /// The relationship painted into an `/accounts/{id}` island, when this document painted `id`.
 ///
 /// The profile effect asks the runtime for the account and the relationship; answering both

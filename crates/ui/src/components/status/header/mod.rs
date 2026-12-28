@@ -58,7 +58,7 @@ pub fn StatusHeader(
                 href=author_path.clone()
                 on:click=move |event| follow_click(&event, author, on_navigate)
             >
-                <div class="w-10 rounded-full bg-base-300">
+                <div class="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-base-300">
                     <crate::picture::Picture
                         src=avatar
                         still=still

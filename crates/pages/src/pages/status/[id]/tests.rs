@@ -71,8 +71,8 @@ fn status(id: &str, content: &str, emojis: Vec<CustomEmoji>) -> Status {
 fn render_thread(focused: Status) -> String {
     Owner::new().with(|| {
         ThreadPage(ThreadPageProps {
-            ancestors: Vec::new(),
-            focused,
+            ancestors: Signal::derive(Vec::new),
+            focused: Signal::derive(move || focused.clone()),
             replies: Signal::derive(Vec::new),
             card: None,
             age_of: None,
