@@ -20,6 +20,9 @@ use crate::App;
 const MAX_TEXT_CHARS: usize = 10_000;
 /// The longest content warning this host hands to the translation provider.
 const MAX_SPOILER_CHARS: usize = 500;
+/// Number of beam-search alternatives requested from LibreTranslate to recover from
+/// short-hypothesis truncation (notably on CJK segments containing ASCII tokens).
+const TRANSLATE_ALTERNATIVES: usize = 3;
 
 #[derive(Debug, Deserialize)]
 pub struct TranslateRequest {
@@ -45,16 +48,52 @@ pub struct TranslateResponse {
 }
 
 #[derive(Debug, Deserialize)]
-struct ProviderResponse {
+struct BatchProviderResponse {
     #[serde(rename = "translatedText")]
-    translated_text: String,
-    #[serde(rename = "detectedLanguage")]
-    detected_language: Option<DetectedLanguage>,
+    translated_text: Vec<String>,
+    #[serde(default)]
+    alternatives: Vec<Vec<String>>,
+    #[serde(rename = "detectedLanguage", default)]
+    detected_language: Option<DetectedLanguageField>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum DetectedLanguageField {
+    Many(Vec<DetectedLanguage>),
+    One(DetectedLanguage),
 }
 
 #[derive(Debug, Deserialize)]
 struct DetectedLanguage {
     language: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Piece {
+    Literal { text: String, is_markup: bool },
+    Text(String),
+}
+
+enum SubSeg {
+    Segment(usize),
+    Static(String),
+}
+
+enum CompiledPiece {
+    Literal {
+        text: String,
+    },
+    Text {
+        leading_ws: String,
+        subs: Vec<SubSeg>,
+        trailing_ws: String,
+    },
+}
+
+struct CompiledFragment {
+    pieces: Vec<CompiledPiece>,
+    segments: Vec<String>,
 }
 
 /// Translate one status fragment and its warning.
@@ -126,7 +165,7 @@ pub async fn translate(
     }
 
     let client = match reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
+        .timeout(std::time::Duration::from_secs(20))
         .build()
     {
         Ok(client) => client,
@@ -139,45 +178,47 @@ pub async fn translate(
         }
     };
 
-    let (protected_text, emojis) = protect_shortcodes(text);
-    let effective_source = if source == "auto" {
-        detect_language(&client, endpoint, &protected_text)
+    let parse_html = text.contains('<');
+    let body_compiled = compile_fragment(text, parse_html);
+    let effective_source = if source == "auto" && !body_compiled.segments.is_empty() {
+        let plain = body_compiled.segments.join(" ");
+        detect_language(&client, endpoint, &plain)
             .await
             .unwrap_or_else(|| "auto".to_owned())
     } else {
         source.to_owned()
     };
 
-    let (content, detected_language) =
-        match call(&client, endpoint, &protected_text, &effective_source, target, "html").await {
-            Ok((translated, detected)) => {
-                let restored = restore_shortcodes(&translated, &emojis);
-                let html = if restored.contains('<') {
-                    restored
-                } else {
-                    plain_html(&restored)
-                };
-                (
-                    html::body(&html),
-                    detected.or_else(|| (effective_source != "auto").then_some(effective_source.clone())),
-                )
-            }
-            Err(message) => return error(StatusCode::BAD_GATEWAY, &message),
-        };
+    let (content, detected_language) = match translate_compiled(
+        &client,
+        endpoint,
+        body_compiled,
+        &effective_source,
+        target,
+        parse_html,
+    )
+    .await
+    {
+        Ok((translated, detected)) => {
+            let html = if parse_html {
+                translated
+            } else {
+                plain_html(&translated)
+            };
+            (
+                html::body(&html),
+                detected.or_else(|| (effective_source != "auto").then_some(effective_source.clone())),
+            )
+        }
+        Err(message) => return error(StatusCode::BAD_GATEWAY, &message),
+    };
+
     let spoiler = match spoiler {
         Some(spoiler) => {
-            let (protected_spoiler, spoiler_emojis) = protect_shortcodes(spoiler);
-            match call(
-                &client,
-                endpoint,
-                &protected_spoiler,
-                &effective_source,
-                target,
-                "text",
-            )
-            .await
+            match translate_fragment(&client, endpoint, spoiler, &effective_source, target, false)
+                .await
             {
-                Ok((translated, _)) => Some(restore_shortcodes(&translated, &spoiler_emojis)),
+                Ok((translated, _)) => Some(translated),
                 Err(_) => Some(spoiler.to_owned()),
             }
         }
@@ -194,56 +235,564 @@ pub async fn translate(
     Json(response_body).into_response()
 }
 
-async fn call(
+async fn translate_fragment(
     client: &reqwest::Client,
     endpoint: &str,
-    text: &str,
+    input: &str,
     source: &str,
     target: &str,
-    format: &str,
+    parse_html: bool,
 ) -> Result<(String, Option<String>), String> {
+    let compiled = compile_fragment(input, parse_html);
+    translate_compiled(client, endpoint, compiled, source, target, parse_html).await
+}
+
+async fn translate_compiled(
+    client: &reqwest::Client,
+    endpoint: &str,
+    compiled: CompiledFragment,
+    source: &str,
+    target: &str,
+    parse_html: bool,
+) -> Result<(String, Option<String>), String> {
+    if compiled.segments.is_empty() {
+        let assembled = reassemble(&compiled.pieces, &[], parse_html);
+        return Ok((assembled, (source != "auto").then_some(source.to_owned())));
+    }
+
+    let (primaries, alternatives, detected) =
+        call_batch(client, endpoint, &compiled.segments, source, target).await?;
+
+    let mut chosen: Vec<String> = compiled
+        .segments
+        .iter()
+        .enumerate()
+        .map(|(i, src)| {
+            let alts = alternatives.get(i).map(Vec::as_slice).unwrap_or(&[]);
+            pick_best_candidate(src, &primaries[i], alts)
+        })
+        .collect();
+
+    // Second-pass fallback for stubborn CJK segments with a leading ASCII token where even
+    // all beam alternatives dropped the CJK tail (e.g. "FOOBAR新刊サンプルです！" -> "FOOBAR").
+    let mut retries: Vec<(usize, String, String)> = Vec::new();
+    for (i, src) in compiled.segments.iter().enumerate() {
+        if src.chars().filter(|&c| is_cjk_char(c)).count() >= 4
+            && let Some((prefix, tail)) = split_leading_ascii_token(src)
+            && weighted_len(&chosen[i]) <= prefix.chars().count() + 2
+        {
+            retries.push((i, prefix.to_owned(), tail.to_owned()));
+        }
+    }
+    if !retries.is_empty() {
+        let tails: Vec<String> = retries.iter().map(|(_, _, tail)| tail.clone()).collect();
+        if let Ok((retry_primaries, retry_alts, _)) =
+            call_batch(client, endpoint, &tails, source, target).await
+        {
+            for (r_idx, (seg_idx, prefix, tail)) in retries.into_iter().enumerate() {
+                let alts = retry_alts.get(r_idx).map(Vec::as_slice).unwrap_or(&[]);
+                let translated_tail = pick_best_candidate(&tail, &retry_primaries[r_idx], alts);
+                let translated_tail = translated_tail.trim();
+                if !translated_tail.is_empty() {
+                    chosen[seg_idx] = format!("{prefix} {translated_tail}");
+                }
+            }
+        }
+    }
+
+    Ok((reassemble(&compiled.pieces, &chosen, parse_html), detected))
+}
+
+async fn call_batch(
+    client: &reqwest::Client,
+    endpoint: &str,
+    segments: &[String],
+    source: &str,
+    target: &str,
+) -> Result<(Vec<String>, Vec<Vec<String>>, Option<String>), String> {
     let mut body = json!({
-        "q": text,
+        "q": segments,
         "source": source,
         "target": target,
-        "format": format,
+        "format": "text",
+        "alternatives": TRANSLATE_ALTERNATIVES,
     });
     if let Ok(key) = std::env::var("NODUS_TRANSLATE_API_KEY")
         && !key.trim().is_empty()
     {
         body["api_key"] = json!(key);
     }
-    let response = client.post(endpoint).json(&body).send().await.map_err(|error| {
-        tracing::warn!(%error, "translation upstream request failed");
-        "The translation service is temporarily unavailable.".to_owned()
-    })?;
+    let response = client
+        .post(endpoint)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| {
+            tracing::warn!(%error, "translation upstream request failed");
+            "The translation service is temporarily unavailable.".to_owned()
+        })?;
     if !response.status().is_success() {
         return Err(format!(
             "The translation service rejected the request ({}).",
             response.status()
         ));
     }
-    let answer: ProviderResponse = response
+    let answer: BatchProviderResponse = response
         .json()
         .await
         .map_err(|error| format!("The translation service sent an unreadable answer: {error}"))?;
-    if answer.translated_text.trim().is_empty() {
-        return Err("The translation service returned an empty translation.".to_owned());
+    if answer.translated_text.len() != segments.len() {
+        return Err(format!(
+            "The translation service returned {} segments for {} inputs.",
+            answer.translated_text.len(),
+            segments.len()
+        ));
     }
-    Ok((
-        answer.translated_text.trim().to_owned(),
-        answer
-            .detected_language
-            .map(|detected| detected.language)
-            .filter(|language| !language.trim().is_empty()),
-    ))
+    let detected = match answer.detected_language {
+        Some(DetectedLanguageField::One(d)) => Some(d.language).filter(|l| !l.trim().is_empty()),
+        Some(DetectedLanguageField::Many(list)) => list
+            .into_iter()
+            .map(|d| d.language)
+            .find(|l| !l.trim().is_empty()),
+        None => None,
+    };
+    Ok((answer.translated_text, answer.alternatives, detected))
+}
+
+fn compile_fragment(input: &str, parse_html: bool) -> CompiledFragment {
+    let raw_pieces = tokenize_pieces(input, parse_html);
+    let mut pieces = Vec::with_capacity(raw_pieces.len());
+    let mut segments = Vec::new();
+
+    for piece in raw_pieces {
+        match piece {
+            Piece::Literal { text, .. } => {
+                pieces.push(CompiledPiece::Literal { text });
+            }
+            Piece::Text(raw) => {
+                let decoded = if parse_html {
+                    decode_html_entities(&raw)
+                } else {
+                    raw
+                };
+                let leading_end = decoded
+                    .char_indices()
+                    .find(|(_, ch)| !ch.is_whitespace())
+                    .map(|(idx, _)| idx)
+                    .unwrap_or(decoded.len());
+                if leading_end == decoded.len() {
+                    pieces.push(CompiledPiece::Text {
+                        leading_ws: decoded,
+                        subs: Vec::new(),
+                        trailing_ws: String::new(),
+                    });
+                    continue;
+                }
+                let trailing_start = decoded
+                    .char_indices()
+                    .rev()
+                    .find(|(_, ch)| !ch.is_whitespace())
+                    .map(|(idx, ch)| idx + ch.len_utf8())
+                    .unwrap_or(leading_end);
+                let leading_ws = decoded[..leading_end].to_owned();
+                let core = &decoded[leading_end..trailing_start];
+                let trailing_ws = decoded[trailing_start..].to_owned();
+
+                let mut subs = Vec::new();
+                for sub in split_cjk_sentences(core) {
+                    if sub.is_empty() {
+                        continue;
+                    }
+                    if sub.chars().any(char::is_alphabetic) {
+                        let idx = segments.len();
+                        segments.push(sub.to_owned());
+                        subs.push(SubSeg::Segment(idx));
+                    } else {
+                        subs.push(SubSeg::Static(sub.to_owned()));
+                    }
+                }
+                pieces.push(CompiledPiece::Text {
+                    leading_ws,
+                    subs,
+                    trailing_ws,
+                });
+            }
+        }
+    }
+
+    CompiledFragment { pieces, segments }
+}
+
+fn reassemble(pieces: &[CompiledPiece], chosen: &[String], parse_html: bool) -> String {
+    let mut out = String::new();
+    for piece in pieces {
+        match piece {
+            CompiledPiece::Literal { text, .. } => {
+                out.push_str(text);
+            }
+            CompiledPiece::Text {
+                leading_ws,
+                subs,
+                trailing_ws,
+            } => {
+                let mut core = String::new();
+                for sub in subs {
+                    let part = match sub {
+                        SubSeg::Segment(idx) => chosen.get(*idx).map(String::as_str).unwrap_or(""),
+                        SubSeg::Static(s) => s.as_str(),
+                    };
+                    if part.is_empty() {
+                        continue;
+                    }
+                    if !core.is_empty()
+                        && !core.ends_with(char::is_whitespace)
+                        && !part.starts_with(char::is_whitespace)
+                    {
+                        core.push(' ');
+                    }
+                    core.push_str(part);
+                }
+                let joined = format!("{leading_ws}{core}{trailing_ws}");
+                if parse_html {
+                    out.push_str(&escape_html_text(&joined));
+                } else {
+                    out.push_str(&joined);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Tokenizes HTML or plain text into preserved literals (`<a>...</a>`, HTML tags,
+/// newlines in plain text mode, bare URLs, `:shortcode:` emojis, bare `@mentions`/`#hashtags`)
+/// and translatable text runs.
+fn tokenize_pieces(input: &str, parse_html: bool) -> Vec<Piece> {
+    let bytes = input.as_bytes();
+    let mut pieces = Vec::new();
+    let mut buf = String::new();
+    let mut i = 0;
+
+    let flush_buf = |buf: &mut String, pieces: &mut Vec<Piece>| {
+        if !buf.is_empty() {
+            pieces.push(Piece::Text(std::mem::take(buf)));
+        }
+    };
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if parse_html && b == b'<' {
+            let rest = &input[i..];
+            let is_anchor = rest.len() >= 2
+                && rest.as_bytes()[1].eq_ignore_ascii_case(&b'a')
+                && rest
+                    .as_bytes()
+                    .get(2)
+                    .is_some_and(|c| c.is_ascii_whitespace() || *c == b'>');
+            if is_anchor
+                && let Some(close_rel) = find_ascii_case_insensitive(rest, "</a>")
+            {
+                let end = i + close_rel + 4;
+                flush_buf(&mut buf, &mut pieces);
+                pieces.push(Piece::Literal {
+                    text: input[i..end].to_owned(),
+                    is_markup: true,
+                });
+                i = end;
+                continue;
+            }
+            if let Some(gt_rel) = rest.find('>') {
+                let end = i + gt_rel + 1;
+                flush_buf(&mut buf, &mut pieces);
+                pieces.push(Piece::Literal {
+                    text: input[i..end].to_owned(),
+                    is_markup: true,
+                });
+                i = end;
+                continue;
+            }
+        }
+        if !parse_html && b == b'\n' {
+            flush_buf(&mut buf, &mut pieces);
+            pieces.push(Piece::Literal {
+                text: "\n".to_owned(),
+                is_markup: false,
+            });
+            i += 1;
+            continue;
+        }
+        if input[i..].starts_with("https://") || input[i..].starts_with("http://") {
+            let mut end = i;
+            while end < bytes.len()
+                && !bytes[end].is_ascii_whitespace()
+                && !matches!(bytes[end], b'<' | b'>' | b'"' | b'\'')
+            {
+                end += 1;
+            }
+            while end > i
+                && matches!(
+                    bytes[end - 1],
+                    b'.' | b',' | b';' | b':' | b'!' | b'?' | b')'
+                )
+            {
+                end -= 1;
+            }
+            if end > i + 8 {
+                flush_buf(&mut buf, &mut pieces);
+                pieces.push(Piece::Literal {
+                    text: input[i..end].to_owned(),
+                    is_markup: false,
+                });
+                i = end;
+                continue;
+            }
+        }
+        if b == b':' {
+            let start = i + 1;
+            let mut end = start;
+            while end < bytes.len()
+                && (bytes[end].is_ascii_alphanumeric()
+                    || matches!(bytes[end], b'_' | b'-' | b'+'))
+            {
+                end += 1;
+            }
+            if end > start && end < bytes.len() && bytes[end] == b':' {
+                flush_buf(&mut buf, &mut pieces);
+                pieces.push(Piece::Literal {
+                    text: input[i..=end].to_owned(),
+                    is_markup: false,
+                });
+                i = end + 1;
+                continue;
+            }
+        }
+        if matches!(b, b'@' | b'#')
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+            && !(b == b'#' && i > 0 && bytes[i - 1] == b'&')
+        {
+            let start = i + 1;
+            let mut end = start;
+            while end < bytes.len()
+                && (bytes[end].is_ascii_alphanumeric()
+                    || matches!(bytes[end], b'_' | b'-' | b'.' | b'@'))
+            {
+                end += 1;
+            }
+            if end > start {
+                flush_buf(&mut buf, &mut pieces);
+                pieces.push(Piece::Literal {
+                    text: input[i..end].to_owned(),
+                    is_markup: false,
+                });
+                i = end;
+                continue;
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        buf.push(ch);
+        i += ch.len_utf8();
+    }
+    flush_buf(&mut buf, &mut pieces);
+    pieces
+}
+
+fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() || n.len() > h.len() {
+        return None;
+    }
+    h.windows(n.len()).position(|w| w.eq_ignore_ascii_case(n))
+}
+
+fn decode_html_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < s.len() {
+        let rest = &s[i..];
+        if let Some(after) = rest.strip_prefix("&amp;") {
+            out.push('&');
+            i = s.len() - after.len();
+        } else if let Some(after) = rest.strip_prefix("&lt;") {
+            out.push('<');
+            i = s.len() - after.len();
+        } else if let Some(after) = rest.strip_prefix("&gt;") {
+            out.push('>');
+            i = s.len() - after.len();
+        } else if let Some(after) = rest.strip_prefix("&quot;") {
+            out.push('"');
+            i = s.len() - after.len();
+        } else if let Some(after) = rest.strip_prefix("&#39;") {
+            out.push('\'');
+            i = s.len() - after.len();
+        } else if let Some(after) = rest.strip_prefix("&apos;") {
+            out.push('\'');
+            i = s.len() - after.len();
+        } else if rest.len() >= 6 && rest.as_bytes()[..6].eq_ignore_ascii_case(b"&#x27;") {
+            out.push('\'');
+            i += 6;
+        } else if let Some(after) = rest.strip_prefix("&nbsp;") {
+            out.push(' ');
+            i = s.len() - after.len();
+        } else {
+            let ch = rest.chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+fn escape_html_text(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Splits text after runs of full-width CJK sentence terminators (`。`, `！`, `？`) when
+/// bracket/quote nesting depth is 0.
+fn split_cjk_sentences(s: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth: usize = 0;
+    let mut start = 0;
+    let mut i = 0;
+
+    while i < s.len() {
+        let ch = s[i..].chars().next().unwrap();
+        let next = i + ch.len_utf8();
+        match ch {
+            '「' | '『' | '（' | '(' | '【' | '《' => {
+                depth += 1;
+                i = next;
+            }
+            '」' | '』' | '）' | ')' | '】' | '》' => {
+                depth = depth.saturating_sub(1);
+                i = next;
+            }
+            '。' | '！' | '？' if depth == 0 => {
+                let mut end = next;
+                while end < s.len() {
+                    let c2 = s[end..].chars().next().unwrap();
+                    if matches!(c2, '。' | '！' | '？') {
+                        end += c2.len_utf8();
+                    } else {
+                        break;
+                    }
+                }
+                let piece = s[start..end].trim();
+                if !piece.is_empty() {
+                    out.push(piece);
+                }
+                start = end;
+                i = end;
+            }
+            _ => {
+                i = next;
+            }
+        }
+    }
+
+    let tail = s[start..].trim();
+    if !tail.is_empty() {
+        out.push(tail);
+    }
+    out
+}
+
+fn is_cjk_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{3040}'..='\u{30FF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{AC00}'..='\u{D7AF}'
+    )
+}
+
+fn weighted_len(s: &str) -> usize {
+    s.chars().map(|c| if is_cjk_char(c) { 2 } else { 1 }).sum()
+}
+
+fn is_suspiciously_short(src: &str, translated: &str) -> bool {
+    let src_t = src.trim();
+    let out_t = translated.trim();
+    let cjk = src_t.chars().filter(|&c| is_cjk_char(c)).count();
+    let src_w = weighted_len(src_t);
+    let out_w = weighted_len(out_t);
+    if cjk >= 3 {
+        out_w * 10 < src_w * 7
+    } else if src_t.chars().count() >= 12 {
+        out_w * 2 < src_w
+    } else {
+        false
+    }
+}
+
+fn is_sane_candidate(src: &str, cand: &str) -> bool {
+    let c = cand.trim();
+    if c.is_empty() || c.chars().count() > (src.chars().count() * 5).max(80) {
+        return false;
+    }
+    let words: Vec<String> = c.split_whitespace().map(|w| w.to_lowercase()).collect();
+    if words.len() >= 8 {
+        let unique: std::collections::HashSet<&str> = words.iter().map(String::as_str).collect();
+        if unique.len() * 2 < words.len() {
+            return false;
+        }
+    }
+    if words
+        .windows(3)
+        .any(|w| w[0] == w[1] && w[1] == w[2])
+    {
+        return false;
+    }
+    true
+}
+
+fn pick_best_candidate(src: &str, primary: &str, alts: &[String]) -> String {
+    let primary_t = primary.trim();
+    if !is_suspiciously_short(src, primary_t) || alts.is_empty() {
+        return primary_t.to_owned();
+    }
+    let mut best = primary_t;
+    let mut best_score = weighted_len(primary_t);
+    for alt in alts {
+        let a = alt.trim();
+        if !is_sane_candidate(src, a) {
+            continue;
+        }
+        let score = weighted_len(a);
+        if score > best_score {
+            best = a;
+            best_score = score;
+        }
+    }
+    best.to_owned()
+}
+
+fn split_leading_ascii_token(src: &str) -> Option<(&str, &str)> {
+    let trimmed = src.trim();
+    let end = trimmed
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        .count();
+    if end == 0 {
+        return None;
+    }
+    let prefix = &trimmed[..end];
+    if !prefix.bytes().any(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    let tail = trimmed[end..].trim();
+    if tail.chars().filter(|&c| is_cjk_char(c)).count() >= 4 {
+        Some((prefix, tail))
+    } else {
+        None
+    }
 }
 
 fn plain_html(text: &str) -> String {
-    let escaped = text
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
+    let escaped = escape_html_text(text);
     format!("<p>{}</p>", escaped.replace('\n', "<br>"))
 }
 
@@ -307,165 +856,16 @@ fn cache_put(key: String, value: TranslateResponse) {
     let now = std::time::Instant::now();
     if guard.len() >= CACHE_MAX_ENTRIES {
         guard.retain(|_, (inserted_at, _)| now.duration_since(*inserted_at) < CACHE_TTL);
-        if guard.len() >= CACHE_MAX_ENTRIES {
-            if let Some(oldest_key) = guard
+        if guard.len() >= CACHE_MAX_ENTRIES
+            && let Some(oldest_key) = guard
                 .iter()
                 .min_by_key(|(_, (t, _))| *t)
                 .map(|(k, _)| k.clone())
-            {
-                guard.remove(&oldest_key);
-            }
+        {
+            guard.remove(&oldest_key);
         }
     }
     guard.insert(key, (now, value));
-}
-
-/// Replaces `<a ...>...</a>` (links, mentions, hashtags), bare `@mentions`, `#hashtags`,
-/// and `:shortcode:` custom emoji tokens with `<span translate="no">NDE{i}Z</span>`
-/// placeholders so LibreTranslate never translates, splits, or corrupts semantic markup.
-fn protect_shortcodes(input: &str) -> (String, Vec<String>) {
-    let bytes = input.as_bytes();
-    let mut out = String::with_capacity(input.len());
-    let mut tokens = Vec::new();
-    let mut i = 0;
-    let mut in_tag = false;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if !in_tag && b == b'<' {
-            let rest = &input[i..];
-            let is_anchor = rest.len() >= 2
-                && rest.as_bytes()[1].eq_ignore_ascii_case(&b'a')
-                && rest
-                    .as_bytes()
-                    .get(2)
-                    .is_some_and(|c| c.is_ascii_whitespace() || *c == b'>');
-            if is_anchor {
-                if let Some(close_rel) = find_ascii_case_insensitive(rest, "</a>") {
-                    let end = i + close_rel + 4;
-                    let idx = tokens.len();
-                    tokens.push(input[i..end].to_owned());
-                    out.push_str(&format!("<span translate=\"no\">NDE{idx}Z</span>"));
-                    i = end;
-                    continue;
-                }
-            }
-            in_tag = true;
-            out.push('<');
-            i += 1;
-            continue;
-        }
-        if b == b'>' {
-            in_tag = false;
-            out.push('>');
-            i += 1;
-            continue;
-        }
-        if !in_tag && (input[i..].starts_with("https://") || input[i..].starts_with("http://")) {
-            let mut end = i;
-            while end < bytes.len()
-                && !bytes[end].is_ascii_whitespace()
-                && !matches!(bytes[end], b'<' | b'>' | b'"' | b'\'')
-            {
-                end += 1;
-            }
-            while end > i && matches!(bytes[end - 1], b'.' | b',' | b';' | b':' | b'!' | b'?' | b')') {
-                end -= 1;
-            }
-            if end > i + 8 {
-                let idx = tokens.len();
-                tokens.push(input[i..end].to_owned());
-                out.push_str(&format!("<span translate=\"no\">NDE{idx}Z</span>"));
-                i = end;
-                continue;
-            }
-        }
-        if !in_tag && b == b':' {
-            let start = i + 1;
-            let mut end = start;
-            while end < bytes.len()
-                && (bytes[end].is_ascii_alphanumeric()
-                    || matches!(bytes[end], b'_' | b'-' | b'+'))
-            {
-                end += 1;
-            }
-            if end > start && end < bytes.len() && bytes[end] == b':' {
-                let token = &input[i..=end];
-                let idx = tokens.len();
-                tokens.push(token.to_owned());
-                out.push_str(&format!("<span translate=\"no\">NDE{idx}Z</span>"));
-                i = end + 1;
-                continue;
-            }
-        }
-        if !in_tag
-            && matches!(b, b'@' | b'#')
-            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
-        {
-            let start = i + 1;
-            let mut end = start;
-            while end < bytes.len()
-                && (bytes[end].is_ascii_alphanumeric()
-                    || matches!(bytes[end], b'_' | b'-' | b'.' | b'@'))
-            {
-                end += 1;
-            }
-            if end > start {
-                let token = &input[i..end];
-                let idx = tokens.len();
-                tokens.push(token.to_owned());
-                out.push_str(&format!("<span translate=\"no\">NDE{idx}Z</span>"));
-                i = end;
-                continue;
-            }
-        }
-        let ch = input[i..].chars().next().unwrap();
-        out.push(ch);
-        i += ch.len_utf8();
-    }
-    (out, tokens)
-}
-
-fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
-    let h = haystack.as_bytes();
-    let n = needle.as_bytes();
-    if n.is_empty() || n.len() > h.len() {
-        return None;
-    }
-    h.windows(n.len())
-        .position(|w| w.eq_ignore_ascii_case(n))
-}
-
-fn restore_shortcodes(input: &str, emojis: &[String]) -> String {
-    let mut out = input.to_owned();
-    for (idx, token) in emojis.iter().enumerate() {
-        let wrapped = format!("<span translate=\"no\">NDE{idx}Z</span>");
-        out = out.replace(&wrapped, token);
-        let bare = format!("NDE{idx}Z");
-        out = out.replace(&bare, token);
-    }
-    out
-}
-
-/// Strips HTML tags and emoji placeholders so `/detect` sees only natural language text
-/// rather than English HTML tags/URLs.
-fn strip_html_for_detect(html: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut in_tag = false;
-    for ch in html.chars() {
-        match ch {
-            '<' => {
-                in_tag = true;
-                out.push(' ');
-            }
-            '>' => in_tag = false,
-            _ if !in_tag => out.push(ch),
-            _ => {}
-        }
-    }
-    out.split_whitespace()
-        .filter(|w| !w.starts_with("http://") && !w.starts_with("https://") && !w.starts_with("NDE"))
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 #[derive(Deserialize)]
@@ -475,8 +875,11 @@ struct DetectEntry {
     confidence: f64,
 }
 
-async fn detect_language(client: &reqwest::Client, translate_url: &str, html: &str) -> Option<String> {
-    let plain = strip_html_for_detect(html);
+async fn detect_language(
+    client: &reqwest::Client,
+    translate_url: &str,
+    plain: &str,
+) -> Option<String> {
     if plain.trim().is_empty() {
         return None;
     }
