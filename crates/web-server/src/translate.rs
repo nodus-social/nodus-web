@@ -172,12 +172,10 @@ async fn call(
     {
         body["api_key"] = json!(key);
     }
-    let response = client
-        .post(endpoint)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|error| format!("The translation service did not answer: {error}"))?;
+    let response = client.post(endpoint).json(&body).send().await.map_err(|error| {
+        tracing::warn!(%error, "translation upstream request failed");
+        "The translation service is temporarily unavailable.".to_owned()
+    })?;
     if !response.status().is_success() {
         return Err(format!(
             "The translation service rejected the request ({}).",
