@@ -1,21 +1,11 @@
-# Builds the Nodus web image and publishes it to GHCR.
+# Two-phase build of the Nodus web image and publish to GHCR.
 #
-# The web repository is one third of the Cargo graph the image compiles:
-# the workspace reaches sdk/ by path and nodus-web-server reaches
-# nodus-backend/crates/transport by path, so the build context is a
-# superproject-shaped checkout with web/, sdk/ and nodus-backend/ side by
-# side. The Dockerfile lives in this repository as web/Dockerfile, and
-# web/Dockerfile.dockerignore trims the context.
+# Phase one (`build`) compiles `nodus-web-server` and the precompressed trunk
+# bundle inside `rust:1.100.1-bookworm` using `Swatinem/rust-cache` so
+# incremental pushes reuse compiled dependencies and `target/`.
 #
-# Pull requests build the image but do not log in or push. Only runs on main or
-# v* tags (push or workflow_dispatch) publish; a dispatch on any other ref builds
-# without credentials. `latest` moves only on the default branch.
-#
-# The image is built for linux/amd64 only: the pinned prebuilt tools (trunk,
-# binaryen, @tailwindcss/oxide) are x86_64 releases.
-#
-# The Dockerfile's cache mounts speed up local warm builds, but GitHub-hosted CI
-# runs compile cold — BuildKit's GHA cache exports layers, not cache mounts.
+# Phase two (`image`) layers the runtime image from `Dockerfile.runtime` over
+# the uploaded artifacts (`--build-context artifacts=...`).
 
 name: docker
 
@@ -28,42 +18,157 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: docker-${{ github.ref }}
-  # Cancel superseded PR builds, but never a main or tag publish.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  image:
-    name: build and publish image
+  build:
+    name: build web artifacts
     runs-on: ubuntu-24.04
+    container: rust:1.100.1-bookworm
     timeout-minutes: 60
+    env:
+      TRUNK_VERSION: '0.21.14'
+      WASM_OPT_VERSION: version_123
+      TRUNK_TOOLS_WASM_OPT_VERSION: version_123
     steps:
       - name: checkout web
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           path: web
+          persist-credentials: false
 
       - name: checkout sdk
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           repository: nodus-social/nodus-sdk
           path: sdk
+          persist-credentials: false
 
       - name: checkout nodus-backend
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           repository: nodus-social/nodus-backend
           path: nodus-backend
+          persist-credentials: false
+
+      - name: pin active Rust toolchain and add wasm32 target
+        run: |
+          toolchain="$(rustup show active-toolchain | awk '{print $1}')"
+          printf 'RUSTUP_TOOLCHAIN=%s\n' "$toolchain" >> "$GITHUB_ENV"
+          printf 'RUSTUP_TOOLCHAIN=%s\n' "$toolchain"
+          rustup target add wasm32-unknown-unknown
+
+      - name: set up Node 22
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '22.24.0'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: web
+          shared-key: web-release
+          cache-on-failure: true
+          key: >-
+            ${{ hashFiles('web/Cargo.lock', 'web/**/Cargo.toml',
+            'sdk/**/Cargo.toml', 'nodus-backend/crates/transport/Cargo.toml') }}
+
+      - name: cache trunk and wasm-opt tools
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.local/nodus-tools
+          key: >-
+            nodus-web-tools-trunk-${{ env.TRUNK_VERSION }}-wasm-opt-${{
+            env.WASM_OPT_VERSION }}-linux-x86_64
+
+      - name: install zstd and web build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends zstd
+          rm -rf /var/lib/apt/lists/*
+          mkdir -p "$HOME/.local/nodus-tools"
+          if [ ! -x "$HOME/.local/nodus-tools/trunk" ]; then
+            curl -fsSL --retry 5 --retry-delay 2 --max-time 600 \
+              "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" \
+              | tar -xz -C "$HOME/.local/nodus-tools" trunk
+          fi
+          if [ ! -x "$HOME/.local/nodus-tools/wasm-opt" ]; then
+            curl -fsSL --retry 5 --retry-delay 2 --max-time 600 \
+              "https://github.com/WebAssembly/binaryen/releases/download/${WASM_OPT_VERSION}/binaryen-${WASM_OPT_VERSION}-x86_64-linux.tar.gz" \
+              | tar -xz -C /tmp
+            install -m 0755 "/tmp/binaryen-${WASM_OPT_VERSION}/bin/wasm-opt" \
+              "$HOME/.local/nodus-tools/wasm-opt"
+            rm -rf "/tmp/binaryen-${WASM_OPT_VERSION}"
+          fi
+          printf '%s\n' "$HOME/.local/nodus-tools" >> "$GITHUB_PATH"
+          "$HOME/.local/nodus-tools/trunk" --version
+          "$HOME/.local/nodus-tools/wasm-opt" --version
+
+      - name: build server binary and precompressed wasm bundle
+        working-directory: web
+        run: |
+          set -eu
+          npm ci --no-audit --no-fund --include=optional
+          node -e "const {version} = require('./node_modules/@tailwindcss/oxide/package.json'); require('child_process').execSync('npm install --no-save --no-audit --no-fund @tailwindcss/oxide-linux-x64-gnu@' + version, {stdio: 'inherit'});"
+          node js/build.mjs
+          node js/css.mjs
+          cargo build --release --bin nodus-web-server
+          trunk build --release
+          find dist -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.css' \) | sort > /tmp/assets
+          count=0
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            gzip -9 -n -k -f "$file"
+            zstd -19 -q -f "$file" -o "$file.zst"
+            count=$((count + 1))
+          done < /tmp/assets
+          rm -f /tmp/assets
+          if [ "$count" -eq 0 ]; then
+            printf 'precompress: no .wasm/.js/.css files under web/dist\n' >&2
+            exit 1
+          fi
+          printf 'precompress: %s asset(s) now have .gz and .zst siblings\n' "$count"
+          mkdir -p ../out/dist
+          cp target/release/nodus-web-server ../out/nodus-web-server
+          cp -r dist/. ../out/dist/
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: nodus-web-artifacts
+          path: out
+          if-no-files-found: error
+          retention-days: 1
+
+  image:
+    name: build and publish image
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: checkout web
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: download web artifacts
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: nodus-web-artifacts
+          path: artifacts
 
       - name: set up Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        uses: docker/setup-buildx-action@v4.4.1
 
       - name: log in to GHCR
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -71,7 +176,7 @@ jobs:
 
       - name: image metadata
         id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        uses: docker/metadata-action@v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
@@ -83,13 +188,14 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: build and push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: docker/build-push-action@v7.4.0
         with:
           context: .
-          file: web/Dockerfile
+          file: Dockerfile.runtime
           push: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
           platforms: linux/amd64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,mode=max,scope=web
+          build-contexts: artifacts=./artifacts
+          cache-from: type=gha,scope=web-runtime
+          cache-to: type=gha,mode=max,scope=web-runtime

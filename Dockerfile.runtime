@@ -1,0 +1,24 @@
+# syntax=docker/dockerfile:1
+
+# Thin runtime image layered on artifacts compiled by the CI `build` job
+# (see `.github/workflows/docker.yml`). For local full builds use `Dockerfile`.
+FROM debian:bookworm-slim AS runtime
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      caddy curl ca-certificates tini \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --chmod=0755 --from=artifacts /nodus-web-server /usr/local/bin/nodus-web-server
+COPY --from=artifacts /dist/ /srv/nodus/
+
+RUN useradd --system --uid 10001 --create-home --home-dir /var/lib/nodus nodus \
+ && mkdir -p /var/lib/nodus/caddy \
+ && chown -R nodus:nodus /var/lib/nodus /srv/nodus
+
+USER nodus
+WORKDIR /var/lib/nodus
+
+EXPOSE 3000 8080
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["nodus-web-server"]
