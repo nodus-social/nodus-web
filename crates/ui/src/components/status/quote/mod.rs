@@ -57,14 +57,8 @@ pub fn QuoteCard(
     let open_path = StoredValue::new(href.clone());
 
     let content = quote.content.clone();
-    let source = quote.content_source.clone().unwrap_or_default();
-    let has_content = !content.trim().is_empty() || !source.trim().is_empty();
-    let links = crate::links::hosts();
-    let content_html = if quote.content_format.as_deref() == Some("mfm") {
-        crate::mfm::render(&source, &quote.emojis)
-    } else {
-        crate::html::prepared_with_hosts(&content, &quote.emojis, &links)
-    };
+    let quote_emojis = quote.emojis.clone();
+    let has_content = !content.trim().is_empty();
     let attachments = quote.media_attachments.clone();
     let has_media = !attachments.is_empty();
     let items = Signal::derive(move || attachments.clone());
@@ -149,8 +143,11 @@ pub fn QuoteCard(
             {has_content
                 .then(|| {
                     view! {
-                        <div class="nodus-status-body mt-2 whitespace-pre-line text-sm leading-relaxed">
-                            <span inner_html=content_html></span>
+                        <div class="mt-2">
+                            <super::body::translate::TranslatableBio
+                                raw=content
+                                emojis=quote_emojis
+                            />
                         </div>
                     }
                 })}
