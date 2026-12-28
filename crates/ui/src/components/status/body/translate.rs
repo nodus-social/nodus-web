@@ -89,6 +89,44 @@ pub(super) fn auto_wanted(
     offered && !dismissed && progress == TranslationProgress::Idle && !attempted
 }
 
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static CLIENT_CACHE: std::cell::RefCell<std::collections::HashMap<String, Translation>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+#[cfg(target_arch = "wasm32")]
+fn client_cache_key(target: &str, text: &str, spoiler: Option<&str>) -> String {
+    format!("{target}\0{text}\0{}", spoiler.unwrap_or_default())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn cached_translation(
+    target: &str,
+    text: &str,
+    spoiler: Option<&str>,
+) -> Option<Translation> {
+    let key = client_cache_key(target, text, spoiler);
+    CLIENT_CACHE.with(|cache| cache.borrow().get(&key).cloned())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn store_cached_translation(
+    target: &str,
+    text: &str,
+    spoiler: Option<&str>,
+    value: Translation,
+) {
+    let key = client_cache_key(target, text, spoiler);
+    CLIENT_CACHE.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if map.len() >= 500 {
+            map.clear();
+        }
+        map.insert(key, value);
+    });
+}
+
 /// Sends one translation request and folds the answer into the card's signals.
 ///
 /// Both the button and the automatic path call this; callers guard against duplicate
@@ -115,8 +153,16 @@ pub(super) fn request(
     set_error.set(None);
     #[cfg(target_arch = "wasm32")]
     {
+        if let Some(hit) = cached_translation(&request.target, &request.text, request.spoiler.as_deref()) {
+            set_translated.try_set(Some(hit));
+            set_translating.try_set(false);
+            return;
+        }
         use gloo_net::http::Request;
         leptos::task::spawn_local(async move {
+            let cache_target = request.target.clone();
+            let cache_text = request.text.clone();
+            let cache_spoiler = request.spoiler.clone();
             let response = match Request::post("/public-api/translate")
                 .json(&request)
                 .map_err(|error| error.to_string())
@@ -140,10 +186,17 @@ pub(super) fn request(
             };
             match result {
                 Ok(translation) => {
-                    set_translated.try_set(Some(Translation {
+                    let value = Translation {
                         content: translation.content,
                         spoiler: translation.spoiler,
-                    }));
+                    };
+                    store_cached_translation(
+                        &cache_target,
+                        &cache_text,
+                        cache_spoiler.as_deref(),
+                        value.clone(),
+                    );
+                    set_translated.try_set(Some(value));
                 }
                 Err(error) => {
                     set_error.try_set(Some(error));
