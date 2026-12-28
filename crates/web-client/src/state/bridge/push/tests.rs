@@ -51,7 +51,7 @@ fn alerts_serialize_as_the_four_names_the_sender_filters_on() {
 
 #[test]
 fn a_token_without_the_push_scope_maps_to_the_upgrade_action() {
-    let error = refusal(&nodus_mastodon::Error::Unauthorized);
+    let error = refusal(&nodus_protocol::Error::Unauthorized);
     assert_eq!(error, PushError::MissingScope);
     let sentence = error.sentence();
     assert_eq!(sentence, SCOPE_REFUSED);
@@ -63,7 +63,7 @@ fn a_token_without_the_push_scope_maps_to_the_upgrade_action() {
 
 #[test]
 fn a_server_refusal_keeps_its_own_sentence() {
-    let error = nodus_mastodon::Error::Status {
+    let error = nodus_protocol::Error::Status {
         status: 422,
         message: "still used by a post".to_owned(),
     };

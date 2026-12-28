@@ -20,8 +20,8 @@ use std::fmt;
 use nodus_client_core::model::Status;
 use nodus_client_core::rest::Transport;
 use nodus_client_core::{Instance, InstanceApi, Result};
-use nodus_mastodon::GlooTransport;
 use nodus_misskey::{MisskeyInstance, Reactions};
+use nodus_protocol::GlooTransport;
 use url::Url;
 
 pub mod actions;

@@ -7,8 +7,8 @@ use std::cell::{Cell, RefCell};
 use leptos::prelude::*;
 use nodus_client_core::rest::{HttpRequest, Method};
 use nodus_client_sdk::instance_api::Instance;
-use nodus_mastodon::BrowserInstance;
-use nodus_mastodon::rest::Transport as _;
+use nodus_protocol::BrowserInstance;
+use nodus_protocol::rest::Transport as _;
 use nodus_ui::session_style::{
     BannerRegionKind, ImageSlot, LibraryPicture, PictureTarget, STYLE_KEYS, SessionStyle,
     StyleEditor, UploadRequest,
@@ -932,7 +932,7 @@ mod tests {
     use nodus_client_core::Instance;
     use nodus_client_core::actions::MediaActions;
     use nodus_client_core::rest::{HttpRequest, HttpResponse, Transport};
-    use nodus_mastodon::rest::RestInstance;
+    use nodus_protocol::rest::RestInstance;
     use serde_json::json;
     use url::Url;
 

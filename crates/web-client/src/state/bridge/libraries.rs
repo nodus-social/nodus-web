@@ -163,7 +163,7 @@ pub struct ProgressRow {
 }
 
 /// The transport, or the sentence a signed-out reader gets.
-fn transport() -> Result<nodus_mastodon::BrowserInstance, String> {
+fn transport() -> Result<nodus_protocol::BrowserInstance, String> {
     super::instance_transport().ok_or_else(|| "Sign in to read your libraries.".to_owned())
 }
 

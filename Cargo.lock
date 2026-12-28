@@ -1832,6 +1832,8 @@ dependencies = [
  "gloo-net",
  "nodus-client-core",
  "nodus-discovery",
+ "nodus-mastodon",
+ "nodus-misskey",
  "nodus-persist",
  "nodus-protocol",
  "nodus-runtime",
@@ -1874,15 +1876,8 @@ dependencies = [
 name = "nodus-mastodon"
 version = "0.1.0"
 dependencies = [
- "gloo-net",
- "js-sys",
  "nodus-client-core",
- "reqwest",
- "serde",
- "serde_json",
- "url",
- "wasm-bindgen",
- "web-sys",
+ "nodus-protocol",
 ]
 
 [[package]]
@@ -1891,6 +1886,7 @@ version = "0.1.0"
 dependencies = [
  "js-sys",
  "nodus-client-core",
+ "nodus-protocol",
  "serde",
  "serde_json",
  "url",
@@ -1922,10 +1918,16 @@ dependencies = [
 name = "nodus-protocol"
 version = "0.1.0"
 dependencies = [
+ "gloo-net",
+ "js-sys",
  "nodus-client-core",
+ "reqwest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "url",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
@@ -2038,9 +2040,9 @@ dependencies = [
  "nodus-client-sdk",
  "nodus-discovery",
  "nodus-editor",
- "nodus-mastodon",
  "nodus-misskey",
  "nodus-pages",
+ "nodus-protocol",
  "nodus-route",
  "nodus-shared",
  "nodus-shell",
@@ -2064,8 +2066,8 @@ dependencies = [
  "leptos",
  "nodus-client-core",
  "nodus-client-sdk",
- "nodus-mastodon",
  "nodus-pages",
+ "nodus-protocol",
  "nodus-route",
  "nodus-server-transport",
  "nodus-shell",

@@ -58,7 +58,7 @@ impl Row {
 }
 
 /// The media library transport, or the sentence a signed-out reader gets.
-fn transport() -> Result<nodus_mastodon::BrowserInstance, String> {
+fn transport() -> Result<nodus_protocol::BrowserInstance, String> {
     super::instance_transport()
         .ok_or_else(|| "Sign in to see the pictures you uploaded.".to_owned())
 }
@@ -94,7 +94,7 @@ pub async fn delete(id: &str) -> Result<(), String> {
         .await
     {
         Ok(()) => Ok(()),
-        Err(nodus_mastodon::Error::Status {
+        Err(nodus_protocol::Error::Status {
             status: 422,
             message,
         }) if !message.trim().is_empty() => Err(message),

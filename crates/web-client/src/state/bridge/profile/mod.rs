@@ -10,10 +10,10 @@ use nodus_client_core::InstanceApi;
 use nodus_client_core::actions::AccountActions;
 use nodus_client_core::model::{Account, ProfileField as SdkField, ProfileUpdate};
 use nodus_client_core::rest::Transport;
-use nodus_mastodon::rest::RestInstance;
 use nodus_pages::pages::settings::form::{
     ProfileField, parse_field_error, tags_from_roles, validate_profile_tags,
 };
+use nodus_protocol::rest::RestInstance;
 
 #[cfg(test)]
 mod tests;

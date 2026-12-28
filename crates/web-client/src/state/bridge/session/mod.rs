@@ -10,7 +10,7 @@ use nodus_client_core::model::Account;
 use nodus_client_sdk::instance_api::{Instance, InstanceApi};
 use nodus_client_sdk::protocol::Protocol;
 use nodus_client_sdk::state::Session;
-use nodus_mastodon::{BrowserInstance, GlooTransport};
+use nodus_protocol::{BrowserInstance, GlooTransport};
 use nodus_web::shared::account_state::Announcement;
 use wasm_bindgen::JsCast as _;
 

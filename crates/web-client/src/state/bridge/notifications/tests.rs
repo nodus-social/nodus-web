@@ -1,6 +1,6 @@
 //! The notification routes are addressed to the account's own instance, not to this page.
 
-use nodus_mastodon::Instance;
+use nodus_protocol::Instance;
 
 use super::*;
 

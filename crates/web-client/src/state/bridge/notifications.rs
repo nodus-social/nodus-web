@@ -15,7 +15,7 @@
 
 use leptos::prelude::*;
 use nodus_client_core::model::{Account, PageParams, Status};
-use nodus_mastodon::BrowserInstance;
+use nodus_protocol::BrowserInstance;
 use serde::Deserialize;
 use std::cell::Cell;
 use std::collections::HashSet;

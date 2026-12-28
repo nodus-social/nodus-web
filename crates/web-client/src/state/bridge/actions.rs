@@ -20,7 +20,7 @@ use nodus_client_core::model::{
     Preferences, PreferencesPatch, ProfileUpdate, Relationship, SearchResults, Status, Tag,
 };
 use nodus_client_sdk::protocol::Protocol;
-use nodus_mastodon::BrowserInstance;
+use nodus_protocol::BrowserInstance;
 use nodus_web::shared::account_state::AccountCache;
 
 pub use nodus_client_core::model::Visibility;

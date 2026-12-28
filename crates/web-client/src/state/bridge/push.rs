@@ -220,11 +220,11 @@ pub async fn read() -> Result<Option<Subscription>, PushError> {
             KNOWN_ABSENT.with(|flag| flag.set(false));
             Ok(Some(subscription))
         }
-        Err(nodus_mastodon::Error::Status { status: 404, .. }) => {
+        Err(nodus_protocol::Error::Status { status: 404, .. }) => {
             KNOWN_ABSENT.with(|flag| flag.set(true));
             Ok(None)
         }
-        Err(nodus_mastodon::Error::Unauthorized) => Err(PushError::MissingScope),
+        Err(nodus_protocol::Error::Unauthorized) => Err(PushError::MissingScope),
         Err(error) => Err(PushError::Message(error.to_string())),
     }
 }
@@ -438,12 +438,12 @@ pub async fn unsubscribe() -> Result<(), PushError> {
 /// The server's own sentence when it refused, since these refusals are printed as written
 /// (a 501 names the variable an operator must set). A `403` carries no such sentence, so
 /// it maps to the upgrade action instead.
-fn refusal(error: &nodus_mastodon::Error) -> PushError {
+fn refusal(error: &nodus_protocol::Error) -> PushError {
     match error {
-        nodus_mastodon::Error::Status { message, .. } if !message.trim().is_empty() => {
+        nodus_protocol::Error::Status { message, .. } if !message.trim().is_empty() => {
             PushError::Message(message.clone())
         }
-        nodus_mastodon::Error::Unauthorized => PushError::MissingScope,
+        nodus_protocol::Error::Unauthorized => PushError::MissingScope,
         other => PushError::Message(other.to_string()),
     }
 }

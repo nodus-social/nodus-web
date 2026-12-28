@@ -6,7 +6,7 @@
 //! remote account's token to whichever host serves the app. The bytes are handed to the
 //! browser as a file once the instance answers.
 
-use nodus_mastodon::BrowserInstance;
+use nodus_protocol::BrowserInstance;
 
 use super::{instance_transport, with_sdk};
 use crate::platform::download::save_bytes;
@@ -36,7 +36,7 @@ pub async fn download() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use nodus_mastodon::Instance;
+    use nodus_protocol::Instance;
 
     use super::*;
 

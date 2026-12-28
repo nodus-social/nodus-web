@@ -408,7 +408,7 @@ fn console_role(own: staff::OwnRole) -> Role {
 }
 
 /// Reads `admin/meta` from `transport`, body and role together.
-async fn read_meta(transport: &nodus_mastodon::BrowserInstance) -> Result<MetaAnswer, MetaProblem> {
+async fn read_meta(transport: &nodus_protocol::BrowserInstance) -> Result<MetaAnswer, MetaProblem> {
     let url = transport
         .url("/api/v1/admin/meta")
         .map_err(|error| MetaProblem::Failed(error.to_string()))?;
@@ -2682,7 +2682,7 @@ fn rule_body(
     .map_err(|error| error.to_string())
 }
 
-fn rules_url() -> Result<(nodus_mastodon::BrowserInstance, url::Url), String> {
+fn rules_url() -> Result<(nodus_protocol::BrowserInstance, url::Url), String> {
     let transport = admin_transport()
         .or_else(instance_transport)
         .ok_or_else(|| "Not signed in.".to_owned())?;
@@ -3336,7 +3336,7 @@ pub struct InstanceRule {
     pub updated_at: Option<String>,
 }
 
-fn instance_rules_url() -> Result<(nodus_mastodon::BrowserInstance, url::Url), String> {
+fn instance_rules_url() -> Result<(nodus_protocol::BrowserInstance, url::Url), String> {
     let transport = admin_transport()
         .or_else(instance_transport)
         .ok_or_else(|| "Not signed in.".to_owned())?;

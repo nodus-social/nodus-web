@@ -38,7 +38,7 @@ use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::{Callable, Callback};
 use nodus_client_core::model::Status;
 use nodus_client_sdk::{Command, StreamState};
-use nodus_mastodon::BrowserInstance;
+use nodus_protocol::BrowserInstance;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen_futures::spawn_local;
@@ -456,7 +456,7 @@ fn complain(what: &str, error: &impl std::fmt::Display) {
 
 #[cfg(test)]
 mod tests {
-    use nodus_mastodon::Instance;
+    use nodus_protocol::Instance;
 
     use super::*;
 

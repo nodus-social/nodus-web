@@ -14,7 +14,7 @@ use nodus_client_core::model::{
 };
 use nodus_client_core::{Instance, InstanceApi};
 use nodus_client_sdk::reads::{Headless, Reads};
-use nodus_mastodon::HttpInstance;
+use nodus_protocol::HttpInstance;
 use nodus_ui::session_style::{STYLE_KEYS, SessionStyle};
 use serde::Deserialize;
 

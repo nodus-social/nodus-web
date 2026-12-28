@@ -28,7 +28,7 @@ use nodus_client_sdk::instance_api::Instance;
 use nodus_client_sdk::state::Session;
 use nodus_client_sdk::{Command, Sdk, Subscription, SystemClock};
 use nodus_discovery::BrowserDiscovery;
-use nodus_mastodon::BrowserInstance;
+use nodus_protocol::BrowserInstance;
 use nodus_web::shared::account_state::{AccountKey, AccountMeta, AccountRegistry};
 use url::Url;
 

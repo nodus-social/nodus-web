@@ -8,8 +8,8 @@ use std::task::Poll;
 
 use nodus_client_core::Instance;
 use nodus_client_core::rest::{HttpRequest, HttpResponse, Transport};
-use nodus_mastodon::rest::RestInstance;
 use nodus_pages::pages::settings::form::ProfileField;
+use nodus_protocol::rest::RestInstance;
 use serde_json::{Value, json};
 
 use super::{SaveError, write, write_tags};
