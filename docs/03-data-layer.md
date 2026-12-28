@@ -9,10 +9,10 @@ renders the result.
 ```text
 web  ──renders──▶  sdk::AppState  ◀──mutates──  web dispatches sdk::Command
                         │
-                        ├── InstanceApi   (impl in web: gloo-net + WebSocket)
-                        ├── Discovery     (impl in web: gloo-net to our API)
-                        ├── Persistence   (impl in web: IndexedDB)
-                        └── Clock         (impl in web: system clock)
+                        ├── InstanceApi   (nodus-protocol::NodusBrowserInstance)
+                        ├── Discovery     (nodus-discovery: gloo-net to our API)
+                        ├── Persistence   (WebPersistence: VersionedPersistence<BrowserPersistence>)
+                        └── Clock         (SystemClock)
 ```
 
 Consequences for this repository, stated once:
@@ -144,14 +144,25 @@ server deduplicates on `(item_id, kind, client_ts)` and two sends have two
 timestamps. A page-hide flush covers the cards still on screen when the tab closes,
 which is the one hole this design accepts.
 
-## Cache (`Persistence` port, IndexedDB in the browser)
+## Cache (`Persistence` port, `WebPersistence` in the browser)
 
-The SDK decides *what* to cache and for how long; the web crate only implements
-bytes in, bytes out, keyed by `CacheKey`
-(`Timeline{host,which,tag}`, `Statuses{host}`, `Notifications{host}`,
-`Accounts{host}`, `Emoji{host}`, `Drafts`, `DiscoveryMeta`). Swapping in a
-`MemoryPersistence` is how the SDK tests itself, and it is also the fallback when
-storage is unavailable.
+The SDK decides *what* to cache and how to expire it; `web-client` wires
+`WebPersistence` (`VersionedPersistence<BrowserPersistence>` in
+`crates/web-client/src/state/bridge/persistence.rs`), storing schema-versioned,
+TTL-wrapped (`7d`) base64 blobs under the isolated `localStorage` prefix
+`nodus-sdk-cache:v1:`. Quota recovery evicts only `nodus-sdk-cache:v1:` keys
+(never auth/session records) and falls back cleanly to an in-memory map when
+`localStorage` is unavailable. `MemoryPersistence` remains the default in native
+SDK tests.
+
+The SDK also enforces in-memory LRU bounds (`CacheLimits` / `LruIndex`),
+coalesces multi-step notifications (`AppState::batch`), preserves scrolled
+timeline history with `LinkedChunk` / `GapToken`, deduplicates in-flight page
+and timeline requests (`in_flight_pages` / `in_flight_timelines`), and persists
+outgoing writes in `SendQueue` (`CacheKey::SendQueue`) with `online`/`offline`
+listeners and automatic flush on reconnect. Profile posts and follower/following
+lists paginate by `10`, using Nodus backend SQL filtering/sorting/offset cursors
+with compact DOD client-side fallback for non-Nodus servers.
 
 | Data | Store shape | TTL | Invalidation |
 | --- | --- | --- | --- |

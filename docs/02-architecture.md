@@ -10,34 +10,37 @@ Two recommenders, one app:
 ```mermaid
 flowchart LR
     subgraph sdk["sdk/ (WASM)"]
-        STATEMACHINE["nodus-client-sdk<br/>Sdk&lt;I, D, P, C&gt;<br/>AppState · Command"]
-        MASTO["InstanceApi impl<br/>(wasm transport)"]
+        STATEMACHINE["nodus-client-sdk<br/>Sdk&lt;I, D, P, C&gt;<br/>AppState · Command · SendQueue"]
+        NODUS["nodus-protocol<br/>NodusBrowserInstance<br/>(wasm transport)"]
         APIC["Discovery impl<br/>(our-API client)"]
-        IDB[("IndexedDB<br/>(Persistence impl)")]
+        PERSIST[("WebPersistence<br/>(VersionedPersistence)")]
     end
     subgraph app["web/ (WASM, CSR)"]
         ROUTES["routes/ · ui/"]
         VIEWS["views render AppState<br/>and dispatch Command"]
-        BRIDGE["state/bridge/<br/>handle → revision signal"]
+        BRIDGE["state/bridge/<br/>WeakSdk · online/offline · handle → revision"]
     end
-    MASTO -->|REST| INST[(instance)]
-    MASTO -->|wss streaming| INST
+    NODUS -->|REST| INST[(instance)]
+    NODUS -->|SSE / wss streaming| INST
     APIC -->|"REST, CORS"| API[(nodus-feeds)]
-    STATEMACHINE --- MASTO
+    STATEMACHINE --- NODUS
     STATEMACHINE --- APIC
-    STATEMACHINE --- IDB
+    STATEMACHINE --- PERSIST
     ROUTES --> VIEWS
     VIEWS -->|dispatch| STATEMACHINE
-    STATEMACHINE -->|"revision bump"| BRIDGE
+    STATEMACHINE -->|"batched revision bump"| BRIDGE
     BRIDGE --> VIEWS
 ```
 
-**The SDK owns client state; the web crate renders it.** Session, timelines,
-feed, streaming status, paging and cache policy all live in
-[`nodus-client-sdk`](../../sdk/README.md), which is generic over four ports
-(`InstanceApi`, `Discovery`, `Persistence`, `Clock`). `web` contributes: routing,
-rendering, sanitisation, keyboard handling, and the ~40-line bridge that adapts an
-SDK handle to a Leptos signal.
+**The SDK owns client state; the web crate renders it.** Session, timelines
+(`LinkedChunk` gaps), LRU-bounded entity caches, feed, streaming status, pagination
+state & deduplication, offline `SendQueue`, and cache policy all live in
+[`nodus-client-sdk`](../../sdk/README.md) over the canonical
+[`nodus-protocol`](../../sdk/crates/nodus/Cargo.toml) transport (`NodusBrowserInstance`
+for `wasm32`, `NodusHttpInstance` for SSR). `web` contributes: routing,
+rendering, sanitisation, keyboard handling, `WebPersistence`, and the thin bridge
+that holds `WeakSdk` inside long-lived JS callbacks and adapts SDK handles to
+Leptos signals.
 
 This is the one structural decision worth defending: without it, pagination and
 cache-expiry rules would exist twice — once in the browser and again in the sync
