@@ -194,6 +194,14 @@ fn moderation_links(
                                                 class:font-semibold=move || section.get() == item
                                                 title=item.hint()
                                                 on:click=move |event| {
+                                                    if event.button() != 0
+                                                        || event.meta_key()
+                                                        || event.ctrl_key()
+                                                        || event.shift_key()
+                                                        || event.alt_key()
+                                                    {
+                                                        return;
+                                                    }
                                                     if let Some(on_select) = on_select {
                                                         on_select.run(());
                                                     }

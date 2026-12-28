@@ -92,8 +92,16 @@ fn install_links() {
             let Some(target) = event.target() else {
                 return;
             };
-            let Ok(element) = target.dyn_into::<web_sys::Element>() else {
-                return;
+            let element = match target.clone().dyn_into::<web_sys::Element>() {
+                Ok(el) => el,
+                Err(_) => match target
+                    .dyn_into::<web_sys::Node>()
+                    .ok()
+                    .and_then(|node| node.parent_element())
+                {
+                    Some(el) => el,
+                    None => return,
+                },
             };
             let Ok(Some(anchor)) = element.closest("a") else {
                 return;
