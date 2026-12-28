@@ -47,6 +47,7 @@ pub fn AccountRow(
     let handle = display_handle(&account.acct);
     let avatar = crate::picture::avatar(&account.avatar);
     let still = crate::picture::avatar_still(&account.avatar);
+    let blurhash = account.avatar_blurhash.clone();
     let has_avatar = !avatar.is_empty();
     let href = crate::links::account_path(&account.acct);
     // The path is read by two handlers, so it lives in a stored value: a `String` captured by
@@ -76,6 +77,7 @@ pub fn AccountRow(
                                         still=still
                                         width=40
                                         height=40
+                                        blurhash=blurhash
                                         class="h-10 w-10 rounded-full object-cover"
                                     />
                                 }
@@ -150,6 +152,12 @@ mod tests {
             note: String::new(),
             avatar: String::new(),
             avatar_meta: None,
+            created_at: None,
+            language: None,
+            location: None,
+            birthday: None,
+            avatar_blurhash: None,
+            banner_blurhash: None,
             header: String::new(),
             header_meta: None,
             bot: false,
@@ -201,6 +209,12 @@ mod tests {
             note: String::new(),
             avatar: String::new(),
             avatar_meta: None,
+            created_at: None,
+            language: None,
+            location: None,
+            birthday: None,
+            avatar_blurhash: None,
+            banner_blurhash: None,
             header: String::new(),
             header_meta: None,
             bot: false,
@@ -244,6 +258,12 @@ mod tests {
             note: String::new(),
             avatar: String::new(),
             avatar_meta: None,
+            created_at: None,
+            language: None,
+            location: None,
+            birthday: None,
+            avatar_blurhash: None,
+            banner_blurhash: None,
             header: String::new(),
             header_meta: None,
             bot: false,

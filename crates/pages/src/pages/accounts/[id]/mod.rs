@@ -140,15 +140,23 @@ pub fn ProfilePage(
             let header = nodus_ui::picture::banner(&a.header);
             let header_still = nodus_ui::picture::banner_still(&a.header);
             let header_shape = nodus_ui::picture::banner_box(a.header_shape());
-            (header, header_still, header_shape, loading.get())
+            let header_blurhash = a.banner_blurhash.clone();
+            (
+                header,
+                header_still,
+                header_shape,
+                header_blurhash,
+                loading.get(),
+            )
         })
     });
     let avatar_state = Memo::new(move |_| {
         account.with(|a| {
             let avatar = nodus_ui::picture::avatar(&a.avatar);
             let avatar_shape = nodus_ui::picture::avatar_box(a.avatar_shape());
+            let avatar_blurhash = a.avatar_blurhash.clone();
             let has_header = !nodus_ui::picture::banner(&a.header).is_empty();
-            (avatar, avatar_shape, has_header)
+            (avatar, avatar_shape, avatar_blurhash, has_header)
         })
     });
     let bio_state = Memo::new(move |_| {
@@ -179,7 +187,8 @@ pub fn ProfilePage(
             <nodus_ui::PublishedTopBanner style=Signal::derive(move || published.get()) />
             <header class="card overflow-hidden border border-base-300 bg-base-100 shadow-sm">
                 {move || {
-                    let (header, header_still, header_shape, is_loading) = banner_state.get();
+                    let (header, header_still, header_shape, header_blurhash, is_loading) =
+                        banner_state.get();
                     if !header.is_empty() {
                         // With a published shape the ratio owns the height (capped to keep
                         // tall banners bounded); without one the layout keeps its fixed strip.
@@ -193,6 +202,7 @@ pub fn ProfilePage(
                                 src=header
                                 still=header_still
                                 shape=header_shape
+                                blurhash=header_blurhash
                                 class=header_class
                                 priority=true
                             />
@@ -214,10 +224,19 @@ pub fn ProfilePage(
                 <div class="card-body gap-3 p-4">
                     <div class="flex items-start gap-3">
                         {move || {
-                            let (avatar, avatar_shape, has_header) = avatar_state.get();
+                            let (avatar, avatar_shape, avatar_blurhash, has_header) =
+                                avatar_state.get();
                             let has_avatar = !avatar.is_empty();
                             let picture = StoredValue::new(avatar.clone());
-                            face(has_avatar, avatar, avatar_shape, picture, on_avatar, !has_header)
+                            face(
+                                has_avatar,
+                                avatar,
+                                avatar_shape,
+                                avatar_blurhash,
+                                picture,
+                                on_avatar,
+                                !has_header,
+                            )
                         }}
                         <div class="min-w-0 flex-1">
                             <h1 class="truncate text-lg font-semibold">
@@ -332,6 +351,7 @@ pub fn ProfilePage(
                             ().into_any()
                         }
                     }}
+                    {facts(account)}
                     {move || {
                         let descriptive_roles: Vec<nodus_client_core::model::AccountRole> =
                             account.with(|a| {
@@ -449,6 +469,7 @@ fn face(
     has_avatar: bool,
     avatar: String,
     shape: Option<nodus_ui::picture::PictureBox>,
+    blurhash: Option<String>,
     source: StoredValue<String>,
     on_avatar: Option<Callback<String>>,
     priority: bool,
@@ -462,6 +483,7 @@ fn face(
                 width=64
                 height=64
                 shape=shape
+                blurhash=blurhash
                 class="h-16 w-16 rounded-full object-cover"
                 priority=priority
             />
@@ -484,6 +506,62 @@ fn face(
         <span class="avatar cursor-default pointer-events-none" title="Expand picture">
             <div class="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-base-300">{picture}</div>
         </span>
+    }
+    .into_any()
+}
+
+/// Whether a profile member has text worth showing.
+fn non_empty(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+/// The profile facts the account publishes, as label/value pairs.
+fn profile_facts(account: &Account) -> Vec<(&'static str, String)> {
+    let mut facts = Vec::new();
+    if let Some(created_at) = non_empty(account.created_at.as_deref()) {
+        let joined = created_at
+            .get(..10)
+            .map_or_else(|| created_at.clone(), str::to_owned);
+        facts.push(("Joined", joined));
+    }
+    if let Some(language) = non_empty(account.language.as_deref()) {
+        facts.push(("Language", language));
+    }
+    if let Some(location) = non_empty(account.location.as_deref()) {
+        facts.push(("Location", location));
+    }
+    if let Some(birthday) = non_empty(account.birthday.as_deref()) {
+        facts.push(("Birthday", birthday));
+    }
+    facts
+}
+
+/// The compact facts row, absent when the account publishes none of them.
+fn facts(account: Signal<Account>) -> AnyView {
+    view! {
+        <Show when=move || !profile_facts(&account.get()).is_empty()>
+            <dl
+                class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs opacity-70"
+                data-profile-facts=""
+            >
+                {move || {
+                    profile_facts(&account.get())
+                        .into_iter()
+                        .map(|(label, value)| {
+                            view! {
+                                <div class="inline-flex min-w-0 items-baseline gap-1">
+                                    <dt class="shrink-0 opacity-60">{label}</dt>
+                                    <dd class="min-w-0 break-all">{value}</dd>
+                                </div>
+                            }
+                        })
+                        .collect_view()
+                }}
+            </dl>
+        </Show>
     }
     .into_any()
 }
@@ -717,6 +795,12 @@ mod tests {
             note: String::new(),
             avatar: "https://social.test/media/1/avatar".to_owned(),
             avatar_meta: None,
+            created_at: None,
+            language: None,
+            location: None,
+            birthday: None,
+            avatar_blurhash: None,
+            banner_blurhash: None,
             header: "https://social.test/media/2/header".to_owned(),
             header_meta: None,
             bot: false,
@@ -763,6 +847,12 @@ mod tests {
             note: note.to_owned(),
             avatar: String::new(),
             avatar_meta: None,
+            created_at: None,
+            language: None,
+            location: None,
+            birthday: None,
+            avatar_blurhash: None,
+            banner_blurhash: None,
             header: String::new(),
             header_meta: None,
             bot: false,
@@ -792,6 +882,12 @@ mod tests {
             note: String::new(),
             avatar: "https://social.test/media/1/avatar".to_owned(),
             avatar_meta: None,
+            created_at: None,
+            language: None,
+            location: None,
+            birthday: None,
+            avatar_blurhash: None,
+            banner_blurhash: None,
             header: "https://social.test/media/2/header".to_owned(),
             header_meta: None,
             bot: false,
@@ -1069,5 +1165,44 @@ mod tests {
         let html = render_profile(account);
         assert!(!html.contains("data-profile-badges"), "{html}");
         assert!(!html.contains("data-role-chip"), "{html}");
+    }
+
+    #[test]
+    fn profile_shows_published_facts_and_escapes_them() {
+        let mut account = account_with_picture();
+        account.created_at = Some("2024-03-05T12:34:56.000Z".to_owned());
+        account.language = Some("en".to_owned());
+        account.location = Some("<b>Oslo</b>".to_owned());
+        account.birthday = Some("1990-04-12".to_owned());
+        let html = render_profile(account);
+        assert!(html.contains("data-profile-facts"), "{html}");
+        assert!(html.contains("Joined"), "{html}");
+        assert!(html.contains("2024-03-05"), "{html}");
+        assert!(html.contains("Language"), "{html}");
+        assert!(html.contains(">en<"), "{html}");
+        assert!(html.contains("Location"), "{html}");
+        assert!(html.contains("&lt;b&gt;Oslo&lt;/b&gt;"), "{html}");
+        assert!(!html.contains("<b>Oslo</b>"), "{html}");
+        assert!(html.contains("Birthday"), "{html}");
+        assert!(html.contains("1990-04-12"), "{html}");
+    }
+
+    #[test]
+    fn a_profile_without_published_facts_draws_no_facts_row() {
+        let html = render_profile(account_with_picture());
+        assert!(!html.contains("data-profile-facts"), "{html}");
+        assert!(!html.contains("Joined"), "{html}");
+    }
+
+    #[test]
+    fn profile_avatar_and_banner_paint_blurhash_placeholders() {
+        let mut account = account_with_picture();
+        account.avatar_blurhash = Some("LEHV6nWB2yk8pyo0adR*.7kCMdnj".to_owned());
+        account.banner_blurhash = Some("LKO2?U%2Tw=w]~RBVZRi};RPxuwH".to_owned());
+        let html = render_profile(account);
+        assert!(html.contains("background-image: url("), "{html}");
+        assert!(html.contains("background-size: cover"), "{html}");
+        assert!(html.contains("data:image/png;base64,"), "{html}");
+        assert_eq!(html.matches("background-image: url(").count(), 2, "{html}");
     }
 }

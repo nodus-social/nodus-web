@@ -269,6 +269,9 @@ pub fn Picture(
     /// The intrinsic box the instance published, when it published one.
     #[prop(optional_no_strip)]
     shape: Option<PictureBox>,
+    /// Blurhash hash to paint behind the picture while it loads, when known.
+    #[prop(optional_no_strip)]
+    blurhash: Option<String>,
     /// The layout classes the `<img>` draws with.
     #[prop(into)]
     class: String,
@@ -279,9 +282,18 @@ pub fn Picture(
     #[prop(default = String::new())]
     alt: String,
 ) -> impl IntoView {
-    let (width, height, style) = match shape {
+    let (width, height, shape_style) = match shape {
         Some(shape) => (Some(shape.width), Some(shape.height), Some(shape.style())),
         None => (width, height, None),
+    };
+    let placeholder = blurhash
+        .map(|hash| crate::blurhash::placeholder_style(&hash))
+        .filter(|style| !style.is_empty());
+    let style = match (shape_style, placeholder) {
+        (Some(shape), Some(placeholder)) => Some(format!("{shape} {placeholder}")),
+        (Some(shape), None) => Some(shape),
+        (None, Some(placeholder)) => Some(placeholder),
+        (None, None) => None,
     };
     view! {
         <picture>
@@ -324,6 +336,7 @@ mod tests {
                 width: Some(40),
                 height: Some(40),
                 shape: None,
+                blurhash: None,
                 class: "h-10 w-10 rounded-full object-cover".to_owned(),
                 priority,
                 alt: String::new(),
@@ -340,6 +353,7 @@ mod tests {
                 width: None,
                 height: None,
                 shape,
+                blurhash: None,
                 class: class.to_owned(),
                 priority: false,
                 alt: String::new(),
@@ -419,6 +433,27 @@ mod tests {
         assert!(!html.contains("style="), "a style was invented: {html}");
         assert_eq!(avatar_box(None), None);
         assert_eq!(banner_box(None), None);
+    }
+
+    #[test]
+    fn a_known_blurhash_paints_behind_the_image() {
+        let html = Owner::new().with(|| {
+            Picture(PictureProps {
+                src: "https://social.test/media/1/avatar".to_owned(),
+                still: None,
+                width: Some(40),
+                height: Some(40),
+                shape: None,
+                blurhash: Some("LEHV6nWB2yk8pyo0adR*.7kCMdnj".to_owned()),
+                class: "h-10 w-10 rounded-full object-cover".to_owned(),
+                priority: false,
+                alt: String::new(),
+            })
+            .to_html()
+        });
+        assert!(html.contains("background-image: url("), "{html}");
+        assert!(html.contains("background-size: cover"), "{html}");
+        assert!(html.contains("width=\"40\""), "{html}");
     }
 
     #[test]
@@ -537,6 +572,12 @@ mod tests {
             note: String::new(),
             avatar: "https://social.test/media/1/avatar".to_owned(),
             avatar_meta: None,
+            created_at: None,
+            language: None,
+            location: None,
+            birthday: None,
+            avatar_blurhash: None,
+            banner_blurhash: None,
             header: String::new(),
             header_meta: None,
             bot: false,

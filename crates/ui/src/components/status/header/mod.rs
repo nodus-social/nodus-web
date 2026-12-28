@@ -43,6 +43,7 @@ pub fn StatusHeader(
     let avatar = crate::picture::avatar(&status.account.avatar);
     let still = crate::picture::avatar_still(&status.account.avatar);
     let shape = crate::picture::avatar_box(status.account.avatar_shape());
+    let blurhash = status.account.avatar_blurhash.clone();
     let handle = display_handle(&status.account.acct);
     let pinned = status.pinned == Some(true);
     // The paths also live in stored values, because four click handlers read them: a
@@ -66,6 +67,7 @@ pub fn StatusHeader(
                         width=40
                         height=40
                         shape=shape
+                        blurhash=blurhash
                         class="h-10 w-10 rounded-full object-cover"
                     />
                 </div>

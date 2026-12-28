@@ -29,6 +29,7 @@ pub fn NotificationCard(
     let created_at = notification.created_at.clone();
     let avatar = crate::picture::avatar(&who.avatar);
     let still = crate::picture::avatar_still(&who.avatar);
+    let avatar_blurhash = who.avatar_blurhash.clone();
     let body = StoredValue::new(body);
     let extra = StoredValue::new(extra);
 
@@ -43,6 +44,7 @@ pub fn NotificationCard(
                                 still=still
                                 width=40
                                 height=40
+                                blurhash=avatar_blurhash
                                 class="h-8 w-8 object-cover"
                             />
                         </div>
@@ -92,6 +94,12 @@ mod tests {
                 note: String::new(),
                 avatar: String::new(),
                 avatar_meta: None,
+                created_at: None,
+                language: None,
+                location: None,
+                birthday: None,
+                avatar_blurhash: None,
+                banner_blurhash: None,
                 header: String::new(),
                 header_meta: None,
                 bot: false,
