@@ -36,6 +36,9 @@ struct PublicAccount {
     meta: Option<PageMeta>,
 }
 
+type PublicEdgesMap =
+    std::collections::HashMap<(String, String, bool), (Vec<Account>, Option<String>)>;
+
 thread_local! {
     static LAST_PATH: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     static PUBLIC_ACCOUNT: std::cell::RefCell<
@@ -44,9 +47,8 @@ thread_local! {
     static PUBLIC_STATUS: std::cell::RefCell<
         std::collections::HashMap<String, Status>,
     > = std::cell::RefCell::new(std::collections::HashMap::new());
-    static PUBLIC_EDGES: std::cell::RefCell<
-        std::collections::HashMap<(String, String, bool), (Vec<Account>, Option<String>)>,
-    > = std::cell::RefCell::new(std::collections::HashMap::new());
+    static PUBLIC_EDGES: std::cell::RefCell<PublicEdgesMap> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 fn cache_public_account(host: &str, account: &Account) {
@@ -138,7 +140,11 @@ fn find_public_account_by_handle(host: &str, name: &str) -> Option<Account> {
             .or_else(|| {
                 map.values().find_map(|held| {
                     let acct = held.account.as_ref()?;
-                    let norm = acct.acct.trim().trim_start_matches('@').to_ascii_lowercase();
+                    let norm = acct
+                        .acct
+                        .trim()
+                        .trim_start_matches('@')
+                        .to_ascii_lowercase();
                     (norm == wanted_full).then(|| acct.clone())
                 })
             })
@@ -1000,7 +1006,9 @@ impl Runtime for ClientRuntime {
     fn account_by_handle(&self, host: &str, name: &str) -> Option<Account> {
         let local_host = self.session().map(|s| s.host);
         crate::state::bridge::seed::painted_account_by_handle(host, name, local_host.as_deref())
-            .or_else(|| with_sdk(|sdk| sdk.read_account_by_handle(host, name, local_host.as_deref())))
+            .or_else(|| {
+                with_sdk(|sdk| sdk.read_account_by_handle(host, name, local_host.as_deref()))
+            })
             .or_else(|| find_public_account_by_handle(host, name))
     }
 
@@ -1030,6 +1038,10 @@ impl Runtime for ClientRuntime {
     }
 }
 
+#[expect(
+    clippy::type_complexity,
+    reason = "internal helper carries the paged (items, next_cursor) Callback signature"
+)]
 fn load_public_edge_page(
     host: String,
     id: String,

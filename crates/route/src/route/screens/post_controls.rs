@@ -45,6 +45,10 @@ impl PostFilter {
         }
     }
 
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "infallible parser with fallback default for query parameters"
+    )]
     pub fn from_str(value: &str) -> Self {
         match value {
             "posts" => Self::PostsOnly,
@@ -102,6 +106,10 @@ impl PostSort {
         }
     }
 
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "infallible parser with fallback default for query parameters"
+    )]
     pub fn from_str(value: &str) -> Self {
         match value {
             "oldest" => Self::Oldest,
@@ -114,10 +122,7 @@ impl PostSort {
 
 /// Applies filter and sort order to loaded profile statuses.
 pub fn filter_and_sort(statuses: Vec<Status>, filter: PostFilter, sort: PostSort) -> Vec<Status> {
-    let mut out: Vec<Status> = statuses
-        .into_iter()
-        .filter(|s| filter.matches(s))
-        .collect();
+    let mut out: Vec<Status> = statuses.into_iter().filter(|s| filter.matches(s)).collect();
     match sort {
         PostSort::Newest => out.sort_by(|a, b| b.created_at.cmp(&a.created_at)),
         PostSort::Oldest => out.sort_by(|a, b| a.created_at.cmp(&b.created_at)),

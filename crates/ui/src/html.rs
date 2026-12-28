@@ -750,10 +750,12 @@ fn linkify_text_chunk(text: &str) -> Option<String> {
             }
         }
         if safe_url(url) && url.len() > "https://".len() {
+            use std::fmt::Write as _;
             let escaped = escape(url);
-            out.push_str(&format!(
+            let _ = write!(
+                out,
                 "<a href=\"{escaped}\" rel=\"noopener noreferrer\" target=\"_blank\">{escaped}</a>"
-            ));
+            );
             changed = true;
             rest = &candidate[url.len()..];
         } else {

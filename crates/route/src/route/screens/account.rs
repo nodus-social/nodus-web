@@ -401,8 +401,7 @@ pub fn AccountScreen(
     let current_id = move || {
         account.with_untracked(|a| {
             a.as_ref()
-                .map(|a| a.id.clone())
-                .unwrap_or_else(|| page_id.get_value())
+                .map_or_else(|| page_id.get_value(), |a| a.id.clone())
         })
     };
 

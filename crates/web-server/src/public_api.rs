@@ -1227,7 +1227,12 @@ impl GraphQuery {
     fn query(&self) -> String {
         let limit = self.limit.unwrap_or(40).clamp(1, 80);
         let mut parts = vec![format!("limit={limit}")];
-        if let Some(max) = self.max_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(max) = self
+            .max_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             parts.push(format!("max_id={}", urlencoding(max)));
         }
         if let Some(q) = self.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {

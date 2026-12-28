@@ -123,7 +123,7 @@ pub fn StatusCard(
     let picker = StoredValue::new(picker);
 
     view! {
-        <li class="card border border-base-300 bg-base-100 shadow-sm">
+        <li class="card border border-base-300 bg-base-100 shadow-sm [contain:layout_style]">
             <div class="card-body gap-3 p-4">
                 {booster.as_ref().map(|account| view! {
                     <p class="text-xs opacity-60">{format!("{account} boosted")}</p>
@@ -204,32 +204,5 @@ pub fn StatusCard(
                 {extra.with_value(|extra| extra.as_ref().map(|children| children()))}
             </div>
         </li>
-    }
-}
-
-/// Whether a key event belongs to a control inside the body rather than to the row.
-///
-/// A link to a hashtag, a poll option and a picture button all have their own Enter, so
-/// the row must not also open the post when one of them has focus.
-fn key_from_control(event: &leptos::ev::KeyboardEvent) -> bool {
-    #[cfg(target_arch = "wasm32")]
-    {
-        use wasm_bindgen::JsCast as _;
-
-        event
-            .target()
-            .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
-            .and_then(|element| {
-                element
-                    .closest("a, button, input, textarea, select, summary, video, audio")
-                    .ok()
-                    .flatten()
-            })
-            .is_some()
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let _ = event;
-        false
     }
 }

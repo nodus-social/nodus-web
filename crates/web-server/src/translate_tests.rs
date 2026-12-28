@@ -8,9 +8,8 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 
 use super::{
-    MAX_SPOILER_CHARS, MAX_TEXT_CHARS, Piece, TranslateRequest, language_code,
-    pick_best_candidate, plain_html, split_cjk_sentences, tokenize_pieces, translate,
-    translate_fragment,
+    MAX_SPOILER_CHARS, MAX_TEXT_CHARS, Piece, TranslateRequest, language_code, pick_best_candidate,
+    plain_html, split_cjk_sentences, tokenize_pieces, translate, translate_fragment,
 };
 
 fn test_app() -> Arc<crate::App> {
@@ -95,7 +94,9 @@ async fn oversized_post_body_is_rejected_before_translation() {
 #[test]
 fn tokenize_pieces_preserves_br_and_anchor_on_failing_post() {
     let anchor = r#"<a href="https://www.dlsite.com/maniax/announce/=/product_id/RJ01807827.html" target="_blank" rel="nofollow noopener noreferrer">https://www.dlsite.com/maniax/announce/=/product_id/RJ01807827.html</a>"#;
-    let post = format!("C109新刊サンプルです！<br>3日目東7K32-aです！<br>DLsite様でも出ますのでよければ！<br>{anchor}");
+    let post = format!(
+        "C109新刊サンプルです！<br>3日目東7K32-aです！<br>DLsite様でも出ますのでよければ！<br>{anchor}"
+    );
     let pieces = tokenize_pieces(&post, true);
     assert_eq!(
         pieces,
@@ -149,10 +150,7 @@ fn pick_best_candidate_recovers_truncated_and_rejects_hallucinations() {
         pick_best_candidate(
             "C109新刊サンプルです！",
             "C109",
-            &[
-                "C109 NEW RELEASE".to_owned(),
-                "C109 NEW SAMPLE".to_owned(),
-            ],
+            &["C109 NEW RELEASE".to_owned(), "C109 NEW SAMPLE".to_owned(),],
         ),
         "C109 NEW RELEASE"
     );
@@ -160,10 +158,7 @@ fn pick_best_candidate_recovers_truncated_and_rejects_hallucinations() {
         pick_best_candidate(
             "DLsite様でも出ますのでよければ！",
             "DLsite",
-            &[
-                "DLsite ".to_owned(),
-                "DLsite is also available".to_owned(),
-            ],
+            &["DLsite ".to_owned(), "DLsite is also available".to_owned(),],
         ),
         "DLsite is also available"
     );
@@ -252,7 +247,9 @@ async fn translate_fragment_recovers_failing_post_via_alternatives() {
     .await;
 
     let anchor = r#"<a href="https://www.dlsite.com/maniax/announce/=/product_id/RJ01807827.html" target="_blank" rel="nofollow noopener noreferrer">https://www.dlsite.com/maniax/announce/=/product_id/RJ01807827.html</a>"#;
-    let post = format!("C109新刊サンプルです！<br>3日目東7K32-aです！<br>DLsite様でも出ますのでよければ！<br>{anchor}");
+    let post = format!(
+        "C109新刊サンプルです！<br>3日目東7K32-aです！<br>DLsite様でも出ますのでよければ！<br>{anchor}"
+    );
     let client = reqwest::Client::new();
     let (out, detected) = translate_fragment(&client, &endpoint, &post, "auto", "en", true)
         .await
@@ -291,10 +288,16 @@ async fn translate_fragment_retries_stubborn_leading_ascii_cjk_tail() {
     .await;
 
     let client = reqwest::Client::new();
-    let (out, _) =
-        translate_fragment(&client, &endpoint, "FOOBAR新刊サンプルです！", "ja", "en", true)
-            .await
-            .unwrap();
+    let (out, _) = translate_fragment(
+        &client,
+        &endpoint,
+        "FOOBAR新刊サンプルです！",
+        "ja",
+        "en",
+        true,
+    )
+    .await
+    .unwrap();
     assert_eq!(out, "FOOBAR New release sample!");
     assert_eq!(calls.lock().unwrap().len(), 2);
 }

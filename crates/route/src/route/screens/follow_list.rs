@@ -44,6 +44,10 @@ impl FollowFilter {
         }
     }
 
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "infallible parser with fallback default for query parameters"
+    )]
     pub fn from_str(value: &str) -> Self {
         match value {
             "mutuals" => Self::Mutuals,
@@ -95,6 +99,10 @@ impl FollowSort {
         }
     }
 
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "infallible parser with fallback default for query parameters"
+    )]
     pub fn from_str(value: &str) -> Self {
         match value {
             "followers_desc" => Self::MostFollowers,
@@ -107,6 +115,10 @@ impl FollowSort {
 }
 
 /// Formats a follower count compactly without needing extra crates.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "compact display rounding for counts >= 10k"
+)]
 pub fn format_count(count: u64) -> String {
     if count >= 1_000_000 {
         format!("{:.1}M", count as f64 / 1_000_000.0)
@@ -121,6 +133,14 @@ pub fn format_count(count: u64) -> String {
 /// callback, filter chips, sort selector, follower counts, viewer relationship badges,
 /// and cross-list mutual badges.
 #[component]
+#[expect(
+    clippy::implicit_hasher,
+    reason = "Leptos Signal prop holds the standard HashSet"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one component owns search, filter chips, sort, badges, and pagination"
+)]
 pub fn RichFollowList(
     runtime: Arc<dyn Runtime>,
     rows: Signal<Vec<Account>>,
@@ -235,10 +255,10 @@ pub fn RichFollowList(
         match active_sort {
             FollowSort::Default => {}
             FollowSort::MostFollowers => {
-                list.sort_by(|a, b| b.followers_count.cmp(&a.followers_count));
+                list.sort_by_key(|a| std::cmp::Reverse(a.followers_count));
             }
             FollowSort::FewestFollowers => {
-                list.sort_by(|a, b| a.followers_count.cmp(&b.followers_count));
+                list.sort_by_key(|a| a.followers_count);
             }
             FollowSort::NameAsc => {
                 list.sort_by(|a, b| {
@@ -292,10 +312,10 @@ pub fn RichFollowList(
                     on:input=move |ev| {
                         let val = event_target_value(&ev);
                         set_query.set(val.clone());
-                        if has_more.get_untracked() {
-                            if let Some(cb) = on_server_search {
-                                cb.run(val);
-                            }
+                        if has_more.get_untracked()
+                            && let Some(cb) = on_server_search
+                        {
+                            cb.run(val);
                         }
                     }
                 />

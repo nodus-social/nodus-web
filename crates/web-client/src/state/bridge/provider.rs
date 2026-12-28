@@ -78,10 +78,10 @@ fn revision() -> RwSignal<u64> {
 #[must_use]
 pub fn protocol() -> Signal<Protocol> {
     let revision = revision();
-    Signal::derive(move || {
+    Signal::from(Memo::new(move |_| {
         revision.get();
         answer().unwrap_or(FLOOR)
-    })
+    }))
 }
 
 /// The session's protocol, awaited.

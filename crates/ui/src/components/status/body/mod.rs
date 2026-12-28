@@ -97,16 +97,17 @@ pub fn StatusBody(
     let format = status.content_format.clone();
     let emojis = status.emojis.clone();
     let links = crate::links::hosts();
+    let original_html = StoredValue::new(if format.as_deref() == Some("mfm") {
+        mfm::render(source.as_deref().unwrap_or(&content), &emojis)
+    } else {
+        crate::html::prepared_with_hosts(&content, &emojis, &links)
+    });
     let translated_for_body = translated;
     let body_html = StoredValue::new(move || {
         if let Some(translation) = translated_for_body.get() {
             return crate::html::prepared_with_hosts(&translation.content, &emojis, &links);
         }
-        if format.as_deref() == Some("mfm") {
-            mfm::render(source.as_deref().unwrap_or(&content), &emojis)
-        } else {
-            crate::html::prepared_with_hosts(&content, &emojis, &links)
-        }
+        original_html.get_value()
     });
     let spoiler_text = StoredValue::new(move || {
         translated

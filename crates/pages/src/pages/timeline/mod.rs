@@ -48,9 +48,11 @@ pub fn StatusList(
     // moved into it would make that closure `FnOnce`, which `Show` does not accept.
     let note = StoredValue::new(empty);
 
+    let has_items = Memo::new(move |_| !items.with(Vec::is_empty));
+
     view! {
         <Show
-            when=move || !items.get().is_empty()
+            when=move || has_items.get()
             fallback=move || {
                 if !show_empty {
                     return ().into_any();

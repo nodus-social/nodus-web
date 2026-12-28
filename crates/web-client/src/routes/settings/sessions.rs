@@ -31,7 +31,11 @@ fn item(session: AuthSession) -> SessionItem {
         .suspicious_reason
         .as_deref()
         .map(|reason| suspicious_reason_label(reason).to_owned())
-        .or_else(|| session.suspicious.then(|| "Unrecognized sign-in".to_owned()));
+        .or_else(|| {
+            session
+                .suspicious
+                .then(|| "Unrecognized sign-in".to_owned())
+        });
     SessionItem {
         id: session.id,
         client: describe_agent(&session.user_agent),

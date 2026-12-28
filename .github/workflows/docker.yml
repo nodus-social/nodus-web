@@ -30,6 +30,7 @@ jobs:
     container: rust:1.100.1-bookworm
     timeout-minutes: 60
     env:
+      RUSTFLAGS: -D warnings
       TRUNK_VERSION: '0.21.14'
       WASM_OPT_VERSION: version_123
       TRUNK_TOOLS_WASM_OPT_VERSION: version_123
@@ -60,6 +61,7 @@ jobs:
           printf 'RUSTUP_TOOLCHAIN=%s\n' "$toolchain" >> "$GITHUB_ENV"
           printf 'RUSTUP_TOOLCHAIN=%s\n' "$toolchain"
           rustup target add wasm32-unknown-unknown
+          rustup component add rustfmt clippy
 
       - name: set up Node 22
         uses: actions/setup-node@v7.2.0
@@ -116,6 +118,9 @@ jobs:
           node -e "const {version} = require('./node_modules/@tailwindcss/oxide/package.json'); require('child_process').execSync('npm install --no-save --no-audit --no-fund @tailwindcss/oxide-linux-x64-gnu@' + version, {stdio: 'inherit'});"
           node js/build.mjs
           node js/css.mjs
+          cargo fmt --all -- --check
+          cargo clippy --workspace --exclude nodus-web-client -- -D warnings
+          cargo clippy -p nodus-web-client --target wasm32-unknown-unknown -- -D warnings
           cargo build --release --bin nodus-web-server
           trunk build --release
           find dist -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.css' \) | sort > /tmp/assets

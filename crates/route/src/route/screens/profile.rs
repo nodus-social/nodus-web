@@ -48,6 +48,10 @@ fn normalize_handle(handle: &str) -> String {
 }
 
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one route screen coordinates profile lookup, cache preview, and tabs"
+)]
 pub fn ProfileScreen(
     runtime: Arc<dyn Runtime>,
     host: String,
@@ -275,13 +279,11 @@ mod tests {
             "@gargron@nodus.test",
             Some("nodus.test")
         ));
-        assert!(
-            !matches_handle(
-                "gargron@mastodon.social",
-                "@gargron",
-                Some("nodus.test")
-            )
-        );
+        assert!(!matches_handle(
+            "gargron@mastodon.social",
+            "@gargron",
+            Some("nodus.test")
+        ));
     }
 
     struct CachedHandleRuntime;
@@ -295,10 +297,7 @@ mod tests {
             0.0
         }
 
-        fn timeline(
-            &self,
-            _kind: &crate::route::TimelineKind,
-        ) -> crate::route::TimelineReply {
+        fn timeline(&self, _kind: &crate::route::TimelineKind) -> crate::route::TimelineReply {
             crate::route::TimelineReply::default()
         }
 
@@ -329,7 +328,9 @@ mod tests {
             host: &str,
             name: &str,
         ) -> Option<nodus_client_core::model::Account> {
-            (host == "example.org" && name == "ada").then(|| self.account("cached-99")).flatten()
+            (host == "example.org" && name == "ada")
+                .then(|| self.account("cached-99"))
+                .flatten()
         }
     }
 
@@ -337,8 +338,7 @@ mod tests {
     fn profile_screen_renders_immediately_from_cached_handle() {
         use leptos::prelude::{IntoAny, Owner, RenderHtml};
         use std::sync::Arc;
-        let card: crate::components::CardRenderer =
-            Arc::new(|_, _| ().into_any());
+        let card: crate::components::CardRenderer = Arc::new(|_, _| ().into_any());
         let html = Owner::new().with(|| {
             super::ProfileScreen(super::ProfileScreenProps {
                 runtime: Arc::new(CachedHandleRuntime),

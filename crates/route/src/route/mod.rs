@@ -50,7 +50,7 @@ pub enum TimelineKind {
 }
 
 /// One page of a timeline, as the platform can answer it right now.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TimelineReply {
     pub items: Vec<Status>,
     pub cursor: Option<String>,
@@ -452,6 +452,10 @@ pub trait Runtime: Send + Sync + 'static {
     }
 
     /// Loads a page of an account's public followers, optionally filtered by `q` and paged by `after`.
+    #[expect(
+        clippy::type_complexity,
+        reason = "trait method carries the paged (items, next_cursor) Callback signature"
+    )]
     fn load_public_account_followers_page(
         &self,
         host: String,
@@ -484,6 +488,10 @@ pub trait Runtime: Send + Sync + 'static {
     }
 
     /// Loads a page of the accounts an account follows publicly, optionally filtered by `q` and paged by `after`.
+    #[expect(
+        clippy::type_complexity,
+        reason = "trait method carries the paged (items, next_cursor) Callback signature"
+    )]
     fn load_public_account_following_page(
         &self,
         host: String,
@@ -985,16 +993,17 @@ pub(crate) fn TimelineScreen(
     );
     let alive = Alive::new();
 
-    let data = Signal::derive({
+    let data = Memo::new({
         let runtime = Arc::clone(&runtime);
         let kind = kind.clone();
-        move || {
+        move |_| {
             revision.get();
             runtime.timeline(&kind)
         }
     });
-    let items = Signal::derive(move || data.get().items);
-    let more = Signal::derive(move || data.get().cursor.is_some());
+    let items = Signal::from(Memo::new(move |_| data.with(|d| d.items.clone())));
+    let more = Signal::from(Memo::new(move |_| data.with(|d| d.cursor.is_some())));
+    let has_items = Signal::from(Memo::new(move |_| data.with(|d| !d.items.is_empty())));
 
     let start = {
         let runtime = Arc::clone(&runtime);
@@ -1068,7 +1077,7 @@ pub(crate) fn TimelineScreen(
             tabs=tabs
             error=Signal::derive(move || error.get())
             loading=loading
-            has_items=Signal::derive(move || !items.get().is_empty())
+            has_items=has_items
         >
             {rows()}
         </crate::pages::feed::FeedPage>

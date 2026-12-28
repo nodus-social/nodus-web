@@ -907,7 +907,17 @@ pub fn page_of_with_style(
     island: Option<String>,
     style: Option<&nodus_ui::session_style::SessionStyle>,
 ) -> String {
-    page_of_with_style_preloads(assets, reader, staff, path, title, inner, island, style, &[])
+    page_of_with_style_preloads(
+        assets,
+        reader,
+        staff,
+        path,
+        title,
+        inner,
+        island,
+        style,
+        &[],
+    )
 }
 
 /// Same as [`page_of_with_style`], emitting `<link rel="preload" as="image">` tags for
@@ -1181,7 +1191,16 @@ fn page_with_style(
     noindex: bool,
 ) -> String {
     page_marked(
-        assets, title, body, island, style, noindex, None, false, None, &[],
+        assets,
+        title,
+        body,
+        island,
+        style,
+        noindex,
+        None,
+        false,
+        None,
+        &[],
     )
 }
 

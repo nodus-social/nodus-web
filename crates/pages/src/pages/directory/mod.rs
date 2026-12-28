@@ -67,7 +67,7 @@ pub fn DirectoryPage(
                     type="button"
                     role="tab"
                     class="tab min-h-10"
-                    aria-selected=move || if !local_only.get() { "true" } else { "false" }
+                    aria-selected=move || if local_only.get() { "false" } else { "true" }
                     class:tab-active=move || !local_only.get()
                     disabled=on_scope.is_none()
                     on:click=move |_| {

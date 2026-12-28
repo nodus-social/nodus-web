@@ -104,6 +104,10 @@ pub fn revoke_blocked_reason(current: bool) -> Option<&'static str> {
 // A `must_use` on the component cannot survive the macro rewrite, so the lint is
 // answered here rather than by an attribute that disappears.
 #[allow(clippy::must_use_candidate)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one session card draws the list, security warnings, and revoke controls"
+)]
 #[component]
 pub fn SessionsCard(
     #[prop(into)] sessions: Signal<Vec<SessionItem>>,

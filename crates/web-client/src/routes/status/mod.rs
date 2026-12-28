@@ -27,6 +27,14 @@ use body::StatusBody;
 use footer::CardActions;
 use reaction_picker::{ReactionPicker, catalogue_for};
 
+thread_local! {
+    static HYDRATED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(crate) fn mark_hydrated() {
+    HYDRATED.with(|hydrated| hydrated.set(true));
+}
+
 /// Whether the thread route has this status open.
 ///
 /// The card for the post the page is already showing must not advertise opening it again.
@@ -79,14 +87,14 @@ pub fn StatusCard(
     // server answers neither a boost nor a bookmark, so offering one would be offering a
     // button that cannot work.
     let protocol = crate::state::bridge::provider::protocol();
-    let misskey = Signal::derive(move || protocol.get() == Protocol::Misskey);
-    let nodus = Signal::derive(move || protocol.get() == Protocol::Nodus);
+    let misskey = Memo::new(move |_| protocol.get() == Protocol::Misskey);
+    let nodus = Memo::new(move |_| protocol.get() == Protocol::Nodus);
     let tally = crate::state::bridge::misskey::reactions::tally(&header.id);
     let serves = crate::state::bridge::misskey::reactions::serves();
     // Every verb in the row needs a session: a shared link read by a visitor has no token,
     // so the row keeps its boxes and counts without drawing buttons that could only fail.
     // The revision is read so a session that lands after the first paint still adds them.
-    let signed_in = Signal::derive(move || {
+    let signed_in = Memo::new(move |_| {
         crate::state::bridge::revision().get();
         crate::state::bridge::session_identity().is_some()
     });
@@ -94,10 +102,16 @@ pub fn StatusCard(
     // the first card paints while the probe is still answering, and a status a card received
     // from a public read carries no map to draw. Gated on `mounted` so the first hydration
     // pass matches the server's SSR paint (which renders no interactive reaction picker)
-    // before effects mount the live reaction row.
-    let (mounted, set_mounted) = signal(false);
-    Effect::new(move |_| set_mounted.set(true));
-    let reaction_tally = Signal::derive(move || {
+    // before effects mount the live reaction row. Cards mounted after initial hydration
+    // skip the extra double-mount cycle.
+    let (mounted, set_mounted) = signal(HYDRATED.with(std::cell::Cell::get));
+    Effect::new(move |_| {
+        mark_hydrated();
+        if !mounted.get_untracked() {
+            set_mounted.set(true);
+        }
+    });
+    let reaction_tally = Memo::new(move |_| {
         if !mounted.get() {
             return None;
         }
@@ -119,7 +133,7 @@ pub fn StatusCard(
             reacted,
         })
     });
-    let interactive_reactions = Signal::derive(move || {
+    let interactive_reactions = Memo::new(move |_| {
         mounted.get() && ((misskey.get() && serves.get()) || (nodus.get() && signed_in.get()))
     });
     let instance_emojis = crate::routes::compose::inline::emoji::catalogue();
@@ -160,9 +174,10 @@ pub fn StatusCard(
     // its body is plain content, with no link role, tab stop or press handler to promise an
     // opening that has already happened.
     let open_id = header.id.clone();
+    let is_open = Memo::new(move |_| is_open_status(&router::route().get(), &open_id));
     let body: ChildrenFn = Arc::new(move || {
         let path = thread_path.get_value();
-        if !mounted.get() || is_open_status(&router::route().get(), &open_id) {
+        if !mounted.get() || is_open.get() {
             view! {
                 <div>
                     <StatusBody shown=shown set_shown=set_shown gallery=gallery/>
@@ -252,25 +267,6 @@ pub fn StatusCard(
             />
         }}
     }
-}
-
-/// Whether the press landed on something that owns its own click.
-///
-/// The body wrapper opens the post on any press, which is what a reader expects from the
-/// text — but a picture, a poll option, a link or the "show content" summary all have a
-/// destination of their own, and stealing it made the card feel broken.
-fn inside_control(target: Option<web_sys::EventTarget>) -> bool {
-    use wasm_bindgen::JsCast as _;
-
-    target
-        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
-        .and_then(|element| {
-            element
-                .closest("a, button, input, textarea, select, summary, video, audio")
-                .ok()
-                .flatten()
-        })
-        .is_some()
 }
 
 #[cfg(test)]

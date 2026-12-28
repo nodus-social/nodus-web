@@ -20,6 +20,7 @@ pub(super) fn merge_unique(target: &mut Vec<Account>, incoming: Vec<Account>) {
 
 #[expect(
     clippy::too_many_arguments,
+    clippy::too_many_lines,
     reason = "the graph tabs read the screen's signals and runtime without copying its state"
 )]
 pub(super) fn on_tab(

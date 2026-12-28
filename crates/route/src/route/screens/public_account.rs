@@ -44,10 +44,16 @@ pub fn PublicAccountScreen(
     let statuses_error = RwSignal::new(None::<String>);
     let followers = RwSignal::new(runtime.get_value().public_account_followers(&host, &id));
     let following = RwSignal::new(runtime.get_value().public_account_following(&host, &id));
-    let followers_cursor =
-        RwSignal::new(runtime.get_value().public_account_followers_cursor(&host, &id));
-    let following_cursor =
-        RwSignal::new(runtime.get_value().public_account_following_cursor(&host, &id));
+    let followers_cursor = RwSignal::new(
+        runtime
+            .get_value()
+            .public_account_followers_cursor(&host, &id),
+    );
+    let following_cursor = RwSignal::new(
+        runtime
+            .get_value()
+            .public_account_following_cursor(&host, &id),
+    );
     let followers_loading = RwSignal::new(false);
     let following_loading = RwSignal::new(false);
     // The address may name the account rather than number it. Once the first read comes

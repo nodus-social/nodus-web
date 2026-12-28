@@ -207,7 +207,8 @@ pub async fn translate(
             };
             (
                 html::body(&html),
-                detected.or_else(|| (effective_source != "auto").then_some(effective_source.clone())),
+                detected
+                    .or_else(|| (effective_source != "auto").then_some(effective_source.clone())),
             )
         }
         Err(message) => return error(StatusCode::BAD_GATEWAY, &message),
@@ -489,9 +490,7 @@ fn tokenize_pieces(input: &str, parse_html: bool) -> Vec<Piece> {
                     .as_bytes()
                     .get(2)
                     .is_some_and(|c| c.is_ascii_whitespace() || *c == b'>');
-            if is_anchor
-                && let Some(close_rel) = find_ascii_case_insensitive(rest, "</a>")
-            {
+            if is_anchor && let Some(close_rel) = find_ascii_case_insensitive(rest, "</a>") {
                 let end = i + close_rel + 4;
                 flush_buf(&mut buf, &mut pieces);
                 pieces.push(Piece::Literal {
@@ -551,8 +550,7 @@ fn tokenize_pieces(input: &str, parse_html: bool) -> Vec<Piece> {
             let start = i + 1;
             let mut end = start;
             while end < bytes.len()
-                && (bytes[end].is_ascii_alphanumeric()
-                    || matches!(bytes[end], b'_' | b'-' | b'+'))
+                && (bytes[end].is_ascii_alphanumeric() || matches!(bytes[end], b'_' | b'-' | b'+'))
             {
                 end += 1;
             }
@@ -740,10 +738,7 @@ fn is_sane_candidate(src: &str, cand: &str) -> bool {
             return false;
         }
     }
-    if words
-        .windows(3)
-        .any(|w| w[0] == w[1] && w[1] == w[2])
-    {
+    if words.windows(3).any(|w| w[0] == w[1] && w[1] == w[2]) {
         return false;
     }
     true

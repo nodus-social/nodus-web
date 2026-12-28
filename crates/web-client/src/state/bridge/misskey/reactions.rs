@@ -69,10 +69,10 @@ fn bump() {
 pub fn tally(note_id: &str) -> Signal<Option<Tally>> {
     let revision = revision();
     let note_id = note_id.to_owned();
-    Signal::derive(move || {
+    Signal::from(Memo::new(move |_| {
         revision.get();
         HELD.with_borrow(|held| held.get(&note_id).cloned())
-    })
+    }))
 }
 
 /// Whether this instance serves reactions, as a signal a card can gate on.
@@ -83,10 +83,10 @@ pub fn tally(note_id: &str) -> Signal<Option<Tally>> {
 #[must_use]
 pub fn serves() -> Signal<bool> {
     let revision = revision();
-    Signal::derive(move || {
+    Signal::from(Memo::new(move |_| {
         revision.get();
         SERVES.with(Cell::get).unwrap_or(true)
-    })
+    }))
 }
 
 /// Asks the instance for a note's tally when the card does not already hold one.

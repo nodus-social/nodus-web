@@ -1628,6 +1628,7 @@ fn public_card_with_web(
 }
 
 /// An account reached from a public post, with its public metadata fields and posts.
+#[cfg(test)]
 pub fn render_public_account(
     assets: &document::Assets,
     host: &str,
@@ -1666,6 +1667,7 @@ pub fn render_public_account_tab(
 }
 
 /// The public account paint with an explicit Nodus host for a test.
+#[cfg(test)]
 pub(crate) fn render_public_account_with_web(
     assets: &document::Assets,
     web_host: Option<&str>,

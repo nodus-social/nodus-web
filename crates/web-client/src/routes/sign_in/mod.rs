@@ -21,13 +21,11 @@ use crate::state::oauth;
 /// screen, so the address bar changes and nothing else appears to.
 #[component]
 pub fn SignIn(#[prop(optional)] note: Option<&'static str>) -> impl IntoView {
-    let local_host = crate::state::runtime::runtime()
-        .public_host()
-        .or_else(|| {
-            web_sys::window()
-                .and_then(|window| window.location().host().ok())
-                .filter(|host| !host.trim().is_empty())
-        });
+    let local_host = crate::state::runtime::runtime().public_host().or_else(|| {
+        web_sys::window()
+            .and_then(|window| window.location().host().ok())
+            .filter(|host| !host.trim().is_empty())
+    });
     // One signal for the instance: both forms point at the same instance, and an
     // address typed into either field is what the other submits.
     let host = RwSignal::new(local_host.clone().unwrap_or_default());

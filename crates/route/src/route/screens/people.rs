@@ -34,6 +34,10 @@ fn accounts(entry: Option<PageEntry>) -> (Vec<Account>, Option<String>) {
 
 /// One of the four account lists, read through the runtime.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one route screen loads and renders the paged account list"
+)]
 pub fn PeopleList(
     runtime: Arc<dyn Runtime>,
     #[prop(into)] id: String,

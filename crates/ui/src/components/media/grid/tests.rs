@@ -174,10 +174,7 @@ fn an_image_with_dimensions_sets_auto_ratio_and_size_on_the_img() {
     item.meta_width = Some(752);
     item.meta_height = Some(1062);
     let html = render(vec![item], false, false, false);
-    assert!(
-        html.contains("aspect-ratio: auto 752 / 1062;"),
-        "{html}"
-    );
+    assert!(html.contains("aspect-ratio: auto 752 / 1062;"), "{html}");
     assert!(html.contains(r#"width="752""#), "{html}");
     assert!(html.contains(r#"height="1062""#), "{html}");
     assert!(

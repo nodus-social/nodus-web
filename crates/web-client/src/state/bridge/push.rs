@@ -195,15 +195,12 @@ pub async fn read() -> Result<Option<Subscription>, PushError> {
     };
     let manager = registration.push_manager().ok();
     let has_browser_sub = match manager {
-        Some(mgr) => mgr
-            .get_subscription()
-            .ok()
-            .map(|p| async move {
-                resolved(p)
-                    .await
-                    .ok()
-                    .is_some_and(|v| !v.is_null() && !v.is_undefined())
-            }),
+        Some(mgr) => mgr.get_subscription().ok().map(|p| async move {
+            resolved(p)
+                .await
+                .ok()
+                .is_some_and(|v| !v.is_null() && !v.is_undefined())
+        }),
         None => None,
     };
     if let Some(check) = has_browser_sub {

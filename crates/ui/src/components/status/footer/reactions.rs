@@ -38,7 +38,8 @@ pub const PALETTE: [&str; 6] = ["❤️", "👍", "😂", "🎉", "👀", "🔥"
 #[component]
 #[expect(
     clippy::needless_pass_by_value,
-    reason = "a Leptos component receives its props by value"
+    clippy::too_many_lines,
+    reason = "a Leptos component receives its props by value; the chip row and picker live together"
 )]
 pub fn ReactionRow(
     /// The reactions the note carries.

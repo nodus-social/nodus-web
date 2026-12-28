@@ -111,12 +111,7 @@ pub(super) fn cached_translation(
 }
 
 #[cfg(target_arch = "wasm32")]
-fn store_cached_translation(
-    target: &str,
-    text: &str,
-    spoiler: Option<&str>,
-    value: Translation,
-) {
+fn store_cached_translation(target: &str, text: &str, spoiler: Option<&str>, value: Translation) {
     let key = client_cache_key(target, text, spoiler);
     CLIENT_CACHE.with(|cache| {
         let mut map = cache.borrow_mut();
@@ -153,12 +148,14 @@ pub(super) fn request(
     set_error.set(None);
     #[cfg(target_arch = "wasm32")]
     {
-        if let Some(hit) = cached_translation(&request.target, &request.text, request.spoiler.as_deref()) {
+        use gloo_net::http::Request;
+        if let Some(hit) =
+            cached_translation(&request.target, &request.text, request.spoiler.as_deref())
+        {
             set_translated.try_set(Some(hit));
             set_translating.try_set(false);
             return;
         }
-        use gloo_net::http::Request;
         leptos::task::spawn_local(async move {
             let cache_target = request.target.clone();
             let cache_text = request.text.clone();
@@ -253,9 +250,9 @@ pub fn TranslatableBio(
         );
     });
 
-    let attempted = StoredValue::new(false);
     #[cfg(target_arch = "wasm32")]
     {
+        let attempted = StoredValue::new(false);
         let start_auto = start;
         Effect::new(move |_| {
             if crate::translation::auto_enabled()

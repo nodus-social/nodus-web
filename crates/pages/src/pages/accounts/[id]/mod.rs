@@ -40,10 +40,6 @@ pub struct ProfileBanners {
 /// which one it is in.
 #[component]
 #[expect(
-    clippy::needless_pass_by_value,
-    reason = "a Leptos component receives its props by value"
-)]
-#[expect(
     clippy::too_many_lines,
     reason = "one profile page: the header, the tabs and the status list are one tree"
 )]
@@ -158,7 +154,8 @@ pub fn ProfilePage(
     let bio_state = Memo::new(move |_| {
         account.with(|a| {
             let links = nodus_ui::links::hosts();
-            let has_bio = !nodus_ui::html::prepared_with_hosts(&a.note, &a.emojis, &links).is_empty();
+            let has_bio =
+                !nodus_ui::html::prepared_with_hosts(&a.note, &a.emojis, &links).is_empty();
             (has_bio, a.note.clone(), a.emojis.clone(), loading.get())
         })
     });

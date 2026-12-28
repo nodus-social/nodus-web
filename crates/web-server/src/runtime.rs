@@ -304,7 +304,11 @@ impl Runtime for StaticRuntime {
         self.accounts
             .values()
             .find(|acct| {
-                let norm = acct.acct.trim().trim_start_matches('@').to_ascii_lowercase();
+                let norm = acct
+                    .acct
+                    .trim()
+                    .trim_start_matches('@')
+                    .to_ascii_lowercase();
                 norm == wanted_full || (local_matches && !norm.contains('@') && norm == wanted_name)
             })
             .cloned()

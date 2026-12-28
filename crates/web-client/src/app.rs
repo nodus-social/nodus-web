@@ -29,6 +29,7 @@ pub(crate) fn App() -> impl IntoView {
     // the two paints share; the instance half is whatever the server wrote, kept as it is.
     follow_document_title(Signal::derive(move || route.get()));
     Effect::new(move |_| crate::state::runtime::remember_path(&route.get().path()));
+    Effect::new(move |_| crate::routes::status::mark_hydrated());
     let card: CardRenderer = std::sync::Arc::new(|status, gallery| {
         view! { <crate::routes::status::StatusCard status gallery/> }.into_any()
     });
@@ -42,7 +43,7 @@ pub(crate) fn App() -> impl IntoView {
     // Who is on screen, as the `(host, account)` pair. A switch replaces the account without
     // ending the session, so `signed_in` — which only moves when a session begins or ends —
     // cannot tell the per-account reads below that they are describing an account that left.
-    let identity = Signal::derive(move || {
+    let identity = Memo::new(move |_| {
         revision().get();
         session_identity()
     });

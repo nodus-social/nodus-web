@@ -40,7 +40,6 @@ pub(super) fn MediaTile(
     let (preview, _) = signal(media.preview_url.clone().unwrap_or_default());
     let (source, _) = signal(media.preview_url.clone().unwrap_or_default());
     let (description, _) = signal(media.description.clone().unwrap_or_default());
-    let (blurhash, _) = signal(media.blurhash.clone().unwrap_or_default());
     // The instance reports the original's size, and the preview keeps the same ratio, so
     // declaring it reserves the row before a byte arrives. Without it every image load
     // pushed the page down by its own height, which is what "the website jumps" means.
@@ -63,7 +62,9 @@ pub(super) fn MediaTile(
     let blurred = hidden || (media.sensitive && !revealed);
 
     let veil = veil(blurred);
-    let placeholder = move || crate::blurhash::placeholder_style(&blurhash.get());
+    let placeholder = StoredValue::new(crate::blurhash::placeholder_style(
+        media.blurhash.as_deref().unwrap_or_default(),
+    ));
     let (box_ratio, _) = signal(crate::media::style_for(media.meta_width, media.meta_height));
 
     view! {
@@ -88,7 +89,7 @@ pub(super) fn MediaTile(
                 >
                     <div
                         class="relative w-full overflow-hidden rounded-box bg-base-300"
-                        style=placeholder
+                        style=move || placeholder.get_value()
                     >
                         <img
                             class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
@@ -118,7 +119,7 @@ pub(super) fn MediaTile(
             <Show when=move || is_image && !interactive>
                 <div
                     class="relative w-full overflow-hidden rounded-box bg-base-300"
-                    style=placeholder
+                    style=move || placeholder.get_value()
                 >
                     <img
                         class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
@@ -146,7 +147,7 @@ pub(super) fn MediaTile(
             <Show when=move || plays && interactive && playing.get()>
                 <video
                     class="mx-auto block h-auto max-h-[50rem] w-full rounded-box bg-base-300 object-contain"
-                    style=move || format!("{} {} {}", box_ratio.get(), placeholder(), veil)
+                    style=move || format!("{} {} {}", box_ratio.get(), placeholder.get_value(), veil)
                     controls
                     autoplay
                     playsinline
@@ -195,7 +196,7 @@ pub(super) fn MediaTile(
             <Show when=move || plays && !interactive>
                 <video
                     class="mx-auto block h-auto max-h-[50rem] w-full rounded-box bg-base-300 object-contain"
-                    style=move || format!("{} {} {}", box_ratio.get(), placeholder(), veil)
+                    style=move || format!("{} {} {}", box_ratio.get(), placeholder.get_value(), veil)
                     controls
                     playsinline
                     preload="metadata"

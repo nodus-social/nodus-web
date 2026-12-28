@@ -109,7 +109,7 @@ pub fn Frame(
                     <a class="btn btn-sm" href="/sign-in">"Sign in"</a>
                 </nav>
             </Show>
-            <header class="sticky top-0 z-30 flex min-h-12 items-center justify-between gap-2 border-b border-base-300 bg-base-100/95 px-2 py-1 backdrop-blur xl:hidden">
+            <header class="sticky top-0 z-30 flex min-h-12 items-center justify-between gap-2 border-b border-base-300 bg-base-100 px-2 py-1 xl:hidden">
                 <div class="flex min-w-0 items-center gap-1">
                     <Show when=move || signed_in.get() && path.with(|p| is_mobile_subview(p))>
                         <button
@@ -232,7 +232,7 @@ pub fn Frame(
             {editor.map(|edit| {
                 view! {
                     <div
-                        class="fixed inset-x-0 bottom-0 z-50 border-t border-base-300 bg-base-100/95 px-3 py-2 shadow-lg backdrop-blur"
+                        class="fixed inset-x-0 bottom-0 z-50 border-t border-base-300 bg-base-100 px-3 py-2 shadow-lg"
                         class:hidden=move || !edit.is_active()
                         role="toolbar"
                         data-style-editor=""

@@ -85,7 +85,7 @@ fn extensions_revision() -> RwSignal<u64> {
 #[must_use]
 pub fn supports_extensions() -> Signal<bool> {
     let revision = extensions_revision();
-    Signal::derive(move || {
+    Signal::from(Memo::new(move |_| {
         revision.get();
         let current = session_host();
         EXTENSIONS.with_borrow(|known| {
@@ -93,7 +93,7 @@ pub fn supports_extensions() -> Signal<bool> {
                 .as_ref()
                 .is_some_and(|(host, known)| Some(host.as_str()) == current.as_deref() && *known)
         })
-    })
+    }))
 }
 
 /// Whether the account's instance advertises one Nodus feature.
@@ -119,7 +119,7 @@ pub fn supports_extensions() -> Signal<bool> {
 #[must_use]
 pub fn feature(name: &'static str) -> Signal<bool> {
     let revision = extensions_revision();
-    Signal::derive(move || {
+    Signal::from(Memo::new(move |_| {
         revision.get();
         let current = session_host();
         FEATURES.with_borrow(|held| {
@@ -127,7 +127,7 @@ pub fn feature(name: &'static str) -> Signal<bool> {
                 Some(host.as_str()) == current.as_deref() && names.iter().any(|held| held == name)
             })
         })
-    })
+    }))
 }
 
 /// Where the answer for a host is remembered between visits.
