@@ -36,7 +36,7 @@ pub struct TranslateRequest {
     pub target: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct TranslateResponse {
     pub content: String,
     pub spoiler: Option<String>,
@@ -95,6 +95,14 @@ pub async fn translate(
         .as_deref()
         .filter(|code| language_code(code))
         .unwrap_or("auto");
+
+    let cache_key = format!(
+        "{source}\0{target}\0{text}\0{}",
+        spoiler.unwrap_or_default()
+    );
+    if let Some(cached) = cache_get(&cache_key) {
+        return Json(cached).into_response();
+    }
 
     let Ok(endpoint) = std::env::var("NODUS_TRANSLATE_URL") else {
         return error(
@@ -169,13 +177,14 @@ pub async fn translate(
         None => None,
     };
 
-    Json(TranslateResponse {
+    let response_body = TranslateResponse {
         content,
         spoiler,
         detected_language,
         provider: "libretranslate",
-    })
-    .into_response()
+    };
+    cache_put(cache_key, response_body.clone());
+    Json(response_body).into_response()
 }
 
 async fn call(
@@ -250,6 +259,53 @@ fn language_code(code: &str) -> bool {
 
 fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
+}
+
+const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(3600);
+const CACHE_MAX_ENTRIES: usize = 1000;
+
+fn translate_cache() -> &'static std::sync::Mutex<
+    std::collections::HashMap<String, (std::time::Instant, TranslateResponse)>,
+> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<
+            std::collections::HashMap<String, (std::time::Instant, TranslateResponse)>,
+        >,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn cache_get(key: &str) -> Option<TranslateResponse> {
+    let Ok(mut guard) = translate_cache().lock() else {
+        return None;
+    };
+    if let Some((inserted_at, value)) = guard.get(key) {
+        if inserted_at.elapsed() < CACHE_TTL {
+            return Some(value.clone());
+        }
+        guard.remove(key);
+    }
+    None
+}
+
+fn cache_put(key: String, value: TranslateResponse) {
+    let Ok(mut guard) = translate_cache().lock() else {
+        return;
+    };
+    let now = std::time::Instant::now();
+    if guard.len() >= CACHE_MAX_ENTRIES {
+        guard.retain(|_, (inserted_at, _)| now.duration_since(*inserted_at) < CACHE_TTL);
+        if guard.len() >= CACHE_MAX_ENTRIES {
+            if let Some(oldest_key) = guard
+                .iter()
+                .min_by_key(|(_, (t, _))| *t)
+                .map(|(k, _)| k.clone())
+            {
+                guard.remove(&oldest_key);
+            }
+        }
+    }
+    guard.insert(key, (now, value));
 }
 
 /// Replaces `<a ...>...</a>` (links, mentions, hashtags), bare `@mentions`, `#hashtags`,
