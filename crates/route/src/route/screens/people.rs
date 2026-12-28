@@ -111,9 +111,67 @@ pub fn PeopleList(
         runtime.get_value().action(action, done);
     });
 
+    let kind_val = kind.get_value();
+    let is_graph = matches!(kind_val, Kind::Followers | Kind::Following);
+
+    // Progressive auto-fill up to 2000 rows for Followers / Following lists.
+    Effect::new(move |_| {
+        if !is_graph || loading.get() {
+            return;
+        }
+        let Some(after) = cursor.get() else {
+            return;
+        };
+        if rows.with(Vec::len) >= 2000 {
+            return;
+        }
+        runtime.get_value().after(
+            120,
+            Callback::new(move |()| {
+                alive.if_alive(|| {
+                    if !loading.get_untracked() {
+                        load.run(Some(after.clone()));
+                    }
+                });
+            }),
+        );
+    });
+
+    if is_graph {
+        let placeholder = match kind_val {
+            Kind::Followers => "Filter followers by name or @handle…",
+            _ => "Filter following by name or @handle…",
+        };
+        let has_more = Signal::derive(move || cursor.get().is_some());
+        let is_loading = Signal::derive(move || loading.get());
+        let on_load_more = Callback::new(move |()| {
+            if let Some(after) = cursor.get_untracked() {
+                load.run(Some(after));
+            }
+        });
+        return view! {
+            <div class="flex flex-col gap-2">
+                <Show when=move || error.get().is_some()>
+                    <crate::Note class="text-error text-xs">
+                        {move || nodus_ui::capabilities::explain(error.get())}
+                    </crate::Note>
+                </Show>
+                <super::follow_list::RichFollowList
+                    runtime=runtime.get_value()
+                    rows=rows
+                    placeholder=placeholder
+                    has_more=has_more
+                    loading=is_loading
+                    on_load_more=on_load_more
+                />
+            </div>
+        }
+        .into_any();
+    }
+
     view! {
         <PeoplePage
-            kind=kind.get_value()
+            kind=kind_val
             accounts=rows
             loading=Signal::derive(move || loading.get())
             error=error.into()
@@ -124,6 +182,7 @@ pub fn PeopleList(
             auto_more=auto_more
         />
     }
+    .into_any()
 }
 
 #[cfg(test)]

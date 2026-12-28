@@ -259,13 +259,18 @@ pub async fn load_sync_consent() -> Result<(), String> {
 pub fn save_session(host: &str, token: &str, session: &Session) {
     record::store(host, token, &session.account_id, &session.acct);
     record::remember_host(host);
-    // Keep the account in the switcher too, so the next visit can offer it without a
-    // second sign-in. The SDK that was just installed is now named.
+    // Preserve any cached avatar URL when updating an existing account entry.
+    let key = super::accounts::key(host, &session.account_id);
+    let existing_avatar = super::accounts::load()
+        .into_iter()
+        .find(|held| held.key() == key)
+        .and_then(|held| held.avatar);
     super::register(super::accounts::Account {
         host: host.to_owned(),
         token: token.to_owned(),
         id: session.account_id.clone(),
         acct: session.acct.clone(),
+        avatar: existing_avatar,
     });
 }
 
@@ -421,12 +426,18 @@ fn restore(stored: StoredSession, instance: Instance) {
                     super::style::on_account_activated(&stored.host, &session.account_id);
                     load_first_page(&sdk, ui).await;
                 } else {
+                    let bg_key = super::accounts::key(&stored.host, &session.account_id);
+                    let existing_avatar = super::accounts::load()
+                        .into_iter()
+                        .find(|held| held.key() == bg_key)
+                        .and_then(|held| held.avatar);
                     super::register_background(
                         super::accounts::Account {
                             host: stored.host.clone(),
                             token: stored.token.clone(),
                             id: session.account_id,
                             acct: session.acct,
+                            avatar: existing_avatar,
                         },
                         &sdk,
                     );

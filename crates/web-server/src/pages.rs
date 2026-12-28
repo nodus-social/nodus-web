@@ -1633,13 +1633,33 @@ pub fn render_public_account(
     account: nodus_client_core::model::Account,
     statuses: Vec<nodus_client_core::model::Status>,
 ) -> String {
-    render_public_account_with_web(
+    render_public_account_tab(
+        assets,
+        host,
+        id,
+        account,
+        statuses,
+        nodus_web::shared::router::ProfileTab::Posts,
+    )
+}
+
+/// An account reached from a public post, opened on a specific profile tab.
+pub fn render_public_account_tab(
+    assets: &document::Assets,
+    host: &str,
+    id: &str,
+    account: nodus_client_core::model::Account,
+    statuses: Vec<nodus_client_core::model::Status>,
+    tab: nodus_web::shared::router::ProfileTab,
+) -> String {
+    render_public_account_with_web_tab(
         assets,
         document::instance_host().as_deref(),
         host,
         id,
         account,
         statuses,
+        tab,
     )
 }
 
@@ -1649,18 +1669,46 @@ pub(crate) fn render_public_account_with_web(
     web_host: Option<&str>,
     host: &str,
     id: &str,
+    account: nodus_client_core::model::Account,
+    statuses: Vec<nodus_client_core::model::Status>,
+) -> String {
+    render_public_account_with_web_tab(
+        assets,
+        web_host,
+        host,
+        id,
+        account,
+        statuses,
+        nodus_web::shared::router::ProfileTab::Posts,
+    )
+}
+
+pub(crate) fn render_public_account_with_web_tab(
+    assets: &document::Assets,
+    web_host: Option<&str>,
+    host: &str,
+    id: &str,
     mut account: nodus_client_core::model::Account,
     mut statuses: Vec<nodus_client_core::model::Status>,
+    tab: nodus_web::shared::router::ProfileTab,
 ) -> String {
     nodus_ui::html::sanitize_account(&mut account);
     for status in &mut statuses {
         nodus_ui::html::sanitize_status(status);
     }
-    let path = format!("/accounts/{host}/{id}");
+    let path = format!("/accounts/{host}/{id}{}", tab.suffix());
+    let route = if tab == nodus_web::shared::router::ProfileTab::Posts {
+        Route::Account(format!("{host}/{id}"))
+    } else {
+        Route::AccountTab {
+            id: format!("{host}/{id}"),
+            tab,
+        }
+    };
     let inner = painted_with_web_host(web_host, Some(host), || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime: StaticRuntime::profile(account.clone(), None, statuses, None),
-            route: Route::Account(format!("{host}/{id}")),
+            route,
             card: public_card_with_web(web_host, host),
             header: None,
             banner: None,

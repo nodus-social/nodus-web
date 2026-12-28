@@ -186,6 +186,7 @@ fn render_visitor_profile(runtime: VisitorRuntime) -> (String, Arc<AtomicBool>) 
             runtime: Arc::new(runtime),
             host: "mastodon.test".to_owned(),
             id: "7".to_owned(),
+            initial_tab: nodus_web::shared::router::ProfileTab::Posts,
             card,
         })
         .to_html()
@@ -256,6 +257,7 @@ fn a_visitor_profile_with_pending_meta_pages_by_its_link_cursor() {
             runtime: Arc::new(PagedMetaRuntime),
             host: "mastodon.test".to_owned(),
             id: "7".to_owned(),
+            initial_tab: nodus_web::shared::router::ProfileTab::Posts,
             card,
         })
         .to_html()
@@ -284,15 +286,14 @@ fn a_visitors_profile_shows_the_accounts_public_metadata_rows() {
     assert!(!html.contains("data-profile-owner-door"), "{html}");
 }
 
-/// The account object arrives before its first page of posts: painting the header then
-/// would show "0 posts" as a fact about an account nobody has read yet.
+/// The account object arrives before its first page of posts: painting the header right
+/// away keeps the profile frame instant while posts stream in underneath.
 #[test]
-fn a_visitors_profile_waits_for_its_posts_before_painting() {
+fn a_visitors_profile_paints_immediately_while_posts_load() {
     let (html, _) = render_visitor_profile(VisitorRuntime::pending_statuses());
 
-    assert!(!html.contains("Bob"), "{html}");
-    assert!(!html.contains("0 posts"), "{html}");
-    assert!(html.contains("Looking this account up…"), "{html}");
+    assert!(html.contains("Bob"), "{html}");
+    assert!(!html.contains("Looking this account up…"), "{html}");
 }
 
 /// A genuinely empty account settles once its empty read returns; it must paint the

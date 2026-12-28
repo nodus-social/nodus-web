@@ -42,7 +42,7 @@ thread_local! {
         std::collections::HashMap<(String, String), PublicAccount>,
     > = std::cell::RefCell::new(std::collections::HashMap::new());
     static PUBLIC_EDGES: std::cell::RefCell<
-        std::collections::HashMap<(String, String, bool), Vec<Account>>,
+        std::collections::HashMap<(String, String, bool), (Vec<Account>, Option<String>)>,
     > = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
@@ -437,7 +437,16 @@ impl Runtime for ClientRuntime {
             cache
                 .borrow()
                 .get(&(host.to_owned(), id.to_owned(), true))
-                .cloned()
+                .map(|(items, _)| items.clone())
+        })
+    }
+
+    fn public_account_followers_cursor(&self, host: &str, id: &str) -> Option<String> {
+        PUBLIC_EDGES.with(|cache| {
+            cache
+                .borrow()
+                .get(&(host.to_owned(), id.to_owned(), true))
+                .and_then(|(_, cursor)| cursor.clone())
         })
     }
 
@@ -447,21 +456,26 @@ impl Runtime for ClientRuntime {
         id: String,
         done: Callback<Result<Vec<Account>, String>>,
     ) {
-        let key = (host.clone(), id.clone(), true);
-        spawn_local(async move {
-            let result = crate::public::account_followers(&host, &id)
-                .await
-                .map_err(|failure| failure.message());
-            if let Ok(accounts) = &result {
-                PUBLIC_EDGES.with(|cache| {
-                    cache.borrow_mut().insert(key, accounts.clone());
-                });
-                revision().update(|n| *n += 1);
-            }
-            // The screen may be left while the graph read is in flight; its callback is
-            // disposed with it, and calling a disposed callback panics.
-            done.try_run(result);
-        });
+        self.load_public_account_followers_page(
+            host,
+            id,
+            None,
+            None,
+            Callback::new(move |res: Result<(Vec<Account>, Option<String>), String>| {
+                done.try_run(res.map(|(items, _)| items));
+            }),
+        );
+    }
+
+    fn load_public_account_followers_page(
+        &self,
+        host: String,
+        id: String,
+        after: Option<String>,
+        q: Option<String>,
+        done: Callback<Result<(Vec<Account>, Option<String>), String>>,
+    ) {
+        load_public_edge_page(host, id, true, after, q, done);
     }
 
     fn public_account_following(&self, host: &str, id: &str) -> Option<Vec<Account>> {
@@ -469,7 +483,16 @@ impl Runtime for ClientRuntime {
             cache
                 .borrow()
                 .get(&(host.to_owned(), id.to_owned(), false))
-                .cloned()
+                .map(|(items, _)| items.clone())
+        })
+    }
+
+    fn public_account_following_cursor(&self, host: &str, id: &str) -> Option<String> {
+        PUBLIC_EDGES.with(|cache| {
+            cache
+                .borrow()
+                .get(&(host.to_owned(), id.to_owned(), false))
+                .and_then(|(_, cursor)| cursor.clone())
         })
     }
 
@@ -479,19 +502,63 @@ impl Runtime for ClientRuntime {
         id: String,
         done: Callback<Result<Vec<Account>, String>>,
     ) {
-        let key = (host.clone(), id.clone(), false);
+        self.load_public_account_following_page(
+            host,
+            id,
+            None,
+            None,
+            Callback::new(move |res: Result<(Vec<Account>, Option<String>), String>| {
+                done.try_run(res.map(|(items, _)| items));
+            }),
+        );
+    }
+
+    fn load_public_account_following_page(
+        &self,
+        host: String,
+        id: String,
+        after: Option<String>,
+        q: Option<String>,
+        done: Callback<Result<(Vec<Account>, Option<String>), String>>,
+    ) {
+        load_public_edge_page(host, id, false, after, q, done);
+    }
+
+    fn load_relationships(
+        &self,
+        ids: Vec<String>,
+        done: Callback<Result<Vec<Relationship>, String>>,
+    ) {
+        if ids.is_empty() || crate::state::bridge::session_token().is_none() {
+            done.try_run(Ok(Vec::new()));
+            return;
+        }
         spawn_local(async move {
-            let result = crate::public::account_following(&host, &id)
-                .await
-                .map_err(|failure| failure.message());
-            if let Ok(accounts) = &result {
-                PUBLIC_EDGES.with(|cache| {
-                    cache.borrow_mut().insert(key, accounts.clone());
-                });
-                revision().update(|n| *n += 1);
+            let mut out = Vec::new();
+            let Some(transport) = crate::state::bridge::instance_transport() else {
+                done.try_run(Ok(Vec::new()));
+                return;
+            };
+            for chunk in ids.chunks(40) {
+                let mut path = String::from("/api/v1/accounts/relationships?");
+                for (i, id) in chunk.iter().enumerate() {
+                    if i > 0 {
+                        path.push('&');
+                    }
+                    path.push_str("id[]=");
+                    path.push_str(id);
+                }
+                let Ok(url) = transport.url(&path) else {
+                    continue;
+                };
+                if let Ok(rels) = transport
+                    .fetch::<Vec<Relationship>>(transport.get(url))
+                    .await
+                {
+                    out.extend(rels);
+                }
             }
-            // Same: a disposed screen cannot receive the answer; `run` would panic.
-            done.try_run(result);
+            done.try_run(Ok(out));
         });
     }
 
@@ -815,6 +882,48 @@ impl Runtime for ClientRuntime {
             let _ = f.try_run(());
         });
     }
+}
+
+fn load_public_edge_page(
+    host: String,
+    id: String,
+    followers: bool,
+    after: Option<String>,
+    q: Option<String>,
+    done: Callback<Result<(Vec<Account>, Option<String>), String>>,
+) {
+    let key = (host.clone(), id.clone(), followers);
+    let is_append = after.is_some();
+    let has_query = q.as_deref().is_some_and(|s| !s.trim().is_empty());
+    spawn_local(async move {
+        let result = if followers {
+            crate::public::account_followers_page(&host, &id, after.as_deref(), q.as_deref()).await
+        } else {
+            crate::public::account_following_page(&host, &id, after.as_deref(), q.as_deref()).await
+        }
+        .map(|(accounts, meta)| (accounts, meta.next))
+        .map_err(|failure| failure.message());
+        if let Ok((ref accounts, ref next)) = result {
+            if !has_query {
+                PUBLIC_EDGES.with(|cache| {
+                    let mut map = cache.borrow_mut();
+                    if is_append {
+                        let entry = map.entry(key).or_insert_with(|| (Vec::new(), None));
+                        for acct in accounts {
+                            if !entry.0.iter().any(|existing| existing.id == acct.id) {
+                                entry.0.push(acct.clone());
+                            }
+                        }
+                        entry.1 = next.clone();
+                    } else {
+                        map.insert(key, (accounts.clone(), next.clone()));
+                    }
+                });
+                revision().update(|n| *n += 1);
+            }
+        }
+        done.try_run(result);
+    });
 }
 
 fn which(kind: &TimelineKind) -> (Timeline, Option<String>) {

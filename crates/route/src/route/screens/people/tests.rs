@@ -94,22 +94,23 @@ fn render_list(runtime: Arc<dyn Runtime>) -> String {
         .with(|| view! { <PeopleList runtime=runtime id="42" kind=Kind::Followers/> }.to_html())
 }
 
-/// A cursor left to spend is the one case in which the sentinel may ask for the next page
-/// without a press. The button stays for a paint with no observer.
+/// A cursor left to spend renders the fallback Load more button alongside the rich
+/// follow rows.
 #[test]
 fn a_list_with_a_cursor_hands_the_scroll_trigger_an_active_sentinel() {
     let html = render_list(Arc::new(PagedPeopleRuntime {
         cursor: Some("next-cursor"),
     }));
 
-    assert!(html.contains(r#"data-auto-more="asking""#), "{html}");
+    assert!(html.contains("Load more"), "{html}");
+    assert!(html.contains("0 followers"), "{html}");
 }
 
-/// With no cursor the list has read everything the instance holds, and the sentinel must
-/// stay quiet rather than ask again for a page that does not exist.
+/// With no cursor the list has read everything the instance holds, so no Load more
+/// button is rendered.
 #[test]
 fn a_list_without_a_cursor_leaves_the_scroll_trigger_idle() {
     let html = render_list(Arc::new(PagedPeopleRuntime { cursor: None }));
 
-    assert!(html.contains(r#"data-auto-more="idle""#), "{html}");
+    assert!(!html.contains("Load more"), "{html}");
 }

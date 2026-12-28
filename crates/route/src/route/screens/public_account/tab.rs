@@ -16,11 +16,19 @@ impl Tab {
         }
     }
 
-    pub(super) fn of(label: &str) -> Self {
-        match label {
-            "Followers" => Self::Followers,
-            "Following" => Self::Following,
-            _ => Self::Posts,
+    pub(super) fn from_profile_tab(tab: nodus_web::shared::router::ProfileTab) -> Self {
+        match tab {
+            nodus_web::shared::router::ProfileTab::Posts => Self::Posts,
+            nodus_web::shared::router::ProfileTab::Followers => Self::Followers,
+            nodus_web::shared::router::ProfileTab::Following => Self::Following,
+        }
+    }
+
+    pub(super) fn suffix(self) -> &'static str {
+        match self {
+            Self::Posts => "",
+            Self::Followers => "/followers",
+            Self::Following => "/following",
         }
     }
 }

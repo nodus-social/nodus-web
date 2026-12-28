@@ -6,18 +6,37 @@
 
 use leptos::prelude::*;
 
-/// The placeholder while a profile or its first posts are still being read.
-pub(super) fn loading(message: &'static str) -> AnyView {
-    view! {
-        <crate::Screen>
-            <h1 class="text-lg font-semibold">"Profile"</h1>
-            <p class="flex items-center gap-2 text-sm opacity-70" role="status">
-                <span class="loading loading-spinner loading-xs"></span>
-                {message}
-            </p>
-        </crate::Screen>
+/// A lightweight placeholder `Account` so a profile header and tabs paint immediately
+/// while the full profile document and posts stream in.
+pub(super) fn rough_account(
+    id: String,
+    acct: String,
+    display_name: String,
+) -> nodus_client_core::model::Account {
+    nodus_client_core::model::Account {
+        id,
+        acct,
+        display_name,
+        note: String::new(),
+        avatar: String::new(),
+        header: String::new(),
+        avatar_meta: None,
+        header_meta: None,
+        bot: false,
+        locked: false,
+        followers_count: 0,
+        following_count: 0,
+        statuses_count: 0,
+        last_status_at: None,
+        discoverable: None,
+        indexable: None,
+        noindex: None,
+        moved_to: None,
+        also_known_as: Vec::new(),
+        fields: Vec::new(),
+        emojis: Vec::new(),
+        roles: Vec::new(),
     }
-    .into_any()
 }
 
 /// A profile read that failed, with a retry when the caller can ask again.

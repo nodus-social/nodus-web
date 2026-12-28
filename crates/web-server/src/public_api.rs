@@ -1212,6 +1212,31 @@ pub async fn account_statuses(
     (StatusCode::BAD_GATEWAY, "account statuses unavailable").into_response()
 }
 
+/// Query parameters for public followers/following reads.
+#[derive(Debug, Default, Deserialize)]
+pub struct GraphQuery {
+    #[serde(default)]
+    max_id: Option<String>,
+    #[serde(default)]
+    limit: Option<u32>,
+    #[serde(default)]
+    q: Option<String>,
+}
+
+impl GraphQuery {
+    fn query(&self) -> String {
+        let limit = self.limit.unwrap_or(40).clamp(1, 80);
+        let mut parts = vec![format!("limit={limit}")];
+        if let Some(max) = self.max_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            parts.push(format!("max_id={}", urlencoding(max)));
+        }
+        if let Some(q) = self.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            parts.push(format!("q={}", urlencoding(q)));
+        }
+        format!("?{}", parts.join("&"))
+    }
+}
+
 /// One of an account's public graph lists.
 ///
 /// A signed-out reader's handle is resolved first; the stored list this origin keeps is
@@ -1224,8 +1249,12 @@ async fn graph_list(
     host: &str,
     segment: &str,
     edge: &str,
+    query: &GraphQuery,
 ) -> Response {
     if !valid_target(host, segment) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    if query.max_id.as_deref().is_some_and(|max| !id_valid(max)) {
         return StatusCode::BAD_REQUEST.into_response();
     }
     let anonymous = session_of(app, headers).is_none();
@@ -1238,24 +1267,26 @@ async fn graph_list(
         segment.to_owned()
     };
     let (target, id, token) = account_target(app, headers, host, &resolved).await;
+    let suffix = query.query();
     if anonymous
         && token.is_none()
         && let Some(account) = local_json(headers, &format!("/api/v1/accounts/{id}"), host).await
-        && let Some(body) = edges_from_origin(
-            &account,
-            local_json(
-                headers,
-                &format!("/api/v1/accounts/{id}/{edge}?limit=40"),
-                host,
-            )
-            .await,
+        && let Some(reply) = local_reply(
+            headers,
+            &format!("/api/v1/accounts/{id}/{edge}{suffix}"),
             host,
         )
+        .await
+        && let Some(body) = edges_from_origin(&account, Some(reply.body), host)
     {
-        return Json(body).into_response();
+        return with_meta(
+            Json(body).into_response(),
+            reply.link.as_deref(),
+            reply.backfill.as_deref(),
+        );
     }
     relay(
-        format!("https://{target}/api/v1/accounts/{id}/{edge}?limit=40"),
+        format!("https://{target}/api/v1/accounts/{id}/{edge}{suffix}"),
         token.as_deref(),
     )
     .await
@@ -1265,16 +1296,18 @@ pub async fn followers(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
     Path((host, id)): Path<(String, String)>,
+    Query(query): Query<GraphQuery>,
 ) -> Response {
-    graph_list(&app, &headers, &host, &id, "followers").await
+    graph_list(&app, &headers, &host, &id, "followers", &query).await
 }
 
 pub async fn following(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
     Path((host, id)): Path<(String, String)>,
+    Query(query): Query<GraphQuery>,
 ) -> Response {
-    graph_list(&app, &headers, &host, &id, "following").await
+    graph_list(&app, &headers, &host, &id, "following", &query).await
 }
 
 /// The largest upstream image this host will fetch and relay.

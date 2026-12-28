@@ -5,13 +5,13 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use nodus_client_core::model::{Account, Relationship};
 
-use crate::chrome::{ButtonTabList, LoadMore};
+use crate::chrome::LoadMore;
 use crate::components::CardRenderer;
 use crate::pages::people::Kind;
 
 use super::super::{Action, BACKFILL_POLL_MS, Runtime, TimelineKind, live};
 use super::people::PeopleList;
-use super::profile_state::{failure as profile_failure, loading as profile_loading};
+use super::profile_state::failure as profile_failure;
 use super::scroll;
 mod support;
 mod tab;
@@ -26,7 +26,12 @@ use tab::Tab;
     clippy::too_many_lines,
     reason = "a route screen owns its layout and its reads"
 )]
-pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) -> impl IntoView {
+pub fn AccountScreen(
+    runtime: Arc<dyn Runtime>,
+    id: String,
+    card: CardRenderer,
+    #[prop(optional)] initial_tab: nodus_web::shared::router::ProfileTab,
+) -> impl IntoView {
     let runtime = StoredValue::new(runtime);
     let card = StoredValue::new(card);
     let account = RwSignal::new(runtime.get_value().account(&id));
@@ -34,7 +39,9 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
     let account_loaded = RwSignal::new(account.get_untracked().is_some());
     let account_error = RwSignal::new(None::<String>);
     let profile_requested = RwSignal::new(false);
-    let tab = RwSignal::new(Tab::Posts);
+    let tab = RwSignal::new(Tab::from_profile_tab(initial_tab));
+    let post_filter = RwSignal::new(super::post_controls::PostFilter::All);
+    let post_sort = RwSignal::new(super::post_controls::PostSort::Newest);
     let (loading, set_loading) = signal(false);
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
@@ -46,6 +53,11 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
         runtime.get_value().timeline(&kind.get_value())
     });
     let statuses = Signal::derive(move || snapshot.get().items);
+    let statuses_total = Signal::derive(move || statuses.with(Vec::len));
+    let statuses_filtered = Signal::derive(move || {
+        super::post_controls::filter_and_sort(statuses.get(), post_filter.get(), post_sort.get())
+    });
+    let statuses_shown = Signal::derive(move || statuses_filtered.with(Vec::len));
     let cursor = Signal::derive(move || snapshot.get().cursor);
     let pending = Signal::derive(move || {
         runtime.get_value().revision().get();
@@ -229,13 +241,56 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
         scroll::ask(alive, &next, load_posts),
     );
 
+    let page_id_for_tabs = StoredValue::new(id.clone());
+    let base_href = Signal::derive(move || {
+        account.get().map_or_else(
+            || format!("/accounts/{}", page_id_for_tabs.get_value()),
+            |found| nodus_ui::links::account_path(&found.acct),
+        )
+    });
     let tabs: ChildrenFn = Arc::new(move || {
         view! {
-            <ButtonTabList
-                labels=Tab::ALL.iter().map(|tab| tab.label().to_owned()).collect()
-                active=Signal::derive(move || tab.get().label().to_owned())
-                on_select=Callback::new(move |label: String| tab.set(Tab::of(&label)))
-            />
+            <nav
+                class="tabs tabs-box flex flex-wrap gap-1 bg-base-200 p-1"
+                role="tablist"
+                aria-label="Profile sections"
+            >
+                {Tab::ALL.into_iter().map(|which| {
+                    let href = move || format!("{}{}", base_href.get(), which.suffix());
+                    let is_active = move || tab.get() == which;
+                    view! {
+                        <a
+                            href=href
+                            role="tab"
+                            class="tab min-h-10 rounded-lg px-3 text-sm font-medium transition-colors"
+                            class:tab-active=is_active
+                            aria-selected=move || is_active().to_string()
+                            on:click=move |ev| {
+                                if ev.button() == 0
+                                    && !ev.meta_key()
+                                    && !ev.ctrl_key()
+                                    && !ev.shift_key()
+                                    && !ev.alt_key()
+                                {
+                                    tab.set(which);
+                                }
+                            }
+                        >
+                            {which.label()}
+                        </a>
+                    }
+                }).collect_view()}
+            </nav>
+            <Show when=move || tab.get() == Tab::Posts>
+                <div class="mt-2">
+                    <super::post_controls::PostFilterBar
+                        filter=post_filter
+                        sort=post_sort
+                        total=statuses_total
+                        shown=statuses_shown
+                    />
+                </div>
+            </Show>
         }
         .into_any()
     });
@@ -244,6 +299,16 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
     let after: ChildrenFn = Arc::new(move || {
         view! {
             <Show when=move || tab.get() == Tab::Posts>
+                {move || posts_error.get().map(|message| {
+                    view! {
+                        <div class="alert alert-soft alert-error text-sm" role="alert">
+                            <span>{nodus_ui::capabilities::explain(Some(message))}</span>
+                            {posts_retryable.then(|| view! {
+                                <button class="btn btn-sm" on:click=move |_| retry_posts.run(())>"Retry"</button>
+                            })}
+                        </div>
+                    }
+                })}
                 <Show when=move || cursor.get().is_some()>
                     <LoadMore
                         loading=Signal::derive(move || loading.get())
@@ -314,20 +379,14 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
     view! {
         {move || {
             if let Some(message) = account_error.get() {
-                return profile_failure(message, Some(retry_profile));
+                if account.get().is_none() {
+                    return profile_failure(message, Some(retry_profile));
+                }
             }
-            if !account_loaded.get() {
-                return profile_loading("Looking this account up…");
-            }
-            if !posts_loaded.get() {
-                return profile_loading("Loading posts…");
-            }
-            if let Some(message) = posts_error.get() {
-                return profile_failure(message, posts_retryable.then_some(retry_posts));
-            }
-            let Some(profile) = account.get() else {
-                return profile_loading("Looking this account up…");
-            };
+            let profile = account.get().unwrap_or_else(|| {
+                let raw_id = page_id.get_value();
+                super::profile_state::rough_account(raw_id.clone(), raw_id.clone(), raw_id)
+            });
             let id = profile.id.clone();
             // The owner gets a door into Settings, where the account pictures are edited;
             // nobody edits on the page itself.
@@ -336,7 +395,7 @@ pub fn AccountScreen(runtime: Arc<dyn Runtime>, id: String, card: CardRenderer) 
                 <crate::profile::ProfilePage
                     account=profile
                     relationship=relationship.get()
-                    statuses=statuses
+                    statuses=statuses_filtered
                     show_statuses=tab.get() == Tab::Posts
                     // Nobody follows, mutes or blocks themselves: the instance's answer
                     // about a relationship with one's own account is not an offer to act.

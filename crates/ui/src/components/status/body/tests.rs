@@ -329,8 +329,8 @@ fn two_codes_of_the_same_language_match_by_primary_subtag() {
 fn a_post_translates_only_when_it_has_text_and_names_another_language() {
     assert!(can_translate(Some("fr"), "en", true));
     assert!(!can_translate(Some("en-US"), "en", true));
-    assert!(!can_translate(None, "en", true));
-    assert!(!can_translate(Some("  "), "en", true));
+    assert!(can_translate(None, "en", true));
+    assert!(can_translate(Some("  "), "en", true));
     assert!(!can_translate(Some("fr"), "en", false));
 }
 

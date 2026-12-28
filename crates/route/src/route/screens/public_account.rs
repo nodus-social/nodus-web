@@ -6,12 +6,11 @@ use leptos::prelude::*;
 use nodus_client_core::model::{Account, Status};
 
 use crate::components::CardRenderer;
-use crate::lists::account_row::AccountRow;
 use crate::relative_age;
 
 use super::super::{BACKFILL_POLL_MS, Runtime, live};
 use super::account::profile_rows;
-use super::profile_state::{failure as profile_failure, loading as profile_loading};
+use super::profile_state::failure as profile_failure;
 use super::scroll;
 mod graph;
 mod tab;
@@ -30,6 +29,7 @@ pub fn PublicAccountScreen(
     host: String,
     id: String,
     card: CardRenderer,
+    #[prop(optional)] initial_tab: nodus_web::shared::router::ProfileTab,
 ) -> impl IntoView {
     let runtime = StoredValue::new(runtime);
     let account = RwSignal::new(runtime.get_value().public_account(&host, &id));
@@ -44,6 +44,12 @@ pub fn PublicAccountScreen(
     let statuses_error = RwSignal::new(None::<String>);
     let followers = RwSignal::new(runtime.get_value().public_account_followers(&host, &id));
     let following = RwSignal::new(runtime.get_value().public_account_following(&host, &id));
+    let followers_cursor =
+        RwSignal::new(runtime.get_value().public_account_followers_cursor(&host, &id));
+    let following_cursor =
+        RwSignal::new(runtime.get_value().public_account_following_cursor(&host, &id));
+    let followers_loading = RwSignal::new(false);
+    let following_loading = RwSignal::new(false);
     // The address may name the account rather than number it. Once the first read comes
     // back the account's own id is known, and every further read uses that: a name is an
     // address, an id is what the graph endpoints take.
@@ -52,7 +58,12 @@ pub fn PublicAccountScreen(
             .get_untracked()
             .map_or_else(|| id.clone(), |found| found.id),
     );
-    let tab = RwSignal::new(Tab::Posts);
+    let tab = RwSignal::new(Tab::from_profile_tab(initial_tab));
+    let post_filter = RwSignal::new(super::post_controls::PostFilter::All);
+    let post_sort = RwSignal::new(super::post_controls::PostSort::Newest);
+    let link_id = id.clone();
+    let placeholder_id = id.clone();
+    let placeholder_host = host.clone();
     let error = RwSignal::new(None::<String>);
     let alive = crate::Alive::new();
     let meta_host = host.clone();
@@ -257,14 +268,29 @@ pub fn PublicAccountScreen(
     });
 
     let graph_host = host.clone();
-    graph::on_tab(
-        runtime, tab, resolved, graph_host, followers, following, error, alive,
+    let (more_followers, more_following) = graph::on_tab(
+        runtime,
+        tab,
+        resolved,
+        graph_host,
+        followers,
+        following,
+        followers_cursor,
+        following_cursor,
+        followers_loading,
+        following_loading,
+        error,
+        alive,
     );
 
     let age_of = Callback::new(move |created: String| {
         relative_age(&created, runtime.get_value().now_millis())
     });
-    let statuses_view = Signal::derive(move || statuses.get());
+    let statuses_total = Signal::derive(move || statuses.with(Vec::len));
+    let statuses_view = Signal::derive(move || {
+        super::post_controls::filter_and_sort(statuses.get(), post_filter.get(), post_sort.get())
+    });
+    let statuses_shown = Signal::derive(move || statuses_view.with(Vec::len));
     let fields = Signal::derive(move || {
         account
             .get()
@@ -274,18 +300,59 @@ pub fn PublicAccountScreen(
     let card = StoredValue::new(card);
     let age_of = StoredValue::new(age_of);
     let link_host = host.clone();
-    let active = Signal::derive(move || tab.get().label().to_owned());
+    let base_href = Signal::derive(move || {
+        account.get().map_or_else(
+            || format!("/@{link_id}@{link_host}"),
+            |found| nodus_ui::links::account_path(&found.acct),
+        )
+    });
     let tabs: ChildrenFn = Arc::new(move || {
         view! {
-            <crate::chrome::ButtonTabList
-                labels=vec!["Posts".to_owned(), "Followers".to_owned(), "Following".to_owned()]
-                active=active
-                on_select=Callback::new(move |label: String| tab.set(Tab::of(&label)))
-            />
+            <nav
+                class="tabs tabs-box flex flex-wrap gap-1 bg-base-200 p-1"
+                role="tablist"
+                aria-label="Profile sections"
+            >
+                {[Tab::Posts, Tab::Followers, Tab::Following].into_iter().map(|which| {
+                    let href = move || format!("{}{}", base_href.get(), which.suffix());
+                    let is_active = move || tab.get() == which;
+                    view! {
+                        <a
+                            href=href
+                            role="tab"
+                            class="tab min-h-10 rounded-lg px-3 text-sm font-medium transition-colors"
+                            class:tab-active=is_active
+                            aria-selected=move || is_active().to_string()
+                            on:click=move |ev| {
+                                if ev.button() == 0
+                                    && !ev.meta_key()
+                                    && !ev.ctrl_key()
+                                    && !ev.shift_key()
+                                    && !ev.alt_key()
+                                {
+                                    tab.set(which);
+                                }
+                            }
+                        >
+                            {which.label()}
+                        </a>
+                    }
+                }).collect_view()}
+            </nav>
+            <Show when=move || tab.get() == Tab::Posts>
+                <div class="mt-2">
+                    <super::post_controls::PostFilterBar
+                        filter=post_filter
+                        sort=post_sort
+                        total=statuses_total
+                        shown=statuses_shown
+                    />
+                </div>
+            </Show>
         }
         .into_any()
     });
-    let list_host = link_host;
+    let list_host = host.clone();
     let rows: ChildrenFn = Arc::new(move || {
         let host = list_host.clone();
         let sentinel = auto_more.clone();
@@ -294,6 +361,14 @@ pub fn PublicAccountScreen(
                 {move || if tab.get() == Tab::Posts {
                     let sentinel = sentinel.clone();
                     view! {
+                        {move || statuses_error.get().map(|message| {
+                            view! {
+                                <div class="alert alert-soft alert-error mb-2 text-sm" role="alert">
+                                    <span>{nodus_ui::capabilities::explain(Some(message))}</span>
+                                    <button class="btn btn-sm" on:click=move |_| retry.run(())>"Retry"</button>
+                                </div>
+                            }
+                        })}
                         <button
                             class="btn btn-ghost btn-sm w-full"
                             disabled=move || {
@@ -365,98 +440,90 @@ pub fn PublicAccountScreen(
                         }
                         .into_any();
                     }
-                    // A row's account from this instance's own API carries a bare local
-                    // `acct`; qualify it with the host the page was read from, so the
-                    // handle link names that account and not one with the same name here.
-                    let row_host = host.clone();
-                    let all_rows = StoredValue::new(
-                        shown
-                            .into_iter()
-                            .map(|mut found| {
-                                let acct = found.acct.trim_start_matches('@').to_owned();
-                                if !acct.contains('@') && !row_host.is_empty() {
-                                    found.acct = format!("{acct}@{row_host}");
-                                }
-                                found
-                            })
-                            .collect::<Vec<_>>(),
-                    );
-                    let (filter, set_filter) = signal(String::new());
-                    let (visible_limit, set_visible_limit) = signal(25usize);
                     let placeholder = if is_followers {
                         "Filter followers by name or @handle…"
                     } else {
                         "Filter following by name or @handle…"
                     };
-                    let filtered = Memo::new(move |_| {
-                        let q = filter.get().trim().to_ascii_lowercase();
-                        all_rows.with_value(|rows| {
-                            if q.is_empty() {
-                                rows.clone()
-                            } else {
-                                rows.iter()
-                                    .filter(|a| {
-                                        a.acct.to_ascii_lowercase().contains(&q)
-                                            || a.display_name.to_ascii_lowercase().contains(&q)
-                                    })
-                                    .cloned()
-                                    .collect()
-                            }
-                        })
+                    let list_sig = Signal::derive(move || {
+                        if is_followers {
+                            followers.get().unwrap_or_default()
+                        } else {
+                            following.get().unwrap_or_default()
+                        }
+                    });
+                    let peer_ids = Signal::derive(move || {
+                        let other = if is_followers { following.get() } else { followers.get() };
+                        other
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|a| a.id)
+                            .collect::<std::collections::HashSet<_>>()
+                    });
+                    let has_more = Signal::derive(move || {
+                        if is_followers {
+                            followers_cursor.get().is_some()
+                        } else {
+                            following_cursor.get().is_some()
+                        }
+                    });
+                    let is_loading = Signal::derive(move || {
+                        if is_followers {
+                            followers_loading.get()
+                        } else {
+                            following_loading.get()
+                        }
+                    });
+                    let on_load_more = if is_followers { more_followers } else { more_following };
+                    let s_host = host.clone();
+                    let on_server_search = Callback::new(move |q: String| {
+                        let q = q.trim().to_owned();
+                        if q.len() < 2 {
+                            return;
+                        }
+                        let done = Callback::new(
+                            move |res: Result<(Vec<Account>, Option<String>), String>| {
+                                alive.if_alive(|| {
+                                    if let Ok((found, _)) = res {
+                                        let target = if is_followers { followers } else { following };
+                                        target.update(|slot| {
+                                            let list = slot.get_or_insert_with(Vec::new);
+                                            graph::merge_unique(list, found);
+                                        });
+                                    }
+                                });
+                            },
+                        );
+                        if is_followers {
+                            runtime.get_value().load_public_account_followers_page(
+                                s_host.clone(),
+                                resolved.get_untracked(),
+                                None,
+                                Some(q),
+                                done,
+                            );
+                        } else {
+                            runtime.get_value().load_public_account_following_page(
+                                s_host.clone(),
+                                resolved.get_untracked(),
+                                None,
+                                Some(q),
+                                done,
+                            );
+                        }
                     });
                     view! {
-                        <div class="flex flex-col gap-3">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <input
-                                    type="search"
-                                    class="input input-bordered input-sm flex-1 min-w-48"
-                                    placeholder=placeholder
-                                    aria-label=placeholder
-                                    prop:value=move || filter.get()
-                                    on:input=move |ev| {
-                                        set_filter.set(event_target_value(&ev));
-                                        set_visible_limit.set(25);
-                                    }
-                                />
-                                <span class="text-xs opacity-60">
-                                    {move || {
-                                        let total = filtered.with(Vec::len);
-                                        let shown_n = total.min(visible_limit.get());
-                                        format!("Showing {shown_n} of {total}")
-                                    }}
-                                </span>
-                            </div>
-                            <ul class="flex flex-col gap-2">
-                                {move || {
-                                    let limit = visible_limit.get();
-                                    filtered
-                                        .get()
-                                        .into_iter()
-                                        .take(limit)
-                                        .map(|found| {
-                                            view! {
-                                                <AccountRow
-                                                    note=found.note.clone()
-                                                    account=found
-                                                    on_open=Callback::new(move |path: String| {
-                                                        runtime.get_value().navigate(path);
-                                                    })
-                                                />
-                                            }
-                                        })
-                                        .collect_view()
-                                }}
-                            </ul>
-                            <Show when=move || (filtered.with(Vec::len) > visible_limit.get())>
-                                <button
-                                    type="button"
-                                    class="btn btn-outline btn-sm self-center"
-                                    on:click=move |_| set_visible_limit.update(|n| *n += 25)
-                                >
-                                    "Show more"
-                                </button>
-                            </Show>
-                        </div>
+                        <super::follow_list::RichFollowList
+                            runtime=runtime.get_value()
+                            rows=list_sig
+                            peer_ids=peer_ids
+                            placeholder=placeholder
+                            has_more=has_more
+                            loading=is_loading
+                            on_load_more=on_load_more
+                            on_server_search=on_server_search
+                            row_host=host.clone()
+                        />
                     }.into_any()
                 }}
             </div>
@@ -468,26 +535,20 @@ pub fn PublicAccountScreen(
     let rows = StoredValue::new(rows);
 
     view! {
-        <Show
-            when=move || {
-                account_loaded.get()
-                    && statuses_loaded.get()
-                    && account.get().is_some()
-                    && account_error.get().is_none()
-                    && statuses_error.get().is_none()
-            }
-            fallback=move || {
-                if let Some(message) = account_error
-                    .get()
-                    .or_else(|| statuses_error.get())
-                    .or_else(|| error.get())
-                {
+        {move || {
+            if let Some(message) = account_error.get() {
+                if account.get().is_none() {
                     return profile_failure(message, Some(retry));
                 }
-                profile_loading("Looking this account up…")
             }
-        >
-            {move || account.get().map(|profile| view! {
+            let profile = account.get().unwrap_or_else(|| {
+                super::profile_state::rough_account(
+                    placeholder_id.clone(),
+                    format!("{placeholder_id}@{placeholder_host}"),
+                    placeholder_id.clone(),
+                )
+            });
+            view! {
                 <crate::profile::ProfilePage
                     account=profile
                     relationship=None
@@ -506,7 +567,8 @@ pub fn PublicAccountScreen(
                     // visitor stays banner-free.
                     banners=None
                 />
-            })}
-        </Show>
+            }
+            .into_any()
+        }}
     }
 }

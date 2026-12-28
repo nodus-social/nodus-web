@@ -150,7 +150,7 @@ fn AccountRow(
         .find(|ch| ch.is_alphanumeric())
         .map_or('@', |ch| ch.to_ascii_uppercase())
         .to_string();
-    let alt_text = format!("{label} session thumbnail");
+    let alt_text = format!("{label} avatar");
     let control = if current {
         view! {
             <span class="badge badge-primary badge-sm">"on screen"</span>
@@ -180,7 +180,7 @@ fn AccountRow(
                         <img
                             src=url
                             alt=alt_text
-                            class="h-9 w-9 shrink-0 rounded-box object-cover"
+                            class="h-9 w-9 shrink-0 rounded-full object-cover"
                             data-account-thumbnail=""
                         />
                     }

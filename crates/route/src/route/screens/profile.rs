@@ -53,6 +53,7 @@ pub fn ProfileScreen(
     host: String,
     name: String,
     card: CardRenderer,
+    #[prop(optional)] initial_tab: nodus_web::shared::router::ProfileTab,
 ) -> impl IntoView {
     let runtime_stored = StoredValue::new(runtime);
     let found = RwSignal::new(None::<Account>);
@@ -93,12 +94,15 @@ pub fn ProfileScreen(
     let fallback_card = card.clone();
     let fallback_host = host.clone();
     let fallback_name = name.clone();
+    let rough_host = host;
+    let rough_name = name;
     let fallback = move || {
         view! {
             <PublicAccountScreen
                 runtime=runtime_stored.get_value()
                 host=fallback_host.clone()
                 id=fallback_name.clone()
+                initial_tab=initial_tab
                 card=fallback_card.clone()
             />
         }
@@ -112,6 +116,7 @@ pub fn ProfileScreen(
                     <super::account::AccountScreen
                         runtime=runtime_stored.get_value()
                         id=account.id.clone()
+                        initial_tab=initial_tab
                         card=card.clone()
                     />
                 }
@@ -119,12 +124,28 @@ pub fn ProfileScreen(
             }
             None if failed.get() => fallback().into_any(),
             None => {
+                let rough = super::profile_state::rough_account(
+                    rough_name.clone(),
+                    format!("{}@{}", rough_name.trim_start_matches('@'), rough_host),
+                    rough_name.trim_start_matches('@').to_owned(),
+                );
+                let empty_statuses = Signal::derive(Vec::new);
+                let empty_fields = Signal::derive(Vec::new);
+                let age_of = Callback::new(|_: String| String::new());
                 view! {
-                    <div class="flex flex-col gap-3">
-                        <p class="text-sm opacity-70">"Looking this account up on your instance…"</p>
-                    </div>
+                    <crate::profile::ProfilePage
+                        account=rough
+                        relationship=None
+                        statuses=empty_statuses
+                        show_statuses=false
+                        show_verbs=false
+                        card=card.clone()
+                        age_of=age_of
+                        fields=empty_fields
+                        banners=None
+                    />
                 }
-                    .into_any()
+                .into_any()
             }
         }}
     }

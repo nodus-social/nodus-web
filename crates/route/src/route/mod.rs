@@ -415,6 +415,11 @@ pub trait Runtime: Send + Sync + 'static {
         None
     }
 
+    /// The pagination cursor for an account's cached public followers.
+    fn public_account_followers_cursor(&self, _host: &str, _id: &str) -> Option<String> {
+        None
+    }
+
     /// Loads the public posts older than `max_id`.
     fn load_public_account_statuses_before(
         &self,
@@ -426,7 +431,7 @@ pub trait Runtime: Send + Sync + 'static {
         let _ = (host, id, max_id, done);
     }
 
-    /// Loads an account's public followers.
+    /// Loads an account's public followers (first page).
     fn load_public_account_followers(
         &self,
         host: String,
@@ -436,12 +441,29 @@ pub trait Runtime: Send + Sync + 'static {
         let _ = (host, id, done);
     }
 
+    /// Loads a page of an account's public followers, optionally filtered by `q` and paged by `after`.
+    fn load_public_account_followers_page(
+        &self,
+        host: String,
+        id: String,
+        after: Option<String>,
+        q: Option<String>,
+        done: Callback<Result<(Vec<Account>, Option<String>), String>>,
+    ) {
+        let _ = (host, id, after, q, done);
+    }
+
     /// The public follows already read for an account with no session.
     fn public_account_following(&self, _host: &str, _id: &str) -> Option<Vec<Account>> {
         None
     }
 
-    /// Loads the accounts an account follows publicly.
+    /// The pagination cursor for an account's cached public following.
+    fn public_account_following_cursor(&self, _host: &str, _id: &str) -> Option<String> {
+        None
+    }
+
+    /// Loads the accounts an account follows publicly (first page).
     fn load_public_account_following(
         &self,
         host: String,
@@ -449,6 +471,28 @@ pub trait Runtime: Send + Sync + 'static {
         done: Callback<Result<Vec<Account>, String>>,
     ) {
         let _ = (host, id, done);
+    }
+
+    /// Loads a page of the accounts an account follows publicly, optionally filtered by `q` and paged by `after`.
+    fn load_public_account_following_page(
+        &self,
+        host: String,
+        id: String,
+        after: Option<String>,
+        q: Option<String>,
+        done: Callback<Result<(Vec<Account>, Option<String>), String>>,
+    ) {
+        let _ = (host, id, after, q, done);
+    }
+
+    /// Loads viewer relationships for a batch of account ids (signed-in only).
+    fn load_relationships(
+        &self,
+        ids: Vec<String>,
+        done: Callback<Result<Vec<Relationship>, String>>,
+    ) {
+        let _ = (ids, done);
+        done.try_run(Ok(Vec::new()));
     }
 
     /// Notes that a reader opened a public target, so the crawler can follow.
@@ -610,6 +654,62 @@ pub fn looks_like_id(segment: &str) -> bool {
     digits || ulid
 }
 
+fn render_account_route(
+    runtime: Arc<dyn Runtime>,
+    id: String,
+    tab: nodus_web::shared::router::ProfileTab,
+    card: CardRenderer,
+) -> AnyView {
+    match id.split_once('/') {
+        Some((host, id)) if !host.is_empty() && !id.is_empty() => {
+            let signed_in = runtime.session_host();
+            if signed_in
+                .as_ref()
+                .is_some_and(|mine| mine.eq_ignore_ascii_case(host))
+                && looks_like_id(id)
+            {
+                view! { <AccountScreen runtime id=id.to_owned() initial_tab=tab card/> }.into_any()
+            } else if signed_in.is_some() {
+                view! {
+                    <crate::route::screens::profile::ProfileScreen
+                        runtime
+                        host=host.to_owned()
+                        name=id.to_owned()
+                        initial_tab=tab
+                        card
+                    />
+                }
+                .into_any()
+            } else {
+                view! {
+                    <crate::route::screens::public_account::PublicAccountScreen
+                        runtime
+                        host=host.to_owned()
+                        id=id.to_owned()
+                        initial_tab=tab
+                        card
+                    />
+                }
+                .into_any()
+            }
+        }
+        _ if runtime.session_host().is_some() && !looks_like_id(&id) => {
+            let host = runtime.session_host().unwrap_or_default();
+            view! {
+                <crate::route::screens::profile::ProfileScreen
+                    runtime
+                    host
+                    name=id.clone()
+                    initial_tab=tab
+                    card
+                />
+            }
+            .into_any()
+        }
+        _ => view! { <AccountScreen runtime id initial_tab=tab card/> }.into_any(),
+    }
+}
+
 /// The source instance an address names for an unsigned paint, when it names one.
 ///
 /// A public `/@name@host` or `/@name@host/{id}` page was read from `host`, so a bare
@@ -618,7 +718,9 @@ pub fn looks_like_id(segment: &str) -> bool {
 fn route_source_host(route: &Route) -> Option<String> {
     let host = match route {
         Route::Thread { host, .. } => host.trim(),
-        Route::Account(rest) => rest.split_once('/').map_or("", |(host, _)| host.trim()),
+        Route::Account(rest) | Route::AccountTab { id: rest, .. } => {
+            rest.split_once('/').map_or("", |(host, _)| host.trim())
+        }
         _ => "",
     };
     (!host.is_empty()).then(|| host.to_owned())
@@ -727,62 +829,8 @@ pub fn RouteView(
             <ThreadScreen runtime host id card/>
         }
         .into_any(),
-        Route::Account(id) => match id.split_once('/') {
-            Some((host, id)) if !host.is_empty() && !id.is_empty() => {
-                let signed_in = runtime.session_host();
-                // A number is this instance's own numbering, not a handle: a link that
-                // names this instance and an id was minted here, and looking it up by name
-                // asks for `@1@host`, which no account answers to. That lookup is what sent
-                // the reader's own profile to the visitor's page, which draws no verbs but
-                // still has the account's public metadata rows.
-                if signed_in
-                    .as_ref()
-                    .is_some_and(|mine| mine.eq_ignore_ascii_case(host))
-                    && looks_like_id(id)
-                {
-                    view! { <AccountScreen runtime id=id.to_owned() card/> }.into_any()
-                } else if signed_in.is_some() {
-                    // The address names an instance and a handle, so a reader resolves it
-                    // through their own instance: that keeps follows, blocks and mutes in
-                    // play, and lands on the local row every other screen links to.
-                    view! {
-                        <crate::route::screens::profile::ProfileScreen
-                            runtime
-                            host=host.to_owned()
-                            name=id.to_owned()
-                            card
-                        />
-                    }
-                    .into_any()
-                } else {
-                    view! {
-                        <crate::route::screens::public_account::PublicAccountScreen
-                            runtime
-                            host=host.to_owned()
-                            id=id.to_owned()
-                            card
-                        />
-                    }
-                    .into_any()
-                }
-            }
-            // A bare handle means "here": with a session the reader's instance is where
-            // the name resolves, so the profile is the screen, not a prompt to sign in.
-            // An id-shaped segment stays with the older screen, which reads it as one.
-            _ if runtime.session_host().is_some() && !looks_like_id(&id) => {
-                let host = runtime.session_host().unwrap_or_default();
-                view! {
-                    <crate::route::screens::profile::ProfileScreen
-                        runtime
-                        host
-                        name=id.clone()
-                        card
-                    />
-                }
-                .into_any()
-            }
-            _ => view! { <AccountScreen runtime id card/> }.into_any(),
-        },
+        Route::Account(id) => render_account_route(runtime, id, nodus_web::shared::router::ProfileTab::Posts, card),
+        Route::AccountTab { id, tab } => render_account_route(runtime, id, tab, card),
         Route::Lists => view! {
             <ListsScreen runtime card picked=None/>
         }

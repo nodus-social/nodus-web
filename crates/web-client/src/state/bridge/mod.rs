@@ -747,6 +747,23 @@ pub fn account_list() -> Vec<accounts::Account> {
     accounts::load()
 }
 
+/// Caches the avatar URL (PFP) for a signed-in account in the account switcher.
+pub fn update_account_avatar(host: &str, id: &str, avatar: &str) {
+    let key = accounts::key(host, id);
+    accounts::update_avatar(&key, avatar);
+}
+
+/// Returns the active account's avatar URL from the in-memory SDK store, when loaded.
+#[must_use]
+pub fn current_avatar() -> Option<String> {
+    with_sdk(|sdk| {
+        let session = sdk.state().session.get()?;
+        let account = sdk.read_account(&session.account_id)?;
+        let avatar = account.avatar.trim();
+        (!avatar.is_empty()).then(|| avatar.to_owned())
+    })
+}
+
 /// The key of the account on screen.
 #[must_use]
 pub fn active_key() -> Option<String> {
@@ -973,7 +990,7 @@ fn instance_for(endpoint: &oauth::Endpoint) -> Result<Instance, String> {
 /// Follow and unfollow are actions, not state, so they cannot go through
 /// `dispatch`, and the SDK exposes no action surface: the transport is kept beside
 /// it and handed to the [`feed`] verbs instead.
-fn instance_transport() -> Option<BrowserInstance> {
+pub(crate) fn instance_transport() -> Option<BrowserInstance> {
     INSTANCE.with_borrow(Clone::clone)
 }
 
@@ -1047,6 +1064,7 @@ mod tests {
             token: token.to_owned(),
             id: id.to_owned(),
             acct: acct.to_owned(),
+            avatar: None,
         });
     }
 
@@ -1132,6 +1150,7 @@ mod tests {
             token: "token-b".to_owned(),
             id: "2".to_owned(),
             acct: "bad@broken.example".to_owned(),
+            avatar: None,
         };
         let mut list = accounts::load();
         accounts::insert(&mut list, broken.clone());

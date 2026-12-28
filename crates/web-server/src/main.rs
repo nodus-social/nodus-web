@@ -645,8 +645,10 @@ async fn read_thread_direct(
 
 /// One account linked from a public post: read from its own host, without a token.
 async fn public_account(app: &Arc<App>, path: &str) -> Option<String> {
-    let Route::Account(rest) = Route::from_path(path) else {
-        return None;
+    let (rest, tab) = match Route::from_path(path) {
+        Route::Account(rest) => (rest, nodus_web::shared::router::ProfileTab::Posts),
+        Route::AccountTab { id: rest, tab } => (rest, tab),
+        _ => return None,
     };
     let (host, segment) = rest.split_once('/')?;
     if !validate::host_valid(host) || !validate::id_valid(segment) {
@@ -656,12 +658,13 @@ async fn public_account(app: &Arc<App>, path: &str) -> Option<String> {
         Some(triple) => triple,
         None => relayed_account(app, host, segment).await?,
     };
-    Some(pages::render_public_account(
+    Some(pages::render_public_account_tab(
         &app.bundle(),
         host,
         &id,
         account,
         statuses,
+        tab,
     ))
 }
 
@@ -830,8 +833,23 @@ fn canonical_path(path: &str, session_host: Option<&str>) -> Option<String> {
     }
     let host = host.filter(|host| !host.is_empty());
     Some(match (host, id) {
+        (Some(host), Some("followers")) => format!("/accounts/{host}/{name}/followers"),
+        (Some(host), Some("following")) => format!("/accounts/{host}/{name}/following"),
         (Some(host), Some(id)) => format!("/status/{host}/{id}"),
         (Some(host), None) => format!("/accounts/{host}/{name}"),
+        (None, Some(seg)) if seg == "followers" || seg == "following" => {
+            let host = session_host
+                .map(str::trim)
+                .filter(|host| !host.is_empty())
+                .map(ToOwned::to_owned)
+                .or_else(|| {
+                    std::env::var("NODUS_INSTANCE_HOST")
+                        .ok()
+                        .map(|host| host.trim().to_owned())
+                        .filter(|host| !host.is_empty())
+                });
+            format!("/accounts/{}/{name}/{seg}", host?)
+        }
         (None, Some(id)) => format!("/status/{id}"),
         (None, None) => {
             // A bare handle names an account here only when this deployment knows which

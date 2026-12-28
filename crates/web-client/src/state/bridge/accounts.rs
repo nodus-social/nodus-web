@@ -26,6 +26,8 @@ pub struct Account {
     pub id: String,
     /// `user@host`, for display.
     pub acct: String,
+    /// Cached avatar URL (PFP) for the account switcher, when known.
+    pub avatar: Option<String>,
 }
 
 impl Account {
@@ -82,6 +84,10 @@ pub fn store(accounts: &[Account]) {
         out.push_str(&escape(&account.id));
         out.push('\t');
         out.push_str(&escape(&account.acct));
+        if let Some(avatar) = account.avatar.as_deref().filter(|s| !s.trim().is_empty()) {
+            out.push('\t');
+            out.push_str(&escape(avatar));
+        }
         out.push('\n');
     }
     let _ = storage.set_item(LIST_KEY, &out);
@@ -119,12 +125,33 @@ pub fn insert(accounts: &mut Vec<Account>, account: Account) {
     }
 }
 
+/// Updates the cached avatar URL for a stored account if it changed.
+pub fn update_avatar(account_key: &str, avatar: &str) {
+    let trimmed = avatar.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let mut list = load();
+    let Some(entry) = list.iter_mut().find(|held| held.key() == account_key) else {
+        return;
+    };
+    if entry.avatar.as_deref() == Some(trimmed) {
+        return;
+    }
+    entry.avatar = Some(trimmed.to_owned());
+    store(&list);
+}
+
 fn parse_line(line: &str) -> Option<Account> {
     let mut fields = line.split('\t');
     let host = unescape(fields.next()?)?;
     let token = unescape(fields.next()?)?;
     let id = unescape(fields.next()?)?;
     let acct = unescape(fields.next()?)?;
+    let avatar = fields
+        .next()
+        .and_then(unescape)
+        .filter(|s| !s.trim().is_empty());
     if host.is_empty() || token.is_empty() || id.is_empty() {
         return None;
     }
@@ -133,6 +160,7 @@ fn parse_line(line: &str) -> Option<Account> {
         token,
         id,
         acct,
+        avatar,
     })
 }
 

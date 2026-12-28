@@ -22,6 +22,37 @@ pub const CALLBACK_PATH: &str = "/oauth/callback";
 /// Not `Copy`: a thread and a profile carry an id, and an id is a `String` the
 /// address bar produced. Everything that compared routes by value now compares them
 /// by reference or clones, which is the honest cost of having routes with arguments.
+/// Which tab of a profile page is open in the URL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ProfileTab {
+    #[default]
+    Posts,
+    Followers,
+    Following,
+}
+
+impl ProfileTab {
+    /// Parses a trailing URL segment (`followers` or `following`).
+    #[must_use]
+    pub fn from_segment(segment: &str) -> Option<Self> {
+        match segment {
+            "followers" => Some(Self::Followers),
+            "following" => Some(Self::Following),
+            _ => None,
+        }
+    }
+
+    /// URL suffix appended to a profile base path (`""`, `"/followers"`, or `"/following"`).
+    #[must_use]
+    pub const fn suffix(self) -> &'static str {
+        match self {
+            Self::Posts => "",
+            Self::Followers => "/followers",
+            Self::Following => "/following",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
     /// The recommendation Feed tab.
@@ -44,6 +75,11 @@ pub enum Route {
     },
     /// One account's profile and statuses.
     Account(String),
+    /// One account's profile opened directly on its Followers or Following tab.
+    AccountTab {
+        id: String,
+        tab: ProfileTab,
+    },
     /// One hashtag: its header and its timeline, open at `/tags/{name}`.
     ///
     /// A hashtag is a place a reader can link, reload and come back to, so its name
@@ -151,10 +187,19 @@ impl Route {
                 let (name, host) = (name.trim(), host.trim());
                 if !name.is_empty() && !host.is_empty() {
                     return Some(match id {
-                        Some(id) => Self::Thread {
-                            host: host.to_owned(),
-                            id: id.to_owned(),
-                        },
+                        Some(seg) => {
+                            if let Some(tab) = ProfileTab::from_segment(seg) {
+                                Self::AccountTab {
+                                    id: format!("{host}/{name}"),
+                                    tab,
+                                }
+                            } else {
+                                Self::Thread {
+                                    host: host.to_owned(),
+                                    id: seg.to_owned(),
+                                }
+                            }
+                        }
                         None => Self::Account(format!("{host}/{name}")),
                     });
                 }
@@ -163,10 +208,19 @@ impl Route {
                 let name = handle.trim();
                 if !name.is_empty() {
                     return Some(match id {
-                        Some(id) => Self::Thread {
-                            host: String::new(),
-                            id: id.to_owned(),
-                        },
+                        Some(seg) => {
+                            if let Some(tab) = ProfileTab::from_segment(seg) {
+                                Self::AccountTab {
+                                    id: name.to_owned(),
+                                    tab,
+                                }
+                            } else {
+                                Self::Thread {
+                                    host: String::new(),
+                                    id: seg.to_owned(),
+                                }
+                            }
+                        }
                         None => Self::Account(name.to_owned()),
                     });
                 }
@@ -190,6 +244,7 @@ impl Route {
                 }
             }
             Self::Account(id) => format!("/accounts/{id}"),
+            Self::AccountTab { id, tab } => format!("/accounts/{id}{}", tab.suffix()),
             Self::Tag(name) => format!("/tags/{}", encode_segment(name)),
             Self::Messages => "/messages".to_owned(),
             Self::Notifications => "/notifications".to_owned(),
@@ -299,6 +354,22 @@ impl Route {
             }
         }
         if let Some(id) = trimmed.strip_prefix("/accounts/") {
+            if let Some(prefix) = id.strip_suffix("/followers") {
+                if !prefix.is_empty() {
+                    return Self::AccountTab {
+                        id: prefix.to_owned(),
+                        tab: ProfileTab::Followers,
+                    };
+                }
+            }
+            if let Some(prefix) = id.strip_suffix("/following") {
+                if !prefix.is_empty() {
+                    return Self::AccountTab {
+                        id: prefix.to_owned(),
+                        tab: ProfileTab::Following,
+                    };
+                }
+            }
             if !id.is_empty() {
                 return Self::Account(id.to_owned());
             }
@@ -500,6 +571,41 @@ mod tests {
             Route::Thread {
                 host: String::new(),
                 id: "01M7".to_owned()
+            }
+        );
+        assert_eq!(
+            Route::from_path("/@luxuride/followers"),
+            Route::AccountTab {
+                id: "luxuride".to_owned(),
+                tab: super::ProfileTab::Followers,
+            }
+        );
+        assert_eq!(
+            Route::from_path("/@luxuride/following"),
+            Route::AccountTab {
+                id: "luxuride".to_owned(),
+                tab: super::ProfileTab::Following,
+            }
+        );
+        assert_eq!(
+            Route::from_path("/@Gargron@mastodon.social/followers"),
+            Route::AccountTab {
+                id: "mastodon.social/Gargron".to_owned(),
+                tab: super::ProfileTab::Followers,
+            }
+        );
+        assert_eq!(
+            Route::from_path("/@Gargron@mastodon.social/following"),
+            Route::AccountTab {
+                id: "mastodon.social/Gargron".to_owned(),
+                tab: super::ProfileTab::Following,
+            }
+        );
+        assert_eq!(
+            Route::from_path("/accounts/mastodon.social/Gargron/followers"),
+            Route::AccountTab {
+                id: "mastodon.social/Gargron".to_owned(),
+                tab: super::ProfileTab::Followers,
             }
         );
     }

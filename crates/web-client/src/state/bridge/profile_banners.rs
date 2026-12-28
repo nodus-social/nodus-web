@@ -92,7 +92,7 @@ pub(crate) fn published_for_frame(route: Signal<Route>) -> Signal<Option<Publish
         // once the resolved account is there to name.
         let _ = super::revision().get();
         let segment = match route.get() {
-            Route::Account(id) if !id.is_empty() => Some(id),
+            Route::Account(id) | Route::AccountTab { id, .. } if !id.is_empty() => Some(id),
             _ => None,
         };
         let Some(at) = serving.get() else {

@@ -26,9 +26,14 @@ pub fn AccountsCard() -> impl IntoView {
             .into_iter()
             .map(|account| {
                 let key = account.key();
+                let is_current = current.as_deref() == Some(key.as_str());
+                let thumbnail_url = account
+                    .avatar
+                    .clone()
+                    .or_else(|| is_current.then(bridge::current_avatar).flatten());
                 AccountItem {
-                    current: current.as_deref() == Some(key.as_str()),
-                    thumbnail_url: None,
+                    current: is_current,
+                    thumbnail_url,
                     key,
                     label: nodus_ui::display_handle(&account.acct),
                     host: account.host.clone(),

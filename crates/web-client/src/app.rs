@@ -338,6 +338,11 @@ pub(crate) fn rail_profile(
         let stored = with_sdk(|sdk| sdk.read_account(&session.account_id));
         if let Some(account) = stored {
             asked.set(Some(current));
+            crate::state::bridge::update_account_avatar(
+                &session.host,
+                &session.account_id,
+                &account.avatar,
+            );
             profile.set(Some(profile_card(&account, &session.host)));
             return;
         }
@@ -359,6 +364,7 @@ pub(crate) fn rail_profile(
             }
             // Uppercase the account so every screen that shows this reader sees one copy
             // of them; the rail card is simply the first reader of that fact.
+            crate::state::bridge::update_account_avatar(&host, &account_id, &account.avatar);
             dispatch(nodus_client_sdk::Command::AccountsUpserted {
                 accounts: vec![account.clone()],
             });

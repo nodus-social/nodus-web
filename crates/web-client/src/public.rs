@@ -128,12 +128,50 @@ pub async fn account_statuses_page(
     get_page(host, &path).await
 }
 
-/// The account's public followers.
-pub async fn account_followers(host: &str, id: &str) -> Result<Vec<Account>, PublicError> {
-    get(host, &format!("/account/{host}/{id}/followers")).await
+fn graph_path(host: &str, id: &str, edge: &str, cursor: Option<&str>, q: Option<&str>) -> String {
+    let mut path = format!("/account/{host}/{id}/{edge}?limit=40");
+    if let Some(cursor) = cursor.map(str::trim).filter(|s| !s.is_empty()) {
+        path.push_str("&max_id=");
+        path.push_str(&encode_component(cursor));
+    }
+    if let Some(q) = q.map(str::trim).filter(|s| !s.is_empty()) {
+        path.push_str("&q=");
+        path.push_str(&encode_component(q));
+    }
+    path
 }
 
-/// The accounts this account follows publicly.
-pub async fn account_following(host: &str, id: &str) -> Result<Vec<Account>, PublicError> {
-    get(host, &format!("/account/{host}/{id}/following")).await
+fn encode_component(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push('%');
+            let hex = b"0123456789ABCDEF";
+            out.push(hex[(byte >> 4) as usize] as char);
+            out.push(hex[(byte & 0x0F) as usize] as char);
+        }
+    }
+    out
+}
+
+/// A page of the account's public followers, with the cursor for the next page.
+pub async fn account_followers_page(
+    host: &str,
+    id: &str,
+    cursor: Option<&str>,
+    q: Option<&str>,
+) -> Result<(Vec<Account>, PageMeta), PublicError> {
+    get_page(host, &graph_path(host, id, "followers", cursor, q)).await
+}
+
+/// A page of the accounts this account follows publicly, with the cursor for the next page.
+pub async fn account_following_page(
+    host: &str,
+    id: &str,
+    cursor: Option<&str>,
+    q: Option<&str>,
+) -> Result<(Vec<Account>, PageMeta), PublicError> {
+    get_page(host, &graph_path(host, id, "following", cursor, q)).await
 }

@@ -201,6 +201,7 @@ fn render_with(runtime: Arc<dyn Runtime>) -> String {
         AccountScreen(AccountScreenProps {
             runtime,
             id: "42".to_owned(),
+            initial_tab: nodus_web::shared::router::ProfileTab::Posts,
             card,
         })
         .to_html()
@@ -339,15 +340,14 @@ fn a_visitors_profile_shows_the_accounts_public_metadata_rows() {
 }
 
 #[test]
-fn a_profile_waits_for_its_first_posts_before_painting() {
+fn a_profile_paints_immediately_while_its_first_posts_load() {
     let html = render_with(Arc::new(PostsStateRuntime {
         held: false,
         unavailable: false,
     }));
 
-    assert!(!html.contains("Alice"), "{html}");
-    assert!(!html.contains("0 posts"), "{html}");
-    assert!(html.contains("Loading posts…"), "{html}");
+    assert!(html.contains("Alice"), "{html}");
+    assert!(!html.contains("Loading posts…"), "{html}");
 }
 
 #[test]
@@ -364,24 +364,23 @@ fn a_settled_zero_post_profile_paints_the_account() {
 }
 
 #[test]
-fn unavailable_posts_read_is_an_error_not_an_empty_profile() {
+fn unavailable_posts_read_is_an_inline_error_keeping_the_profile() {
     let html = render_with(Arc::new(PostsStateRuntime {
         held: false,
         unavailable: true,
     }));
 
-    assert!(!html.contains("Alice"), "{html}");
-    assert!(!html.contains("0 posts"), "{html}");
+    assert!(html.contains("Alice"), "{html}");
     assert!(html.contains("not available without the app"), "{html}");
     assert!(!html.contains(">Retry</button>"), "{html}");
 }
 
 #[test]
-fn a_profile_without_its_account_read_yet_shows_a_loading_state() {
+fn a_profile_without_its_account_read_yet_paints_a_rough_header() {
     let html = render_with(Arc::new(MissingAccountRuntime));
 
-    assert!(!html.contains("0 posts"), "{html}");
-    assert!(html.contains("Looking this account up…"), "{html}");
+    assert!(html.contains("0 posts"), "{html}");
+    assert!(!html.contains("Looking this account up…"), "{html}");
 }
 
 #[test]
