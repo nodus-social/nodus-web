@@ -9,7 +9,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nodus_client_core::model::AuthSession;
 use nodus_pages::pages::settings::sessions::{
-    SessionItem, SessionsCard as SharedSessionsCard, describe_agent,
+    SessionItem, SessionsCard as SharedSessionsCard, describe_agent, suspicious_reason_label,
 };
 
 use crate::routes::format::relative_time;
@@ -27,6 +27,11 @@ fn age(stamp: &str) -> String {
 }
 
 fn item(session: AuthSession) -> SessionItem {
+    let suspicious_note = session
+        .suspicious_reason
+        .as_deref()
+        .map(|reason| suspicious_reason_label(reason).to_owned())
+        .or_else(|| session.suspicious.then(|| "Unrecognized sign-in".to_owned()));
     SessionItem {
         id: session.id,
         client: describe_agent(&session.user_agent),
@@ -39,6 +44,8 @@ fn item(session: AuthSession) -> SessionItem {
             .ip
             .unwrap_or_else(|| "Network not recorded".to_owned()),
         current: session.current,
+        suspicious: session.suspicious,
+        suspicious_note,
     }
 }
 

@@ -25,6 +25,22 @@ pub struct SessionItem {
     pub network: String,
     /// Whether this is the session making the request.
     pub current: bool,
+    /// Whether this session was flagged as an unrecognized or rapid-change sign-in.
+    pub suspicious: bool,
+    /// Human-readable explanation when `suspicious` is true.
+    pub suspicious_note: Option<String>,
+}
+
+/// Human-readable label for a suspicious-session reason emitted by the backend.
+#[must_use]
+pub fn suspicious_reason_label(reason: &str) -> &'static str {
+    match reason {
+        "new_network_and_device" => "Unrecognized network and device",
+        "rapid_network_change" => "Rapid network change",
+        "new_network" => "New network",
+        "new_device" => "New device",
+        _ => "Unrecognized sign-in",
+    }
 }
 
 /// A readable name for a `User-Agent`, or the fact that it is not one we know.
@@ -106,6 +122,26 @@ pub fn SessionsCard(
                 <p class="text-sm text-error">{move || error.get().unwrap_or_default()}</p>
             </Show>
 
+            <Show when=move || sessions.get().iter().any(|session| session.suspicious)>
+                <div class="alert alert-warning text-sm" role="alert">
+                    <span>
+                        "One or more active sessions came from an unrecognized network or device. Revoking other sessions is temporarily limited from flagged sessions."
+                        {move || {
+                            sessions
+                                .get()
+                                .iter()
+                                .any(|session| session.current && session.suspicious)
+                                .then(|| view! {
+                                    " "
+                                    <a class="link font-medium" href="/auth/account">
+                                        "Confirm this session"
+                                    </a>
+                                })
+                        }}
+                    </span>
+                </div>
+            </Show>
+
             <ul class="flex flex-col gap-2">
                 {move || {
                     sessions
@@ -115,11 +151,14 @@ pub fn SessionsCard(
                             let id = session.id;
                             let reason = revoke_blocked_reason(session.current);
                             let marker = current_marker(session.current);
+                            let suspicious = session.suspicious;
+                            let suspicious_note = session.suspicious_note;
                             view! {
                                 <li
                                     class="flex items-start justify-between gap-2 rounded-box bg-base-200 px-3 py-2"
                                     data-session-row
                                     data-current=session.current.to_string()
+                                    data-suspicious=suspicious.to_string()
                                 >
                                     <div class="min-w-0">
                                         <p class="flex flex-wrap items-center gap-2 text-sm font-medium">
@@ -127,7 +166,13 @@ pub fn SessionsCard(
                                             {marker.map(|marker| view! {
                                                 <span class="badge badge-sm badge-primary">{marker}</span>
                                             })}
+                                            {suspicious.then(|| view! {
+                                                <span class="badge badge-sm badge-warning">"Unrecognized sign-in"</span>
+                                            })}
                                         </p>
+                                        {suspicious_note.map(|note| view! {
+                                            <p class="text-xs text-warning">{note}</p>
+                                        })}
                                         <p class="text-xs opacity-70">
                                             "Created "{session.created}" · Last used "{session.last_used}
                                         </p>
