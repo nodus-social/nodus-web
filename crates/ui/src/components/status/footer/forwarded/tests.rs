@@ -164,3 +164,21 @@ fn a_misskey_reaction_key_resolves_to_its_origin_emoji_image() {
     );
     assert!(html.contains("alt=\":usipuppu@.:\""), "{html}");
 }
+
+#[test]
+fn a_bare_reaction_key_resolves_through_a_host_qualified_declared_emoji() {
+    let mut status = status_with_reactions(vec![ReactionCount {
+        reaction: ":ferris:".to_owned(),
+        count: 1,
+    }]);
+    status.emojis.push(CustomEmoji {
+        shortcode: "ferris@misskey.test".to_owned(),
+        url: "https://cdn.test/ferris.png".to_owned(),
+        static_url: None,
+    });
+    let html = render(status);
+    assert!(
+        html.contains("src=\"https://cdn.test/ferris.png\""),
+        "{html}"
+    );
+}

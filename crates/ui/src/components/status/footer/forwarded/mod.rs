@@ -123,7 +123,15 @@ pub(crate) fn reaction_glyph(
         Some((name, host)) => (name, Some(host)),
         None => (token, None),
     };
-    if let Some((_, src)) = declared.iter().find(|(shortcode, _)| shortcode == name) {
+    let mut basic = declared.iter().find(|(shortcode, _)| shortcode == name);
+    if basic.is_none() && (host.is_none() || host == Some(".")) {
+        basic = declared.iter().find(|(shortcode, _)| {
+            shortcode
+                .split_once('@')
+                .is_some_and(|(base, _)| base == name)
+        });
+    }
+    if let Some((_, src)) = basic {
         return Glyph::Image {
             token: key.to_owned(),
             src: src.clone(),

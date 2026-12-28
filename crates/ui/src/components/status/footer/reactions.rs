@@ -85,7 +85,19 @@ pub fn ReactionRow(
             continue;
         }
         let name = token.split_once('@').map_or(token, |(name, _)| name);
-        if let Some(declared) = emojis.iter().find(|emoji| emoji.shortcode == name).cloned() {
+        let declared = emojis
+            .iter()
+            .find(|emoji| emoji.shortcode == name)
+            .or_else(|| {
+                emojis.iter().find(|emoji| {
+                    emoji
+                        .shortcode
+                        .split_once('@')
+                        .is_some_and(|(base, _)| base == name)
+                })
+            })
+            .cloned();
+        if let Some(declared) = declared {
             lookup.push(CustomEmoji {
                 shortcode: token.to_owned(),
                 ..declared
