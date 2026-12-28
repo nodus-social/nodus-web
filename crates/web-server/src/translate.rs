@@ -124,23 +124,48 @@ pub async fn translate(
         }
     };
 
+    let (protected_text, emojis) = protect_shortcodes(text);
+    let effective_source = if source == "auto" {
+        detect_language(&client, endpoint, &protected_text)
+            .await
+            .unwrap_or_else(|| "auto".to_owned())
+    } else {
+        source.to_owned()
+    };
+
     let (content, detected_language) =
-        match call(&client, endpoint, text, source, target, "html").await {
+        match call(&client, endpoint, &protected_text, &effective_source, target, "html").await {
             Ok((translated, detected)) => {
-                let html = if translated.contains('<') {
-                    translated
+                let restored = restore_shortcodes(&translated, &emojis);
+                let html = if restored.contains('<') {
+                    restored
                 } else {
-                    plain_html(&translated)
+                    plain_html(&restored)
                 };
-                (html::body(&html), detected)
+                (
+                    html::body(&html),
+                    detected.or_else(|| (effective_source != "auto").then_some(effective_source.clone())),
+                )
             }
             Err(message) => return error(StatusCode::BAD_GATEWAY, &message),
         };
     let spoiler = match spoiler {
-        Some(spoiler) => match call(&client, endpoint, spoiler, source, target, "text").await {
-            Ok((translated, _)) => Some(translated),
-            Err(_) => Some(spoiler.to_owned()),
-        },
+        Some(spoiler) => {
+            let (protected_spoiler, spoiler_emojis) = protect_shortcodes(spoiler);
+            match call(
+                &client,
+                endpoint,
+                &protected_spoiler,
+                &effective_source,
+                target,
+                "text",
+            )
+            .await
+            {
+                Ok((translated, _)) => Some(restore_shortcodes(&translated, &spoiler_emojis)),
+                Err(_) => Some(spoiler.to_owned()),
+            }
+        }
         None => None,
     };
 
@@ -225,6 +250,119 @@ fn language_code(code: &str) -> bool {
 
 fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
+}
+
+/// Replaces `:shortcode:` custom emoji tokens with `<span translate="no">NDE{i}</span>`
+/// placeholders so LibreTranslate never translates, splits, or corrupts emoji shortcodes.
+fn protect_shortcodes(input: &str) -> (String, Vec<String>) {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut emojis = Vec::new();
+    let mut i = 0;
+    let mut in_tag = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'<' {
+            in_tag = true;
+            out.push('<');
+            i += 1;
+            continue;
+        }
+        if b == b'>' {
+            in_tag = false;
+            out.push('>');
+            i += 1;
+            continue;
+        }
+        if !in_tag && b == b':' {
+            let start = i + 1;
+            let mut end = start;
+            while end < bytes.len()
+                && (bytes[end].is_ascii_alphanumeric()
+                    || matches!(bytes[end], b'_' | b'-' | b'+'))
+            {
+                end += 1;
+            }
+            if end > start && end < bytes.len() && bytes[end] == b':' {
+                let token = &input[i..=end];
+                let idx = emojis.len();
+                emojis.push(token.to_owned());
+                out.push_str(&format!("<span translate=\"no\">NDE{idx}Z</span>"));
+                i = end + 1;
+                continue;
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    (out, emojis)
+}
+
+fn restore_shortcodes(input: &str, emojis: &[String]) -> String {
+    let mut out = input.to_owned();
+    for (idx, token) in emojis.iter().enumerate() {
+        let wrapped = format!("<span translate=\"no\">NDE{idx}Z</span>");
+        out = out.replace(&wrapped, token);
+        let bare = format!("NDE{idx}Z");
+        out = out.replace(&bare, token);
+    }
+    out
+}
+
+/// Strips HTML tags and emoji placeholders so `/detect` sees only natural language text
+/// rather than English HTML tags/URLs.
+fn strip_html_for_detect(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut in_tag = false;
+    for ch in html.chars() {
+        match ch {
+            '<' => {
+                in_tag = true;
+                out.push(' ');
+            }
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out.split_whitespace()
+        .filter(|w| !w.starts_with("http://") && !w.starts_with("https://") && !w.starts_with("NDE"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[derive(Deserialize)]
+struct DetectEntry {
+    language: String,
+    #[serde(default)]
+    confidence: f64,
+}
+
+async fn detect_language(client: &reqwest::Client, translate_url: &str, html: &str) -> Option<String> {
+    let plain = strip_html_for_detect(html);
+    if plain.trim().is_empty() {
+        return None;
+    }
+    let detect_url = translate_url
+        .strip_suffix("/translate")
+        .map(|base| format!("{base}/detect"))?;
+    let mut body = json!({ "q": plain });
+    if let Ok(key) = std::env::var("NODUS_TRANSLATE_API_KEY")
+        && !key.trim().is_empty()
+    {
+        body["api_key"] = json!(key);
+    }
+    let resp = client.post(detect_url).json(&body).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let entries: Vec<DetectEntry> = resp.json().await.ok()?;
+    entries
+        .into_iter()
+        .filter(|e| language_code(&e.language) && e.confidence > 0.0)
+        .max_by(|a, b| a.confidence.total_cmp(&b.confidence))
+        .map(|e| e.language)
 }
 
 #[cfg(test)]
