@@ -200,6 +200,22 @@ pub fn TranslatableBio(
         );
     });
 
+    let attempted = StoredValue::new(false);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let start_auto = start;
+        Effect::new(move |_| {
+            if crate::translation::auto_enabled()
+                && !attempted.get_value()
+                && !translating.get_untracked()
+                && translated.get_untracked().is_none()
+            {
+                attempted.set_value(true);
+                start_auto.run(());
+            }
+        });
+    }
+
     let can = Signal::derive(|| true);
     view! {
         <div class="flex flex-col gap-1">

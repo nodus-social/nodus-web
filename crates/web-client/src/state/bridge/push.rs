@@ -175,16 +175,29 @@ pub fn upgrade_failure(reason: &str) -> String {
     )
 }
 
+thread_local! {
+    static KNOWN_ABSENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Reads the server's row, or `None` when this account has no subscription.
 pub async fn read() -> Result<Option<Subscription>, PushError> {
+    if KNOWN_ABSENT.with(std::cell::Cell::get) {
+        return Ok(None);
+    }
     let transport = super::instance_transport()
         .ok_or_else(|| PushError::Message(String::from("No active instance connection")))?;
     match transport
         .fetch::<Subscription>(transport.get(push_url()?))
         .await
     {
-        Ok(subscription) => Ok(Some(subscription)),
-        Err(nodus_mastodon::Error::Status { status: 404, .. }) => Ok(None),
+        Ok(subscription) => {
+            KNOWN_ABSENT.with(|flag| flag.set(false));
+            Ok(Some(subscription))
+        }
+        Err(nodus_mastodon::Error::Status { status: 404, .. }) => {
+            KNOWN_ABSENT.with(|flag| flag.set(true));
+            Ok(None)
+        }
         Err(nodus_mastodon::Error::Unauthorized) => Err(PushError::MissingScope),
         Err(error) => Err(PushError::Message(error.to_string())),
     }
@@ -289,6 +302,7 @@ pub struct State {
 /// sentence saying this client has no key belongs here rather than after the browser has
 /// already been handed a subscription nobody can deliver to.
 pub async fn subscribe(alerts: Alerts) -> Result<(), PushError> {
+    KNOWN_ABSENT.with(|flag| flag.set(false));
     let transport = super::instance_transport()
         .ok_or_else(|| PushError::Message(String::from("No active instance connection")))?;
     let key = application_server_key().await?;
