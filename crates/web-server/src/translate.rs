@@ -292,6 +292,25 @@ fn protect_shortcodes(input: &str) -> (String, Vec<String>) {
             i += 1;
             continue;
         }
+        if !in_tag && (input[i..].starts_with("https://") || input[i..].starts_with("http://")) {
+            let mut end = i;
+            while end < bytes.len()
+                && !bytes[end].is_ascii_whitespace()
+                && !matches!(bytes[end], b'<' | b'>' | b'"' | b'\'')
+            {
+                end += 1;
+            }
+            while end > i && matches!(bytes[end - 1], b'.' | b',' | b';' | b':' | b'!' | b'?' | b')') {
+                end -= 1;
+            }
+            if end > i + 8 {
+                let idx = tokens.len();
+                tokens.push(input[i..end].to_owned());
+                out.push_str(&format!("<span translate=\"no\">NDE{idx}Z</span>"));
+                i = end;
+                continue;
+            }
+        }
         if !in_tag && b == b':' {
             let start = i + 1;
             let mut end = start;
