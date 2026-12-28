@@ -534,11 +534,7 @@ impl NavLayout {
             .iter()
             .map(|rail| rail.id.clone())
             .collect::<HashSet<_>>();
-        let first = self
-            .rails
-            .first()
-            .map(|rail| rail.id.clone())
-            .unwrap_or_default();
+        let first = self.rails.first().map_or_default(|rail| rail.id.clone());
         for item in &mut self.items {
             if item.rail.trim().is_empty() || !known.contains(item.rail.trim()) {
                 item.rail.clone_from(&first);
@@ -618,11 +614,7 @@ impl NavLayout {
             return false;
         };
         self.rails.remove(index);
-        let fallback = self
-            .rails
-            .first()
-            .map(|rail| rail.id.clone())
-            .unwrap_or_default();
+        let fallback = self.rails.first().map_or_default(|rail| rail.id.clone());
         for item in &mut self.items {
             if item.rail == rail_id {
                 item.rail.clone_from(&fallback);

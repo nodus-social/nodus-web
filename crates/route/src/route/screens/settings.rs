@@ -58,10 +58,10 @@ fn tags(entry: Option<PageEntry>) -> Signal<Vec<TagItem>> {
 pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> impl IntoView {
     let current = StoredValue::new(runtime.session());
     let host = Signal::derive(move || {
-        current.with_value(|current| current.as_ref().map(|s| s.host.clone()).unwrap_or_default())
+        current.with_value(|current| current.as_ref().map_or_default(|s| s.host.clone()))
     });
     let acct = Signal::derive(move || {
-        current.with_value(|current| current.as_ref().map(|s| s.acct.clone()).unwrap_or_default())
+        current.with_value(|current| current.as_ref().map_or_default(|s| s.acct.clone()))
     });
     let local_account = Signal::derive(move || is_local_account(&acct.get()));
     let accounts = Signal::derive(move || {

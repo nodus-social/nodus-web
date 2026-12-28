@@ -343,7 +343,7 @@ impl RemoteAccountRow {
     /// The expiry as the date input takes it, empty when it does not lapse.
     #[must_use]
     pub fn expiry_day(&self) -> String {
-        self.expires_at.as_deref().map(day_of).unwrap_or_default()
+        self.expires_at.as_deref().map_or_default(day_of)
     }
 }
 
@@ -596,8 +596,7 @@ pub fn RemoteAccountsPage(
                                             refreshed
                                                 .get()
                                                 .filter(|(actor, _)| *actor == target.get_value())
-                                                .map(|(_, sentence)| sentence)
-                                                .unwrap_or_default()
+                                                .map_or_default(|(_, sentence)| sentence)
                                         }}
                                     </p>
                                 </Show>

@@ -242,9 +242,7 @@ fn RailCards(
                 children={
                     move |kind| {
                         let rows = Signal::derive(move || {
-                            sidebar
-                                .map(|data| data.get().items(kind).to_vec())
-                                .unwrap_or_default()
+                            sidebar.map_or_default(|data| data.get().items(kind).to_vec())
                         });
                         view! {
                             <SidebarModule
@@ -1145,17 +1143,13 @@ pub fn Rail(
                 crate::capabilities::Surface::Notifications,
             )
     });
-    let cards = Memo::new(move |_| {
-        style
-            .map(|s| s.get().modules_in(ModuleRail::Left))
-            .unwrap_or_default()
-    });
+    let cards = Memo::new(move |_| style.map_or_default(|s| s.get().modules_in(ModuleRail::Left)));
     let doors = extra;
     // Everything that changes lives in a signal, and the tree below is built once: a subtree
     // rebuilt on each style change would dispose the owners behind the rows it replaces
     // while a queued update is still holding them.
     let nav = Memo::new(move |_| {
-        let layout = style.map(|s| s.get().nav).unwrap_or_default();
+        let layout = style.map_or_default(|s| s.get().nav);
         // A layout with no items at all is an answer this build cannot use: the account's
         // instance has no Nodus metadata endpoint (a plain Mastodon server 404s it, and
         // `/api/v1/nodus/layout` does not exist anywhere), or the document was written by a

@@ -112,8 +112,7 @@ pub fn Chart(
     let empty_text = Signal::derive(move || {
         spec.get()
             .filter(Spec::is_empty)
-            .map(|_| empty.clone())
-            .unwrap_or_default()
+            .map_or_default(|_| empty.clone())
     });
 
     view! {

@@ -212,7 +212,7 @@ pub fn RichFollowList(
         let active_filter = filter.get();
         let active_sort = sort.get();
         let rels = relationships.get();
-        let peers = peer_ids.map(|s| s.get()).unwrap_or_default();
+        let peers = peer_ids.map_or_default(|s| s.get());
         let local_host = local_host.clone();
 
         let mut list: Vec<Account> = rows

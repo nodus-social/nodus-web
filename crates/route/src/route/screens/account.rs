@@ -361,8 +361,7 @@ pub fn AccountScreen(
     let fields = Signal::derive(move || {
         account
             .get()
-            .map(|profile| profile_rows(&profile.fields))
-            .unwrap_or_default()
+            .map_or_default(|profile| profile_rows(&profile.fields))
     });
     let age_of = StoredValue::new(Callback::new(move |created_at: String| {
         crate::relative_age(&created_at, runtime.get_value().now_millis())

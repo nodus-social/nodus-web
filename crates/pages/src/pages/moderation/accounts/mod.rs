@@ -638,8 +638,7 @@ pub fn AccountsPage(
                                                 .get()
                                                 .get(&id.get_value())
                                                 .and_then(|row| row.strikes.as_ref())
-                                                .map(strike_line)
-                                                .unwrap_or_default()
+                                                .map_or_default(strike_line)
                                         }}
                                     </button>
                                 </Show>
@@ -648,7 +647,7 @@ pub fn AccountsPage(
                                 notice.get().is_some_and(|said| said.account == id.get_value())
                             }>
                                 <p class="mt-1 text-xs" role="status" data-testid="warning-notice">
-                                    {move || notice.get().map(|said| said.sentence).unwrap_or_default()}
+                                    {move || notice.get().map_or_default(|said| said.sentence)}
                                 </p>
                             </Show>
                             <Show when=move || {

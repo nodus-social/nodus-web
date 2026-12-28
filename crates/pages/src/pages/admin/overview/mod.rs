@@ -295,7 +295,7 @@ pub fn OverviewPage(
                                 "{} {}{}",
                                 alert.method.clone().unwrap_or_default(),
                                 alert.path.clone().unwrap_or_default(),
-                                alert.status.map(|status| format!(" · {status}")).unwrap_or_default(),
+                                alert.status.map_or_default(|status| format!(" · {status}")),
                             );
                             view! {
                                 <li class="flex items-start justify-between gap-3 rounded-box bg-base-200/60 px-3 py-2">

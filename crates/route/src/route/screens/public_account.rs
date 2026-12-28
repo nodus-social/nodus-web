@@ -300,8 +300,7 @@ pub fn PublicAccountScreen(
     let fields = Signal::derive(move || {
         account
             .get()
-            .map(|profile| profile_rows(&profile.fields))
-            .unwrap_or_default()
+            .map_or_default(|profile| profile_rows(&profile.fields))
     });
     let card = StoredValue::new(card);
     let age_of = StoredValue::new(age_of);

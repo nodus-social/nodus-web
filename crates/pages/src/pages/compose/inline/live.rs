@@ -128,8 +128,7 @@ pub fn LiveComposer(
             <Suggestions
                 query=Signal::derive(move || {
                     emoji::pending(&text.get())
-                        .map(|(_, query)| query)
-                        .unwrap_or_default()
+                        .map_or_default(|(_, query)| query)
                 })
                 open=Signal::derive(move || emoji::pending(&text.get()).is_some())
                 catalogue=runtime.catalogue()

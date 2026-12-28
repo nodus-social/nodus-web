@@ -62,7 +62,7 @@ pub fn RemoveDialog(
             <p class="py-2 text-sm">
                 "This instance stops sending its public posts to "
                 <span class="break-all font-mono">
-                    {move || confirming.get().map(|relay| relay.inbox_url).unwrap_or_default()}
+                    {move || confirming.get().map_or_default(|relay| relay.inbox_url)}
                 </span>
                 ". The subscription is deleted from this instance and the relay stops receiving these posts."
             </p>

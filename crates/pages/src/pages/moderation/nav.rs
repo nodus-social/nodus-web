@@ -172,8 +172,7 @@ fn moderation_links(
                                         .get()
                                         .into_iter()
                                         .find(|(listed, _)| *listed == group)
-                                        .map(|(_, sections)| sections)
-                                        .unwrap_or_default()
+                                        .map_or_default(|(_, sections)| sections)
                                 }
                                 key=|item| item.slug()
                                 let:item

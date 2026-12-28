@@ -91,8 +91,7 @@ pub fn MessagesPage(
                         let preview = conversation
                             .last_status
                             .as_ref()
-                            .map(|status| status.content.clone())
-                            .unwrap_or_default();
+                            .map_or_default(|status| status.content.clone());
                         // The row is handed its whole set of props: view syntax can pass an
                         // affordance but not the absence of one, and this page only knows what it
                         // was given.

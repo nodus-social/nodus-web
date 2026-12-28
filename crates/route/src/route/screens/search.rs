@@ -42,11 +42,9 @@ pub fn SearchScreen(runtime: Arc<dyn Runtime>, card: CardRenderer) -> impl IntoV
             }
         }
     });
-    let accounts =
-        Signal::derive(move || found.get().map(|found| found.accounts).unwrap_or_default());
-    let statuses =
-        Signal::derive(move || found.get().map(|found| found.statuses).unwrap_or_default());
-    let tags = Signal::derive(move || found.get().map(|found| found.hashtags).unwrap_or_default());
+    let accounts = Signal::derive(move || found.get().map_or_default(|found| found.accounts));
+    let statuses = Signal::derive(move || found.get().map_or_default(|found| found.statuses));
+    let tags = Signal::derive(move || found.get().map_or_default(|found| found.hashtags));
     let searched = Signal::derive(move || !asked.get().trim().is_empty());
 
     let ask: Callback<()> = Callback::new({

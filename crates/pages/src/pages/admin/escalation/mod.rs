@@ -358,8 +358,7 @@ pub fn EscalationPage(
                             let timed = is_timed(&step.action);
                             let duration = StoredValue::new(
                                 step.duration_days
-                                    .map(|days| days.to_string())
-                                    .unwrap_or_default(),
+                                    .map_or_default(|days| days.to_string()),
                             );
                             let action = step.action.clone();
                             let chosen = step.action.clone();

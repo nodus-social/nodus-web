@@ -83,7 +83,7 @@ impl PausedDomain {
     /// The expiry as the date input takes it, empty when it does not lapse.
     #[must_use]
     pub fn expiry_day(&self) -> String {
-        self.expires_at.as_deref().map(day_of).unwrap_or_default()
+        self.expires_at.as_deref().map_or_default(day_of)
     }
 }
 

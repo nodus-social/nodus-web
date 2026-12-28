@@ -272,8 +272,7 @@ pub fn MediaLibraryPage(
                                             {move || {
                                                 refusal
                                                     .get()
-                                                    .map(|(_, message)| message)
-                                                    .unwrap_or_default()
+                                                    .map_or_default(|(_, message)| message)
                                             }}
                                         </p>
                                     </Show>

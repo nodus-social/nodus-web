@@ -289,7 +289,7 @@ pub fn TopologyPage(
                 <p class="text-sm text-error">{move || error.get().unwrap_or_default()}</p>
             </Show>
             <ul class="flex flex-col gap-2">
-                <For each=move || topology.get().map(|topology| topology.nodes).unwrap_or_default() key=|node| node.name.clone() let:node>
+                <For each=move || topology.get().map_or_default(|topology| topology.nodes) key=|node| node.name.clone() let:node>
                     {node_card(node, on_open, on_trigger)}
                 </For>
             </ul>
@@ -302,7 +302,7 @@ pub fn TopologyPage(
                 <div class="flex flex-col gap-2 rounded-box border border-base-300 p-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <span class="font-medium">
-                            {move || selected.get().map(|name| format!("{name} log")).unwrap_or_default()}
+                            {move || selected.get().map_or_default(|name| format!("{name} log"))}
                         </span>
                         <div class="flex items-center gap-1">
                             <button

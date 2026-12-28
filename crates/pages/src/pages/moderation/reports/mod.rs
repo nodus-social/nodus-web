@@ -562,8 +562,7 @@ fn row(
                         forwarding
                             .get()
                             .refusal_for(&forward_id.get_value())
-                            .map(str::to_owned)
-                            .unwrap_or_default()
+                            .map_or_default(str::to_owned)
                     }}
                 </p>
             </Show>

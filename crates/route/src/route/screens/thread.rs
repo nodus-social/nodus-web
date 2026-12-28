@@ -74,14 +74,12 @@ pub fn ThreadScreen(
     let ancestors = RwSignal::new(
         seeded
             .as_ref()
-            .map(|context| context.ancestors.clone())
-            .unwrap_or_default(),
+            .map_or_default(|context| context.ancestors.clone()),
     );
     let replies = RwSignal::new(
         seeded
             .as_ref()
-            .map(|context| context.descendants.clone())
-            .unwrap_or_default(),
+            .map_or_default(|context| context.descendants.clone()),
     );
     let target = if local {
         ThreadTarget::Session(id.clone())

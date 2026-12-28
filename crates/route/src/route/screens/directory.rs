@@ -23,11 +23,10 @@ pub fn DirectoryScreen(runtime: Arc<dyn Runtime>) -> impl IntoView {
             revision.get();
             runtime
                 .page(&PageKind::Directory(local_only.get()))
-                .map(|page| match page.items {
+                .map_or_default(|page| match page.items {
                     nodus_state::page::PageItems::Accounts(items) => items,
                     _ => Vec::new(),
                 })
-                .unwrap_or_default()
         }
     };
     let cursor = {

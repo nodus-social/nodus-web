@@ -70,7 +70,7 @@ pub fn Frame(
 ) -> impl IntoView {
     let inner = StoredValue::new(inner);
     let right_extra = extra.clone();
-    let active_style = Signal::derive(move || style.map(|s| s.get()).unwrap_or_default());
+    let active_style = Signal::derive(move || style.map_or_default(|s| s.get()));
     let top_region = Signal::derive(move || active_style.get().top);
     let left_region = Signal::derive(move || active_style.get().left);
     let right_region = Signal::derive(move || active_style.get().right);

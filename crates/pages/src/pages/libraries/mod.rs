@@ -542,8 +542,7 @@ fn page_view(page: &Page, number: usize, library: &str) -> AnyView {
 fn image_page(image: &PageImage, number: usize) -> AnyView {
     let style = image
         .aspect()
-        .map(|aspect| format!("aspect-ratio: {aspect};"))
-        .unwrap_or_default();
+        .map_or_default(|aspect| format!("aspect-ratio: {aspect};"));
     let description = image.description.trim().to_owned();
     let missing = description.is_empty();
     // The accessible name is the uploader's description. An empty one is announced with its
