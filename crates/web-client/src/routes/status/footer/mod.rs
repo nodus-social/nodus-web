@@ -177,8 +177,9 @@ pub(super) fn card_actions(
     // A `ChildrenFn` is cloned on every repaint of the card, so the slots clone rather than
     // move. Both are present here: the app always has a menu and a copy button, and the
     // absent case belongs to the paint that has no transport.
-    let menu: ChildrenFn =
-        Arc::new(move || view! { <StatusMenu shown=shown set_error=set_error/> }.into_any());
+    let menu: ChildrenFn = Arc::new(move || {
+        view! { <StatusMenu shown=shown set_shown=set_shown set_error=set_error/> }.into_any()
+    });
     let share: ChildrenFn =
         Arc::new(move || view! { <ShareButton shown=shown set_error=set_error/> }.into_any());
 
