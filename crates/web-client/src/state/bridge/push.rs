@@ -180,8 +180,37 @@ thread_local! {
 }
 
 /// Reads the server's row, or `None` when this account has no subscription.
+///
+/// Checks the browser's local service-worker / `PushManager` registration first so an
+/// unsubscribed browser returns `Ok(None)` with zero network requests and zero 404s.
 pub async fn read() -> Result<Option<Subscription>, PushError> {
     if KNOWN_ABSENT.with(std::cell::Cell::get) {
+        return Ok(None);
+    }
+    if !supported() {
+        return Ok(None);
+    }
+    let Some(registration) = registered().await.ok().flatten() else {
+        return Ok(None);
+    };
+    let manager = registration.push_manager().ok();
+    let has_browser_sub = match manager {
+        Some(mgr) => mgr
+            .get_subscription()
+            .ok()
+            .map(|p| async move {
+                resolved(p)
+                    .await
+                    .ok()
+                    .is_some_and(|v| !v.is_null() && !v.is_undefined())
+            }),
+        None => None,
+    };
+    if let Some(check) = has_browser_sub {
+        if !check.await {
+            return Ok(None);
+        }
+    } else {
         return Ok(None);
     }
     let transport = super::instance_transport()
