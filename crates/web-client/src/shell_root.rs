@@ -24,8 +24,32 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     crate::state::bridge::init();
     router::install();
 
-    let card: CardRenderer = Arc::new(|status, gallery| {
+    let live_card: CardRenderer = Arc::new(|status, gallery| {
         view! { <crate::routes::status::StatusCard status gallery/> }.into_any()
+    });
+    // During the initial hydration pass (`!ready.get()`), `ShellPage` hydrates the exact
+    // static `nodus_ui::status_card::StatusCard` tree that `nodus-server` painted. Once
+    // `ready` flips to `true` in the mount effect, `screens.draw(target)` takes over with
+    // `live_card` (`crate::routes::status::StatusCard`).
+    let hydrate_card: CardRenderer = Arc::new(|status, gallery| {
+        let initial = status.reblog.as_deref().unwrap_or(&status);
+        let age = crate::routes::format::relative_time(&initial.created_at);
+        let author_path = nodus_ui::links::account_path(&initial.account.acct);
+        let thread_path = nodus_ui::links::status_path(
+            &initial.account.acct,
+            &initial.id,
+            initial.url.as_deref(),
+        );
+        view! {
+            <nodus_ui::status_card::StatusCard
+                status=status
+                age=age
+                author_path=author_path
+                thread_path=thread_path
+                gallery=gallery
+            />
+        }
+        .into_any()
     });
     // `on_home` changes no markup: it is an action the host cannot have, so passing it is
     // not a divergence — hydration only compares nodes.
@@ -39,7 +63,7 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     // The same route table `App` draws from, and the same capability answers behind it, so a
     // screen reached by a click is the one the mounted root would render — including the
     // consoles, which `RouteView` refuses without the capability row that `Screens` provides.
-    let screens = crate::dispatch::Screens::current(card.clone());
+    let screens = crate::dispatch::Screens::current(live_card);
     let live_signed_in = screens.signed_in;
     let extensions = crate::state::bridge::supports_extensions();
 
@@ -199,7 +223,7 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
             seed=seed
             runtime=runtime
             route=route
-            card=card
+            card=hydrate_card
             header=Some(header)
             on_home=on_home
             screen=Some(screen)
