@@ -243,7 +243,7 @@ body {
 }
 
 .nodus-status-body {
-  max-width: var(--nodus-measure);
+  max-width: none;
   line-height: 1.55;
 }
 
