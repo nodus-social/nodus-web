@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use leptos::prelude::*;
-use nodus_client_core::model::Account;
+use nodus_client_core::model::{Account, FollowListQuery};
 use nodus_state::page::{PageEntry, PageItems, PageKind};
 
 use crate::pages::people::{Kind, PeoplePage};
@@ -32,7 +32,7 @@ fn accounts(entry: Option<PageEntry>) -> (Vec<Account>, Option<String>) {
     }
 }
 
-/// One of the four account lists, read through the runtime.
+/// One of the four account lists, read through the SDK state machine.
 #[component]
 #[expect(
     clippy::too_many_lines,
@@ -42,24 +42,44 @@ pub fn PeopleList(
     runtime: Arc<dyn Runtime>,
     #[prop(into)] id: String,
     kind: Kind,
+    #[prop(optional)] total_count: Option<Signal<Option<u64>>>,
 ) -> impl IntoView {
     let runtime = StoredValue::new(runtime);
     let kind = StoredValue::new(kind);
     let id = StoredValue::new(id);
-    let key = StoredValue::new(page(kind.get_value(), &id.get_value()));
-    let (loading, set_loading) = signal(runtime.get_value().page(&key.get_value()).is_none());
+    let kind_val = kind.get_value();
+    let is_graph = matches!(kind_val, Kind::Followers | Kind::Following);
+    let is_followers = matches!(kind_val, Kind::Followers);
+    let server_driven = is_graph && runtime.get_value().server_profile_queries();
+    let query = RwSignal::new(FollowListQuery::default());
+
+    let active_key = Signal::derive(move || {
+        if is_graph && server_driven {
+            PageKind::follow_list(id.get_value(), is_followers, &query.get())
+        } else {
+            page(kind.get_value(), &id.get_value())
+        }
+    });
+    let (loading, set_loading) = signal(
+        runtime
+            .get_value()
+            .page(&active_key.get_untracked())
+            .is_none(),
+    );
     let error = RwSignal::new(None::<String>);
     let alive = crate::Alive::new();
 
-    let snapshot = Signal::derive(move || {
+    let snapshot = Memo::new(move |_| {
         runtime.get_value().revision().get();
-        accounts(runtime.get_value().page(&key.get_value()))
+        let key = active_key.get();
+        accounts(runtime.get_value().page(&key))
     });
     let rows = Signal::derive(move || snapshot.get().0);
     let cursor = Signal::derive(move || snapshot.get().1);
 
-    let load = Callback::new(move |after: Option<String>| {
+    let load = Callback::new(move |(target_key, after): (PageKind, Option<String>)| {
         set_loading.set(true);
+        error.set(None);
         let done = Callback::new(move |result: Result<(), String>| {
             alive.if_alive(|| {
                 if let Err(message) = result {
@@ -68,12 +88,17 @@ pub fn PeopleList(
                 set_loading.set(false);
             });
         });
-        runtime.get_value().load_page(key.get_value(), after, done);
+        runtime.get_value().load_page(target_key, after, done);
     });
 
+    // Fetch the first page (10 rows) whenever the query key changes and is not cached.
     Effect::new(move |_| {
-        if cursor.get_untracked().is_none() && rows.get_untracked().is_empty() {
-            load.run(None);
+        let key = active_key.get();
+        let cached = runtime.get_value().page(&key);
+        if cached.is_none() {
+            load.run((key, None));
+        } else {
+            set_loading.set(false);
         }
     });
 
@@ -82,7 +107,7 @@ pub fn PeopleList(
         if loading.get_untracked() {
             return;
         }
-        load.run(after);
+        load.run((active_key.get_untracked(), after));
     });
     let next = scroll::cursor_cell(cursor);
     let auto_more = runtime.get_value().infinite_more(
@@ -90,7 +115,9 @@ pub fn PeopleList(
         scroll::ask(alive, &next, auto_load),
     );
 
-    let on_more = Callback::new(move |after: String| load.run(Some(after)));
+    let on_more = Callback::new(move |after: String| {
+        load.run((active_key.get_untracked(), Some(after)));
+    });
     let on_open = Callback::new(move |path: String| {
         runtime.get_value().navigate(path);
     });
@@ -106,39 +133,13 @@ pub fn PeopleList(
             },
             Kind::Followers | Kind::Following => return,
         };
-        let key = key.get_value();
+        let key = active_key.get_untracked();
         let for_done = runtime.get_value();
         let done = Callback::new(move |result: Result<ActionResult, String>| match result {
             Ok(_) => for_done.drop_account(&key, &account),
             Err(message) => error.set(Some(message)),
         });
         runtime.get_value().action(action, done);
-    });
-
-    let kind_val = kind.get_value();
-    let is_graph = matches!(kind_val, Kind::Followers | Kind::Following);
-
-    // Progressive auto-fill up to 2000 rows for Followers / Following lists.
-    Effect::new(move |_| {
-        if !is_graph || loading.get() {
-            return;
-        }
-        let Some(after) = cursor.get() else {
-            return;
-        };
-        if rows.with(Vec::len) >= 2000 {
-            return;
-        }
-        runtime.get_value().after(
-            120,
-            Callback::new(move |()| {
-                alive.if_alive(|| {
-                    if !loading.get_untracked() {
-                        load.run(Some(after.clone()));
-                    }
-                });
-            }),
-        );
     });
 
     if is_graph {
@@ -150,8 +151,11 @@ pub fn PeopleList(
         let is_loading = Signal::derive(move || loading.get());
         let on_load_more = Callback::new(move |()| {
             if let Some(after) = cursor.get_untracked() {
-                load.run(Some(after));
+                load.run((active_key.get_untracked(), Some(after)));
             }
+        });
+        let on_query_change = Callback::new(move |next_query: FollowListQuery| {
+            query.set(next_query);
         });
         return view! {
             <div class="flex flex-col gap-2">
@@ -166,7 +170,11 @@ pub fn PeopleList(
                     placeholder=placeholder
                     has_more=has_more
                     loading=is_loading
+                    total_count=total_count.unwrap_or_else(|| Signal::stored(None))
                     on_load_more=on_load_more
+                    on_query_change=on_query_change
+                    server_driven=server_driven
+                    auto_more=auto_more.unwrap_or_else(|| Arc::new(|| ().into_any()))
                 />
             </div>
         }

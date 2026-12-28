@@ -5,7 +5,8 @@
 //! older than [`TTL_MS`]. Offline, that means a page still renders — stamped with the
 //! moment it was fetched, never with the pretence that it is current.
 
-use nodus_client_core::model::PageParams;
+use nodus_client_core::model::{PageParams, ProfilePostQuery};
+use nodus_client_core::{InstanceApi, LocalId};
 use nodus_client_sdk::Command;
 use nodus_client_sdk::page::{PageEntry, PageItems, PageKind};
 use nodus_client_sdk::protocol::Protocol;
@@ -75,8 +76,23 @@ pub async fn ensure_after(kind: PageKind, cursor: Option<String>) -> Result<bool
         return Ok(false);
     }
     let answer = async {
-        if kind == PageKind::Conversations && provider::ensure().await == Protocol::Misskey {
-            return misskey_conversations(cursor.as_deref()).await;
+        let proto = provider::ensure().await;
+        if proto == Protocol::Misskey {
+            match &kind {
+                PageKind::Conversations => {
+                    return misskey_conversations(cursor.as_deref()).await;
+                }
+                PageKind::AccountStatuses(id, query) => {
+                    return misskey_account_statuses(id, *query, cursor.as_deref()).await;
+                }
+                PageKind::FollowersFiltered(id, _) => {
+                    return misskey_follow_list(kind.clone(), id, true, cursor.as_deref()).await;
+                }
+                PageKind::FollowingFiltered(id, _) => {
+                    return misskey_follow_list(kind.clone(), id, false, cursor.as_deref()).await;
+                }
+                _ => {}
+            }
         }
         let sdk = handle().ok_or_else(|| "the SDK is not installed".to_owned())?;
         let limit = super::actions::PAGE;
@@ -123,6 +139,89 @@ async fn misskey_conversations(cursor: Option<&str>) -> Result<bool, String> {
         items: PageItems::Conversations(page.items),
         cursor: page.next_max_id,
         append: false,
+        fetched_at: now,
+    });
+    Ok(true)
+}
+
+async fn misskey_account_statuses(
+    id: &str,
+    query: ProfilePostQuery,
+    cursor: Option<&str>,
+) -> Result<bool, String> {
+    let now = crate::platform::clock::now_ms();
+    let kind = PageKind::AccountStatuses(id.to_owned(), query);
+    if cursor.is_none()
+        && let Some(held) = read(&kind)
+        && held.is_fresh(now, TTL_MS)
+    {
+        return Ok(false);
+    }
+    let asked = super::session_identity();
+    let bridge = misskey::current().ok_or_else(|| "Misskey bridge is not installed".to_owned())?;
+    let limit = super::actions::PAGE;
+    let params = match cursor {
+        Some(c) => PageParams::after(c, limit),
+        None => PageParams::first(limit),
+    };
+    let page = bridge
+        .account_statuses_query(&LocalId(id.to_owned()), &query, params)
+        .await
+        .map_err(|error| error.to_string())?;
+    if !super::still_signed_in_as(asked.as_ref()) {
+        return Ok(false);
+    }
+    dispatch(Command::StatusesUpserted {
+        statuses: page.items.clone(),
+    });
+    dispatch(Command::PageLoaded {
+        kind,
+        items: PageItems::Statuses(page.items),
+        cursor: page.next_max_id,
+        append: cursor.is_some(),
+        fetched_at: now,
+    });
+    Ok(true)
+}
+
+async fn misskey_follow_list(
+    kind: PageKind,
+    id: &str,
+    followers: bool,
+    cursor: Option<&str>,
+) -> Result<bool, String> {
+    let now = crate::platform::clock::now_ms();
+    if cursor.is_none()
+        && let Some(held) = read(&kind)
+        && held.is_fresh(now, TTL_MS)
+    {
+        return Ok(false);
+    }
+    let asked = super::session_identity();
+    let bridge = misskey::current().ok_or_else(|| "Misskey bridge is not installed".to_owned())?;
+    let limit = super::actions::PAGE;
+    let params = match cursor {
+        Some(c) => PageParams::after(c, limit),
+        None => PageParams::first(limit),
+    };
+    let page = if followers {
+        bridge
+            .account_followers(&LocalId(id.to_owned()), params)
+            .await
+    } else {
+        bridge
+            .account_following(&LocalId(id.to_owned()), params)
+            .await
+    }
+    .map_err(|error| error.to_string())?;
+    if !super::still_signed_in_as(asked.as_ref()) {
+        return Ok(false);
+    }
+    dispatch(Command::PageLoaded {
+        kind,
+        items: PageItems::Accounts(page.items),
+        cursor: page.next_max_id,
+        append: cursor.is_some(),
         fetched_at: now,
     });
     Ok(true)

@@ -79,8 +79,13 @@ pub fn FeedPage(
                 </div>
             </Show>
 
-            // Nothing is drawn while the first page is in flight: a spinner is not the
-            // shape of a status card, and the empty card below waits for `!loading`.
+            <Show when=move || {
+                loading.get() && !has_items.get() && error.get().is_none()
+            }>
+                <nodus_ui::StatusCardSkeletonList count=3/>
+            </Show>
+
+            // The empty card waits for `!loading` so cold/SSR paints show skeletons instead.
             <Show when=move || {
                 !loading.get() && !has_items.get() && error.get().is_none()
             }>

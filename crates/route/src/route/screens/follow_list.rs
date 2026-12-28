@@ -1,118 +1,20 @@
 //! Shared rich follower/following list controls: search, filter, sort, follower count,
 //! and relationship badges ("Mutual", "Following", "Follows you").
+//!
+//! Query models, local fallback filtering/sorting, and count-label formatting live in
+//! `nodus-client-core::model::profile_query`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use leptos::prelude::*;
 use nodus_client_core::model::{Account, Relationship};
+pub use nodus_client_core::model::{
+    FollowListFilter as FollowFilter, FollowListQuery, FollowListSort as FollowSort, FollowListView,
+};
 
 use crate::lists::account_row::AccountRow;
 use crate::route::Runtime;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum FollowFilter {
-    #[default]
-    All,
-    Mutuals,
-    FollowsYou,
-    YouFollow,
-    Local,
-    Remote,
-}
-
-impl FollowFilter {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::All => "all",
-            Self::Mutuals => "mutuals",
-            Self::FollowsYou => "follows_you",
-            Self::YouFollow => "you_follow",
-            Self::Local => "local",
-            Self::Remote => "remote",
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::All => "All",
-            Self::Mutuals => "Mutuals",
-            Self::FollowsYou => "Follows you",
-            Self::YouFollow => "You follow",
-            Self::Local => "Local",
-            Self::Remote => "Remote",
-        }
-    }
-
-    #[expect(
-        clippy::should_implement_trait,
-        reason = "infallible parser with fallback default for query parameters"
-    )]
-    pub fn from_str(value: &str) -> Self {
-        match value {
-            "mutuals" => Self::Mutuals,
-            "follows_you" => Self::FollowsYou,
-            "you_follow" => Self::YouFollow,
-            "local" => Self::Local,
-            "remote" => Self::Remote,
-            _ => Self::All,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum FollowSort {
-    #[default]
-    Default,
-    MostFollowers,
-    FewestFollowers,
-    NameAsc,
-    RecentlyActive,
-}
-
-impl FollowSort {
-    pub const ALL: [Self; 5] = [
-        Self::Default,
-        Self::MostFollowers,
-        Self::FewestFollowers,
-        Self::NameAsc,
-        Self::RecentlyActive,
-    ];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Default => "default",
-            Self::MostFollowers => "followers_desc",
-            Self::FewestFollowers => "followers_asc",
-            Self::NameAsc => "name",
-            Self::RecentlyActive => "recent",
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Default => "Default order",
-            Self::MostFollowers => "Most followers",
-            Self::FewestFollowers => "Fewest followers",
-            Self::NameAsc => "Name A–Z",
-            Self::RecentlyActive => "Recently active",
-        }
-    }
-
-    #[expect(
-        clippy::should_implement_trait,
-        reason = "infallible parser with fallback default for query parameters"
-    )]
-    pub fn from_str(value: &str) -> Self {
-        match value {
-            "followers_desc" => Self::MostFollowers,
-            "followers_asc" => Self::FewestFollowers,
-            "name" => Self::NameAsc,
-            "recent" => Self::RecentlyActive,
-            _ => Self::Default,
-        }
-    }
-}
 
 /// Formats a follower count compactly without needing extra crates.
 #[expect(
@@ -129,9 +31,7 @@ pub fn format_count(count: u64) -> String {
     }
 }
 
-/// Shared rich follower/following list with client-side search, optional server `?q=`
-/// callback, filter chips, sort selector, follower counts, viewer relationship badges,
-/// and cross-list mutual badges.
+/// Shared rich follower/following list backed by `FollowListView` from `nodus-sdk`.
 #[component]
 #[expect(
     clippy::implicit_hasher,
@@ -139,7 +39,7 @@ pub fn format_count(count: u64) -> String {
 )]
 #[expect(
     clippy::too_many_lines,
-    reason = "one component owns search, filter chips, sort, badges, and pagination"
+    reason = "one component owns search, filter chips, sort, badges, skeletons, and pagination"
 )]
 pub fn RichFollowList(
     runtime: Arc<dyn Runtime>,
@@ -148,8 +48,11 @@ pub fn RichFollowList(
     #[prop(into)] placeholder: String,
     #[prop(into)] has_more: Signal<bool>,
     #[prop(into)] loading: Signal<bool>,
+    #[prop(optional)] total_count: Option<Signal<Option<u64>>>,
     #[prop(optional)] on_load_more: Option<Callback<()>>,
-    #[prop(optional)] on_server_search: Option<Callback<String>>,
+    #[prop(optional)] on_query_change: Option<Callback<FollowListQuery>>,
+    #[prop(optional)] server_driven: bool,
+    #[prop(optional)] auto_more: Option<ChildrenFn>,
     #[prop(optional)] row_host: String,
 ) -> impl IntoView {
     let runtime = StoredValue::new(runtime);
@@ -163,14 +66,15 @@ pub fn RichFollowList(
         .unwrap_or_else(|| row_host.clone())
         .to_ascii_lowercase();
 
-    let (query, set_query) = signal(String::new());
+    let (query_text, set_query_text) = signal(String::new());
     let (filter, set_filter) = signal(FollowFilter::All);
     let (sort, set_sort) = signal(FollowSort::Default);
+    let search_seq = RwSignal::new(0_u64);
     let relationships = RwSignal::new(HashMap::<String, Relationship>::new());
     let requested_ids = RwSignal::new(HashSet::<String>::new());
     let alive = crate::Alive::new();
 
-    // Fetch viewer relationships in batches when signed in.
+    // Fetch viewer relationships in batches of at most 40 when signed in.
     Effect::new(move |_| {
         if !signed_in {
             return;
@@ -207,97 +111,41 @@ pub fn RichFollowList(
     });
 
     let qualify_host = row_host.clone();
-    let processed = Memo::new(move |_| {
-        let q = query.get().trim().to_ascii_lowercase();
-        let active_filter = filter.get();
-        let active_sort = sort.get();
+    let projected = Memo::new(move |_| {
+        let query = FollowListQuery {
+            q: query_text.get(),
+            filter: filter.get(),
+            sort: sort.get(),
+        };
         let rels = relationships.get();
         let peers = peer_ids.map_or_default(|s| s.get());
-        let local_host = local_host.clone();
-
-        let mut list: Vec<Account> = rows
-            .get()
-            .into_iter()
-            .map(|mut account| {
-                let acct = account.acct.trim_start_matches('@').to_owned();
-                if !acct.contains('@') && !qualify_host.is_empty() {
-                    account.acct = format!("{acct}@{qualify_host}");
-                }
-                account
-            })
-            .filter(|account| {
-                if !q.is_empty()
-                    && !account.acct.to_ascii_lowercase().contains(&q)
-                    && !account.display_name.to_ascii_lowercase().contains(&q)
-                {
-                    return false;
-                }
-                let rel = rels.get(&account.id);
-                let is_mutual = rel.is_some_and(|r| r.following && r.followed_by)
-                    || peers.contains(&account.id);
-                let is_local = match account.acct.trim_start_matches('@').split_once('@') {
-                    Some((_, host)) => {
-                        !local_host.is_empty() && host.eq_ignore_ascii_case(&local_host)
-                    }
-                    None => true,
-                };
-                match active_filter {
-                    FollowFilter::All => true,
-                    FollowFilter::Mutuals => is_mutual,
-                    FollowFilter::FollowsYou => rel.is_some_and(|r| r.followed_by),
-                    FollowFilter::YouFollow => rel.is_some_and(|r| r.following),
-                    FollowFilter::Local => is_local,
-                    FollowFilter::Remote => !is_local,
-                }
-            })
-            .collect();
-
-        match active_sort {
-            FollowSort::Default => {}
-            FollowSort::MostFollowers => {
-                list.sort_by_key(|a| std::cmp::Reverse(a.followers_count));
-            }
-            FollowSort::FewestFollowers => {
-                list.sort_by_key(|a| a.followers_count);
-            }
-            FollowSort::NameAsc => {
-                list.sort_by(|a, b| {
-                    let an = if a.display_name.is_empty() {
-                        &a.acct
-                    } else {
-                        &a.display_name
-                    };
-                    let bn = if b.display_name.is_empty() {
-                        &b.acct
-                    } else {
-                        &b.display_name
-                    };
-                    an.to_ascii_lowercase().cmp(&bn.to_ascii_lowercase())
-                });
-            }
-            FollowSort::RecentlyActive => {
-                list.sort_by(|a, b| b.last_status_at.cmp(&a.last_status_at));
-            }
-        }
-        list
+        let total = total_count.and_then(|s| s.get());
+        let next_cursor = has_more.get().then(|| "more".to_owned());
+        FollowListView::project(
+            rows.get(),
+            total,
+            next_cursor,
+            &query,
+            server_driven,
+            &rels,
+            &peers,
+            &local_host,
+            &qualify_host,
+        )
     });
 
-    let filter_options: Vec<FollowFilter> = if signed_in {
-        vec![
-            FollowFilter::All,
-            FollowFilter::Mutuals,
-            FollowFilter::FollowsYou,
-            FollowFilter::YouFollow,
-            FollowFilter::Local,
-            FollowFilter::Remote,
-        ]
-    } else {
-        vec![
-            FollowFilter::All,
-            FollowFilter::Mutuals,
-            FollowFilter::Local,
-            FollowFilter::Remote,
-        ]
+    let filter_options = FollowFilter::options(signed_in);
+    let emit_query = move |q: String, f: FollowFilter, s: FollowSort| {
+        if let Some(cb) = on_query_change {
+            cb.run(
+                FollowListQuery {
+                    q,
+                    filter: f,
+                    sort: s,
+                }
+                .normalized(),
+            );
+        }
     };
 
     view! {
@@ -308,14 +156,25 @@ pub fn RichFollowList(
                     class="input input-bordered input-sm min-w-44 flex-1"
                     placeholder=placeholder.clone()
                     aria-label=placeholder.clone()
-                    prop:value=move || query.get()
+                    prop:value=move || query_text.get()
                     on:input=move |ev| {
                         let val = event_target_value(&ev);
-                        set_query.set(val.clone());
-                        if has_more.get_untracked()
-                            && let Some(cb) = on_server_search
-                        {
-                            cb.run(val);
+                        set_query_text.set(val.clone());
+                        if on_query_change.is_some() {
+                            let seq = search_seq.get_untracked().wrapping_add(1);
+                            search_seq.set(seq);
+                            let active_filter = filter.get_untracked();
+                            let active_sort = sort.get_untracked();
+                            runtime.get_value().after(
+                                250,
+                                Callback::new(move |()| {
+                                    alive.if_alive(|| {
+                                        if search_seq.get_untracked() == seq {
+                                            emit_query(val.clone(), active_filter, active_sort);
+                                        }
+                                    });
+                                }),
+                            );
                         }
                     }
                 />
@@ -324,10 +183,12 @@ pub fn RichFollowList(
                     aria-label="Filter accounts"
                     prop:value=move || filter.get().as_str()
                     on:change=move |ev| {
-                        set_filter.set(FollowFilter::from_str(&event_target_value(&ev)));
+                        let next = FollowFilter::from_str_lossy(&event_target_value(&ev));
+                        set_filter.set(next);
+                        emit_query(query_text.get_untracked(), next, sort.get_untracked());
                     }
                 >
-                    {filter_options.clone().into_iter().map(|opt| {
+                    {filter_options.into_iter().map(|opt| {
                         view! { <option value=opt.as_str()>{opt.label()}</option> }
                     }).collect_view()}
                 </select>
@@ -336,7 +197,9 @@ pub fn RichFollowList(
                     aria-label="Sort accounts"
                     prop:value=move || sort.get().as_str()
                     on:change=move |ev| {
-                        set_sort.set(FollowSort::from_str(&event_target_value(&ev)));
+                        let next = FollowSort::from_str_lossy(&event_target_value(&ev));
+                        set_sort.set(next);
+                        emit_query(query_text.get_untracked(), filter.get_untracked(), next);
                     }
                 >
                     {FollowSort::ALL.into_iter().map(|opt| {
@@ -344,20 +207,24 @@ pub fn RichFollowList(
                     }).collect_view()}
                 </select>
                 <span class="text-xs opacity-60 tabular-nums">
-                    {move || {
-                        let shown = processed.with(Vec::len);
-                        let loaded = rows.with(Vec::len);
-                        if has_more.get() {
-                            format!("{shown} shown · {loaded}+ loaded")
-                        } else {
-                            format!("{shown} of {loaded}")
-                        }
-                    }}
+                    {move || projected.with(FollowListView::count_label)}
                 </span>
             </div>
 
+            <Show when=move || loading.get() && projected.with(|view| view.items.is_empty())>
+                <nodus_ui::AccountRowSkeletonList count=4/>
+            </Show>
+
+            <Show when=move || {
+                !loading.get() && projected.with(|view| view.items.is_empty() && view.filtered)
+            }>
+                <p class="rounded-box border border-base-300 bg-base-100 p-4 text-sm opacity-70">
+                    "No matching accounts."
+                </p>
+            </Show>
+
             <ul class="flex flex-col gap-2">
-                <For each=move || processed.get() key=|a| a.id.clone() let:account>
+                <For each=move || projected.get().items key=|a| a.id.clone() let:account>
                     {
                         let count = account.followers_count;
                         let id = account.id.clone();
@@ -418,9 +285,10 @@ pub fn RichFollowList(
                         }
                     }
                 >
-                    {move || if loading.get() { "Loading more…" } else { "Load more" }}
+                    "Load more"
                 </button>
             </Show>
+            {auto_more.map(|more| more())}
         </div>
     }
 }

@@ -43,24 +43,62 @@ pub fn AccountScreen(
     let tab = RwSignal::new(Tab::from_profile_tab(initial_tab));
     let post_filter = RwSignal::new(super::post_controls::PostFilter::All);
     let post_sort = RwSignal::new(super::post_controls::PostSort::Newest);
+    let server_queries = runtime.get_value().server_profile_queries();
+    let post_query = Signal::derive(move || super::post_controls::ProfilePostQuery {
+        filter: post_filter.get(),
+        sort: post_sort.get(),
+    });
     let (loading, set_loading) = signal(false);
+    let (filtered_loading, set_filtered_loading) = signal(false);
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
     let alive = crate::Alive::new();
 
     let kind = StoredValue::new(TimelineKind::Account(id.clone()));
-    let snapshot = Signal::derive(move || {
+    let page_id_key = StoredValue::new(id.clone());
+    let snapshot = Memo::new(move |_| {
         runtime.get_value().revision().get();
         runtime.get_value().timeline(&kind.get_value())
     });
-    let statuses = Signal::derive(move || snapshot.get().items);
-    let statuses_total = Signal::derive(move || statuses.with(Vec::len));
-    let statuses_filtered = Signal::derive(move || {
-        super::post_controls::filter_and_sort(statuses.get(), post_filter.get(), post_sort.get())
+    let statuses = Memo::new(move |_| snapshot.get().items);
+    let filtered_page = Memo::new(move |_| {
+        let query = post_query.get();
+        if query.is_default() || !server_queries {
+            return None;
+        }
+        runtime.get_value().revision().get();
+        let key = nodus_state::page::PageKind::AccountStatuses(page_id_key.get_value(), query);
+        runtime.get_value().page(&key)
     });
-    let statuses_shown = Signal::derive(move || statuses_filtered.with(Vec::len));
-    let cursor = Signal::derive(move || snapshot.get().cursor);
-    let pending = Signal::derive(move || {
+    let posts_view = Memo::new(move |_| {
+        let query = post_query.get();
+        let total = account.get().map(|a| a.statuses_count);
+        if !query.is_default() && server_queries {
+            let (items, next_cursor) = match filtered_page.get() {
+                Some(nodus_state::page::PageEntry {
+                    items: nodus_state::page::PageItems::Statuses(items),
+                    cursor,
+                    ..
+                }) => (items, cursor),
+                _ => (Vec::new(), None),
+            };
+            super::post_controls::ProfilePostsView::project(items, total, next_cursor, query, true)
+        } else {
+            super::post_controls::ProfilePostsView::project(
+                statuses.get(),
+                total,
+                snapshot.get().cursor,
+                query,
+                false,
+            )
+        }
+    });
+    let statuses_filtered = Signal::derive(move || posts_view.get().items);
+    let count_label = Signal::derive(move || {
+        posts_view.with(super::post_controls::ProfilePostsView::count_label)
+    });
+    let cursor = Memo::new(move |_| posts_view.with(|v| v.next_cursor.clone()));
+    let pending = Memo::new(move |_| {
         runtime.get_value().revision().get();
         runtime.get_value().timeline_pending(&kind.get_value())
     });
@@ -73,6 +111,41 @@ pub fn AccountScreen(
     );
     let posts_retryable = !initial_posts.unavailable;
     let posts_pending = RwSignal::new(false);
+
+    let load_filtered = Callback::new(
+        move |(query, after): (super::post_controls::ProfilePostQuery, Option<String>)| {
+            if !server_queries || query.is_default() {
+                return;
+            }
+            let key = nodus_state::page::PageKind::AccountStatuses(page_id_key.get_value(), query);
+            set_filtered_loading.set(true);
+            error.set(None);
+            let done = Callback::new(move |result: Result<(), String>| {
+                alive.if_alive(|| {
+                    if let Err(message) = result {
+                        error.set(Some(message));
+                    }
+                    set_filtered_loading.set(false);
+                });
+            });
+            runtime.get_value().load_page(key, after, done);
+        },
+    );
+
+    // Fetch page 1 of a filtered/sorted Posts query when not cached in the SDK store.
+    Effect::new(move |_| {
+        let query = post_query.get();
+        if query.is_default() || !server_queries {
+            set_filtered_loading.set(false);
+            return;
+        }
+        let key = nodus_state::page::PageKind::AccountStatuses(page_id_key.get_value(), query);
+        if runtime.get_value().page(&key).is_none() {
+            load_filtered.run((query, None));
+        } else {
+            set_filtered_loading.set(false);
+        }
+    });
 
     let load_posts = Callback::new(move |after: Option<String>| {
         if posts_pending.get_untracked() {
@@ -230,20 +303,30 @@ pub fn AccountScreen(
         load_posts.run(None);
     });
 
+    let load_active_posts = Callback::new(move |after: Option<String>| {
+        let query = post_query.get_untracked();
+        if !query.is_default() && server_queries {
+            load_filtered.run((query, after));
+        } else {
+            load_posts.run(after);
+        }
+    });
+
     // The timelines' scroll trigger: it asks for the next page at the viewport while the
     // Posts tab holds a cursor and no read is in flight or failed. The button stays below.
-    let next = scroll::cursor_cell(cursor);
+    let next = scroll::cursor_cell(cursor.into());
     let auto_more = runtime.get_value().infinite_more(
         Signal::derive(move || {
             tab.get() == Tab::Posts
-                && posts_loaded.get()
+                && (posts_loaded.get() || (!post_query.get().is_default() && server_queries))
                 && cursor.get().is_some()
                 && !loading.get()
+                && !filtered_loading.get()
                 && !posts_pending.get()
                 && error.get().is_none()
                 && posts_error.get().is_none()
         }),
-        scroll::ask(alive, &next, load_posts),
+        scroll::ask(alive, &next, load_active_posts),
     );
 
     let page_id_for_tabs = StoredValue::new(id.clone());
@@ -291,8 +374,7 @@ pub fn AccountScreen(
                     <super::post_controls::PostFilterBar
                         filter=post_filter
                         sort=post_sort
-                        total=statuses_total
-                        shown=statuses_shown
+                        count_label=count_label
                     />
                 </div>
             </Show>
@@ -300,10 +382,33 @@ pub fn AccountScreen(
         .into_any()
     });
 
+    let followers_total = Signal::derive(move || account.get().map(|a| a.followers_count));
+    let following_total = Signal::derive(move || account.get().map(|a| a.following_count));
     let page_id = StoredValue::new(id);
     let after: ChildrenFn = Arc::new(move || {
         view! {
             <Show when=move || tab.get() == Tab::Posts>
+                <Show when=move || {
+                    posts_view.with(|v| v.items.is_empty())
+                        && posts_error.get().is_none()
+                        && (!posts_loaded.get()
+                            || loading.get()
+                            || filtered_loading.get()
+                            || pending.get())
+                }>
+                    <nodus_ui::StatusCardSkeletonList count=3/>
+                </Show>
+                <Show when=move || {
+                    posts_view.with(|v| v.items.is_empty() && v.filtered)
+                        && posts_error.get().is_none()
+                        && !loading.get()
+                        && !filtered_loading.get()
+                        && !pending.get()
+                }>
+                    <p class="rounded-box border border-base-300 bg-base-100 p-4 text-sm opacity-70">
+                        "No matching posts."
+                    </p>
+                </Show>
                 {move || posts_error.get().map(|message| {
                     view! {
                         <div class="alert alert-soft alert-error text-sm" role="alert">
@@ -316,8 +421,8 @@ pub fn AccountScreen(
                 })}
                 <Show when=move || cursor.get().is_some()>
                     <LoadMore
-                        loading=Signal::derive(move || loading.get())
-                        on_more=Callback::new(move |()| load_posts.run(cursor.get_untracked()))
+                        loading=Signal::derive(move || loading.get() || filtered_loading.get())
+                        on_more=Callback::new(move |()| load_active_posts.run(cursor.get_untracked()))
                     />
                 </Show>
             </Show>
@@ -327,6 +432,7 @@ pub fn AccountScreen(
                     runtime=runtime.get_value()
                     id=page_id.get_value()
                     kind=Kind::Followers
+                    total_count=followers_total
                 />
             </Show>
             <Show when=move || tab.get() == Tab::Following>
@@ -334,6 +440,7 @@ pub fn AccountScreen(
                     runtime=runtime.get_value()
                     id=page_id.get_value()
                     kind=Kind::Following
+                    total_count=following_total
                 />
             </Show>
             <Show when=move || error.get().is_some()>

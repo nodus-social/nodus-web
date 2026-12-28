@@ -56,6 +56,8 @@ pub fn PublicAccountScreen(
     );
     let followers_loading = RwSignal::new(false);
     let following_loading = RwSignal::new(false);
+    let followers_query = RwSignal::new(super::follow_list::FollowListQuery::default());
+    let following_query = RwSignal::new(super::follow_list::FollowListQuery::default());
     // The address may name the account rather than number it. Once the first read comes
     // back the account's own id is known, and every further read uses that: a name is an
     // address, an id is what the graph endpoints take.
@@ -67,6 +69,14 @@ pub fn PublicAccountScreen(
     let tab = RwSignal::new(Tab::from_profile_tab(initial_tab));
     let post_filter = RwSignal::new(super::post_controls::PostFilter::All);
     let post_sort = RwSignal::new(super::post_controls::PostSort::Newest);
+    let post_query = Signal::derive(move || super::post_controls::ProfilePostQuery {
+        filter: post_filter.get(),
+        sort: post_sort.get(),
+    });
+    let filtered_statuses = RwSignal::new(Vec::<Status>::new());
+    let filtered_cursor = RwSignal::new(None::<String>);
+    let filtered_loading = RwSignal::new(false);
+    let filtered_seq = RwSignal::new(0_u64);
     let link_id = id.clone();
     let placeholder_id = id.clone();
     let placeholder_host = host.clone();
@@ -206,18 +216,99 @@ pub fn PublicAccountScreen(
         );
     });
 
-    // The Posts tab pages by the last status it holds: the sentinel asks for the older page
-    // when it reaches the viewport, and the button stays for a paint with no observer.
-    // Neither runs on the graph tabs, while a read is on its way, or after one failed.
-    let older_cursor = Signal::derive(move || match page_meta.get() {
-        Some(meta) => meta.next,
-        None => statuses.with(|held| held.last().map(|status| status.id.clone())),
+    let f_host = host.clone();
+    let load_filtered_statuses = Callback::new(
+        move |(query, after, reset): (
+            super::post_controls::ProfilePostQuery,
+            Option<String>,
+            bool,
+        )| {
+            if query.is_default() {
+                return;
+            }
+            if !reset && filtered_loading.get_untracked() {
+                return;
+            }
+            let seq = filtered_seq.get_untracked().wrapping_add(1);
+            filtered_seq.set(seq);
+            filtered_loading.set(true);
+            error.set(None);
+            let done = Callback::new(
+                move |result: Result<(Vec<Status>, Option<String>), String>| {
+                    alive.if_alive(|| {
+                        if filtered_seq.get_untracked() != seq {
+                            return;
+                        }
+                        filtered_loading.set(false);
+                        match result {
+                            Ok((items, next)) => {
+                                if reset {
+                                    filtered_statuses.set(items);
+                                } else {
+                                    filtered_statuses.update(|held| {
+                                        live::append_unique_statuses(held, items);
+                                    });
+                                }
+                                filtered_cursor.set(next);
+                            }
+                            Err(message) => {
+                                if reset {
+                                    filtered_statuses.set(Vec::new());
+                                }
+                                filtered_cursor.set(None);
+                                error.set(Some(message));
+                            }
+                        }
+                    });
+                },
+            );
+            runtime.get_value().load_public_account_statuses_query(
+                f_host.clone(),
+                resolved.get_untracked(),
+                query,
+                after,
+                done,
+            );
+        },
+    );
+
+    Effect::new(move |_| {
+        let query = post_query.get();
+        if query.is_default() {
+            filtered_loading.set(false);
+            return;
+        }
+        filtered_statuses.set(Vec::new());
+        filtered_cursor.set(None);
+        load_filtered_statuses.run((query, None, true));
+    });
+
+    // The Posts tab pages by the last status it holds (or the filtered offset cursor):
+    // the sentinel asks for the next 10 when it reaches the viewport.
+    let older_cursor = Signal::derive(move || {
+        if !post_query.get().is_default() {
+            return filtered_cursor.get();
+        }
+        match page_meta.get() {
+            Some(meta) => meta.next,
+            None => statuses.with(|held| held.last().map(|status| status.id.clone())),
+        }
     });
     let older_host = host.clone();
     let older_id = id.clone();
     let older_pending = RwSignal::new(false);
     let load_older = Callback::new(move |before: Option<String>| {
-        if !alive.is_alive() || older_pending.get_untracked() {
+        if !alive.is_alive() {
+            return;
+        }
+        let query = post_query.get_untracked();
+        if !query.is_default() {
+            if let Some(after) = before {
+                load_filtered_statuses.run((query, Some(after), false));
+            }
+            return;
+        }
+        if older_pending.get_untracked() {
             return;
         }
         let Some(last) = before else {
@@ -230,9 +321,6 @@ pub fn PublicAccountScreen(
                 older_pending.set(false);
                 match result {
                     Ok(older) => {
-                        // The list is keyed by status id, and a repeated key is a panic:
-                        // an instance that shifted between the two reads must not hand
-                        // the list an id it already holds.
                         statuses.update(|held| {
                             live::append_unique_statuses(held, older);
                         });
@@ -252,9 +340,10 @@ pub fn PublicAccountScreen(
     let auto_more = runtime.get_value().infinite_more(
         Signal::derive(move || {
             tab.get() == Tab::Posts
-                && statuses_loaded.get()
+                && (statuses_loaded.get() || !post_query.get().is_default())
                 && older_cursor.get().is_some()
                 && !older_pending.get()
+                && !filtered_loading.get()
                 && error.get().is_none()
         }),
         scroll::ask(alive, &next, load_older),
@@ -274,7 +363,7 @@ pub fn PublicAccountScreen(
     });
 
     let graph_host = host.clone();
-    let (more_followers, more_following) = graph::on_tab(
+    let (more_followers, more_following, query_followers, query_following) = graph::on_tab(
         runtime,
         tab,
         resolved,
@@ -285,6 +374,8 @@ pub fn PublicAccountScreen(
         following_cursor,
         followers_loading,
         following_loading,
+        followers_query,
+        following_query,
         error,
         alive,
     );
@@ -292,11 +383,31 @@ pub fn PublicAccountScreen(
     let age_of = Callback::new(move |created: String| {
         relative_age(&created, runtime.get_value().now_millis())
     });
-    let statuses_total = Signal::derive(move || statuses.with(Vec::len));
-    let statuses_view = Signal::derive(move || {
-        super::post_controls::filter_and_sort(statuses.get(), post_filter.get(), post_sort.get())
+    let posts_view = Memo::new(move |_| {
+        let query = post_query.get();
+        let total = account.get().map(|a| a.statuses_count);
+        if query.is_default() {
+            super::post_controls::ProfilePostsView::project(
+                statuses.get(),
+                total,
+                page_meta.get().and_then(|m| m.next),
+                query,
+                true,
+            )
+        } else {
+            super::post_controls::ProfilePostsView::project(
+                filtered_statuses.get(),
+                total,
+                filtered_cursor.get(),
+                query,
+                true,
+            )
+        }
     });
-    let statuses_shown = Signal::derive(move || statuses_view.with(Vec::len));
+    let statuses_view = Signal::derive(move || posts_view.get().items);
+    let count_label = Signal::derive(move || {
+        posts_view.with(super::post_controls::ProfilePostsView::count_label)
+    });
     let fields = Signal::derive(move || {
         account
             .get()
@@ -349,8 +460,7 @@ pub fn PublicAccountScreen(
                     <super::post_controls::PostFilterBar
                         filter=post_filter
                         sort=post_sort
-                        total=statuses_total
-                        shown=statuses_shown
+                        count_label=count_label
                     />
                 </div>
             </Show>
@@ -366,6 +476,25 @@ pub fn PublicAccountScreen(
                 {move || if tab.get() == Tab::Posts {
                     let sentinel = sentinel.clone();
                     view! {
+                        <Show when=move || {
+                            posts_view.with(|v| v.items.is_empty())
+                                && statuses_error.get().is_none()
+                                && (!statuses_loaded.get()
+                                    || filtered_loading.get()
+                                    || pending.get())
+                        }>
+                            <nodus_ui::StatusCardSkeletonList count=3/>
+                        </Show>
+                        <Show when=move || {
+                            posts_view.with(|v| v.items.is_empty() && v.filtered)
+                                && statuses_error.get().is_none()
+                                && !filtered_loading.get()
+                                && !pending.get()
+                        }>
+                            <p class="rounded-box border border-base-300 bg-base-100 p-4 text-sm opacity-70">
+                                "No matching posts."
+                            </p>
+                        </Show>
                         {move || statuses_error.get().map(|message| {
                             view! {
                                 <div class="alert alert-soft alert-error mb-2 text-sm" role="alert">
@@ -377,7 +506,9 @@ pub fn PublicAccountScreen(
                         <button
                             class="btn btn-ghost btn-sm w-full"
                             disabled=move || {
-                                older_pending.get() || older_cursor.get().is_none()
+                                older_pending.get()
+                                    || filtered_loading.get()
+                                    || older_cursor.get().is_none()
                             }
                             on:click=move |_| load_older.run(older_cursor.get_untracked())
                         >
@@ -398,10 +529,20 @@ pub fn PublicAccountScreen(
                     } else {
                         following.get()
                     };
-                    let Some(shown) = list else {
-                        return ().into_any();
+                    let active_query_is_default = if is_followers {
+                        followers_query.with(super::follow_list::FollowListQuery::is_default)
+                    } else {
+                        following_query.with(super::follow_list::FollowListQuery::is_default)
                     };
-                    if shown.is_empty() {
+                    let Some(shown) = list else {
+                        return view! { <nodus_ui::AccountRowSkeletonList count=4/> }.into_any();
+                    };
+                    let is_loading_now = if is_followers {
+                        followers_loading.get()
+                    } else {
+                        following_loading.get()
+                    };
+                    if shown.is_empty() && active_query_is_default && !is_loading_now {
                         let expected = account.get().map_or(0, |a| {
                             if is_followers {
                                 a.followers_count
@@ -443,6 +584,15 @@ pub fn PublicAccountScreen(
                             following.get().unwrap_or_default()
                         }
                     });
+                    let total_sig = Signal::derive(move || {
+                        account.get().map(|a| {
+                            if is_followers {
+                                a.followers_count
+                            } else {
+                                a.following_count
+                            }
+                        })
+                    });
                     let peer_ids = Signal::derive(move || {
                         let other = if is_followers { following.get() } else { followers.get() };
                         other
@@ -466,43 +616,11 @@ pub fn PublicAccountScreen(
                         }
                     });
                     let on_load_more = if is_followers { more_followers } else { more_following };
-                    let s_host = host.clone();
-                    let on_server_search = Callback::new(move |q: String| {
-                        let q = q.trim().to_owned();
-                        if q.len() < 2 {
-                            return;
-                        }
-                        let done = Callback::new(
-                            move |res: Result<(Vec<Account>, Option<String>), String>| {
-                                alive.if_alive(|| {
-                                    if let Ok((found, _)) = res {
-                                        let target = if is_followers { followers } else { following };
-                                        target.update(|slot| {
-                                            let list = slot.get_or_insert_with(Vec::new);
-                                            graph::merge_unique(list, found);
-                                        });
-                                    }
-                                });
-                            },
-                        );
-                        if is_followers {
-                            runtime.get_value().load_public_account_followers_page(
-                                s_host.clone(),
-                                resolved.get_untracked(),
-                                None,
-                                Some(q),
-                                done,
-                            );
-                        } else {
-                            runtime.get_value().load_public_account_following_page(
-                                s_host.clone(),
-                                resolved.get_untracked(),
-                                None,
-                                Some(q),
-                                done,
-                            );
-                        }
-                    });
+                    let on_query_change = if is_followers { query_followers } else { query_following };
+                    let graph_auto = runtime.get_value().infinite_more(
+                        Signal::derive(move || has_more.get() && !is_loading.get()),
+                        on_load_more,
+                    );
                     view! {
                         <super::follow_list::RichFollowList
                             runtime=runtime.get_value()
@@ -511,8 +629,11 @@ pub fn PublicAccountScreen(
                             placeholder=placeholder
                             has_more=has_more
                             loading=is_loading
+                            total_count=total_sig
                             on_load_more=on_load_more
-                            on_server_search=on_server_search
+                            on_query_change=on_query_change
+                            server_driven=true
+                            auto_more=graph_auto.unwrap_or_else(|| Arc::new(|| ().into_any()))
                             row_host=host.clone()
                         />
                     }.into_any()

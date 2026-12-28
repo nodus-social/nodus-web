@@ -615,8 +615,7 @@ fn detail(
     let action_by = report
         .action_taken_by
         .as_ref()
-        .map(|account| format!(" by {}", nodus_ui::display_handle(&account.acct)))
-        .unwrap_or_default();
+        .map_or_default(|account| format!(" by {}", nodus_ui::display_handle(&account.acct)));
     let statuses = report
         .statuses
         .iter()

@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use nodus_client_core::model::{Account, Context, Relationship, Status, Tag};
+use nodus_client_core::model::{
+    Account, Context, FollowListQuery, ProfilePostQuery, Relationship, Status, Tag,
+};
 use nodus_client_sdk::page::{PageEntry, PageKind};
 use nodus_client_sdk::{Command, Timeline};
 use nodus_pages::pages::settings::nav::SettingsSection;
@@ -635,6 +637,64 @@ impl Runtime for ClientRuntime {
                 revision().update(|n| *n += 1);
             }
             let result = result.map(|(statuses, _)| statuses);
+            done.try_run(result);
+        });
+    }
+
+    fn server_profile_queries(&self) -> bool {
+        crate::state::bridge::provider::protocol()
+            .get_untracked()
+            .supports_server_profile_queries()
+    }
+
+    fn load_public_account_statuses_query(
+        &self,
+        host: String,
+        id: String,
+        query: ProfilePostQuery,
+        after: Option<String>,
+        done: Callback<Result<(Vec<Status>, Option<String>), String>>,
+    ) {
+        spawn_local(async move {
+            let result =
+                crate::public::account_statuses_page_query(&host, &id, &query, after.as_deref())
+                    .await
+                    .map(|(statuses, meta)| {
+                        for s in &statuses {
+                            cache_public_status(&host, s);
+                        }
+                        (statuses, meta.next)
+                    })
+                    .map_err(|failure| failure.message());
+            done.try_run(result);
+        });
+    }
+
+    fn load_public_account_follow_query(
+        &self,
+        host: String,
+        id: String,
+        followers: bool,
+        query: FollowListQuery,
+        after: Option<String>,
+        done: Callback<Result<(Vec<Account>, Option<String>), String>>,
+    ) {
+        spawn_local(async move {
+            let result = crate::public::account_follow_page_query(
+                &host,
+                &id,
+                followers,
+                &query,
+                after.as_deref(),
+            )
+            .await
+            .map(|(accounts, meta)| {
+                for acct in &accounts {
+                    cache_public_account(&host, acct);
+                }
+                (accounts, meta.next)
+            })
+            .map_err(|failure| failure.message());
             done.try_run(result);
         });
     }

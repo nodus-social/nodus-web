@@ -70,9 +70,11 @@ pub fn QuoteCard(
     // A quoted status's own warning gates its media the same way a status body does,
     // with the same cover and the same saved preference.
     let hidden = move || media_sensitive && !revealed.get();
+    let media_box = NodeRef::<leptos::html::Div>::new();
     let reveal_media = Callback::new(move |()| {
         crate::sensitive::reveal(&quote_id.get_value());
         set_revealed.set(true);
+        super::body::focus_first_media(media_box);
     });
     let preview_card = quote.card.clone();
     let show_reactions = quote
@@ -102,9 +104,20 @@ pub fn QuoteCard(
         >
             <div class="flex min-w-0 flex-col">
                 <a
-                    class="flex min-w-0 items-start gap-2 hover:underline"
+                    class="flex min-w-0 items-start gap-2 rounded-box hover:underline focus-visible:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     href=href
                     data-quote-author=""
+                    on:click=move |event| {
+                        let Some(on_open) = on_open else { return };
+                        #[cfg(target_arch = "wasm32")]
+                        {
+                            event.prevent_default();
+                            event.stop_propagation();
+                        }
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let _ = &event;
+                        on_open.run(open_path.get_value());
+                    }
                 >
                     <span class="h-8 w-8 shrink-0 overflow-hidden rounded-full bg-base-300">
                         {has_avatar
@@ -159,13 +172,13 @@ pub fn QuoteCard(
             {has_media
                 .then(|| {
                     view! {
-                        <div class="mt-2">
+                        <div class="mt-2" node_ref=media_box>
                             <Show when=move || hidden()>
                                 <div class="relative overflow-hidden rounded-box">
                                     {MediaGrid(MediaGridProps {
                                         items,
                                         hidden: true,
-                                        interactive,
+                                        interactive: false,
                                         on_open: on_open_media,
                                         revealed: false,
                                         gallery: GalleryMode::Compact,

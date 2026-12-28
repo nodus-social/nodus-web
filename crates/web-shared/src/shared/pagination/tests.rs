@@ -57,3 +57,12 @@ fn a_page_meta_reads_both_headers_together() {
     assert_eq!(done.next, None);
     assert!(!done.backfill_pending);
 }
+
+#[test]
+fn an_offset_cursor_is_encoded_from_a_link_header() {
+    let meta = PageMeta::from_headers(
+        Some(r#"</api/v1/accounts/7/followers?offset=40&limit=40&filter=remote>; rel="next""#),
+        None,
+    );
+    assert_eq!(meta.next.as_deref(), Some("offset:40"));
+}

@@ -72,7 +72,7 @@ pub(super) fn MediaTile(
             <Show when=move || is_image && interactive>
                 <button
                     type="button"
-                    class="block w-full cursor-zoom-in"
+                    class="block w-full cursor-zoom-in rounded-box focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-primary"
                     on:click=move |event| {
                         // The DOM methods exist only on the browser target; the server
                         // never renders this branch (`interactive` is false there), so the
@@ -171,7 +171,7 @@ pub(super) fn MediaTile(
             <Show when=move || plays && interactive && !playing.get()>
                 <button
                     type="button"
-                    class="relative block w-full cursor-pointer"
+                    class="relative block w-full cursor-pointer rounded-box focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-primary"
                     title="Play this video"
                     on:click=move |_| set_playing.set(true)
                 >
@@ -237,7 +237,7 @@ pub(super) fn MediaTile(
             <Show when=move || { !is_image && interactive && overflow.get() > 0 }>
                 <button
                     type="button"
-                    class="absolute inset-0 z-10 flex cursor-zoom-in items-center justify-center bg-base-300/80 text-2xl font-semibold text-base-content"
+                    class="absolute inset-0 z-10 flex cursor-zoom-in items-center justify-center rounded-box bg-base-300/80 text-2xl font-semibold text-base-content focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-primary"
                     aria-label=move || format!("Open gallery, {} more attachments", overflow.get())
                     on:click=move |event| {
                         #[cfg(target_arch = "wasm32")]

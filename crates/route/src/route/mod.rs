@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use leptos::prelude::*;
 use nodus_client_core::model::{
-    Account, Context, Conversation, Filter, List, Poll, Relationship, Status, Tag,
+    Account, Context, Conversation, Filter, FollowListQuery, List, Poll, ProfilePostQuery,
+    Relationship, Status, Tag,
 };
 use nodus_shared::{AccountItem, PostItem};
 use nodus_state::page::{PageEntry, PageKind};
@@ -428,6 +429,45 @@ pub trait Runtime: Send + Sync + 'static {
     /// The pagination cursor for an account's cached public followers.
     fn public_account_followers_cursor(&self, _host: &str, _id: &str) -> Option<String> {
         None
+    }
+
+    /// Whether the connected instance natively supports server-side profile post and
+    /// follower/following queries (`filter`, `sort`, `q`, `offset`).
+    fn server_profile_queries(&self) -> bool {
+        false
+    }
+
+    /// Loads a filtered/sorted page of a public account's posts (anonymous or cross-host).
+    #[expect(
+        clippy::type_complexity,
+        reason = "trait method carries the paged (items, next_cursor) Callback signature"
+    )]
+    fn load_public_account_statuses_query(
+        &self,
+        host: String,
+        id: String,
+        query: ProfilePostQuery,
+        after: Option<String>,
+        done: Callback<Result<(Vec<Status>, Option<String>), String>>,
+    ) {
+        let _ = (host, id, query, after, done);
+    }
+
+    /// Loads a filtered/sorted/searched page of a public account's followers or following.
+    #[expect(
+        clippy::type_complexity,
+        reason = "trait method carries the paged (items, next_cursor) Callback signature"
+    )]
+    fn load_public_account_follow_query(
+        &self,
+        host: String,
+        id: String,
+        followers: bool,
+        query: FollowListQuery,
+        after: Option<String>,
+        done: Callback<Result<(Vec<Account>, Option<String>), String>>,
+    ) {
+        let _ = (host, id, followers, query, after, done);
     }
 
     /// Loads the public posts older than `max_id`.

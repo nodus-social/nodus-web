@@ -257,6 +257,13 @@ impl Runtime for StaticRuntime {
         self.style.clone()
     }
 
+    fn feed_posts(&self) -> nodus_route::route::FeedPostsView {
+        nodus_route::route::FeedPostsView {
+            refreshing: true,
+            ..nodus_route::route::FeedPostsView::default()
+        }
+    }
+
     fn page(&self, kind: &PageKind) -> Option<PageEntry> {
         self.pages.get(kind).cloned()
     }

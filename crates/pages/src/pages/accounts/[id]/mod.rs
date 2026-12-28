@@ -470,7 +470,7 @@ fn face(
     if let Some(on_avatar) = on_avatar {
         return view! {
             <button
-                class="avatar cursor-zoom-in"
+                class="avatar cursor-zoom-in rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 type="button"
                 title="Expand picture"
                 on:click=move |_| on_avatar.run(source.get_value())
@@ -525,7 +525,11 @@ fn metadata_row(field: ProfileField, emojis: &[CustomEmoji]) -> AnyView {
     let name_emojis = emojis.to_vec();
     let shown = if linked {
         view! {
-            <a class="link" rel="me" href=value.clone()>
+            <a
+                class="link rounded-sm focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                rel="me"
+                href=value.clone()
+            >
                 <crate::EmojiText text=value.clone() emojis=value_emojis/>
             </a>
         }

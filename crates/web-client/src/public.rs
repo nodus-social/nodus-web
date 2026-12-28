@@ -6,7 +6,10 @@
 //! API quirks out of the client; the client only ever talks to Nodus.
 
 use gloo_net::http::Request;
-use nodus_client_core::model::{Account, Context, Status};
+use nodus_client_core::model::{
+    Account, Context, FollowListFilter, FollowListQuery, FollowListSort, ProfilePostQuery,
+    ProfilePostSort, Status,
+};
 use nodus_web::shared::pagination::PageMeta;
 
 /// Why a public read did not produce a post.
@@ -121,22 +124,76 @@ pub async fn account_statuses_page(
     id: &str,
     cursor: Option<&str>,
 ) -> Result<(Vec<Status>, PageMeta), PublicError> {
-    let mut path = format!("/account/{host}/{id}/statuses?limit=20");
+    let mut path = format!("/account/{host}/{id}/statuses?limit=10");
     if let Some(cursor) = cursor {
-        path.push_str(&format!("&max_id={cursor}"));
+        append_cursor(&mut path, cursor);
     }
     get_page(host, &path).await
 }
 
-fn graph_path(host: &str, id: &str, edge: &str, cursor: Option<&str>, q: Option<&str>) -> String {
-    let mut path = format!("/account/{host}/{id}/{edge}?limit=40");
+/// The account's public posts narrowed by filter and/or sort order.
+pub async fn account_statuses_page_query(
+    host: &str,
+    id: &str,
+    query: &ProfilePostQuery,
+    cursor: Option<&str>,
+) -> Result<(Vec<Status>, PageMeta), PublicError> {
+    let mut path = format!("/account/{host}/{id}/statuses?limit=10");
     if let Some(cursor) = cursor.map(str::trim).filter(|s| !s.is_empty()) {
+        append_cursor(&mut path, cursor);
+    }
+    if query.filter.only_media() {
+        path.push_str("&only_media=true");
+    }
+    if query.filter.exclude_replies() {
+        path.push_str("&exclude_replies=true");
+    }
+    if query.filter.exclude_reblogs() {
+        path.push_str("&exclude_reblogs=true");
+    }
+    if query.filter.only_replies() {
+        path.push_str("&only_replies=true");
+    }
+    if query.sort != ProfilePostSort::Newest {
+        path.push_str("&sort=");
+        path.push_str(query.sort.as_str());
+    }
+    get_page(host, &path).await
+}
+
+fn append_cursor(path: &mut String, cursor: &str) {
+    if let Some(offset) = cursor.strip_prefix("offset:") {
+        path.push_str("&offset=");
+        path.push_str(&encode_component(offset));
+    } else {
         path.push_str("&max_id=");
         path.push_str(&encode_component(cursor));
     }
-    if let Some(q) = q.map(str::trim).filter(|s| !s.is_empty()) {
+}
+
+fn graph_path(
+    host: &str,
+    id: &str,
+    edge: &str,
+    cursor: Option<&str>,
+    query: &FollowListQuery,
+) -> String {
+    let mut path = format!("/account/{host}/{id}/{edge}?limit=10");
+    if let Some(cursor) = cursor.map(str::trim).filter(|s| !s.is_empty()) {
+        append_cursor(&mut path, cursor);
+    }
+    let q = query.q.trim();
+    if !q.is_empty() {
         path.push_str("&q=");
         path.push_str(&encode_component(q));
+    }
+    if query.filter != FollowListFilter::All {
+        path.push_str("&filter=");
+        path.push_str(query.filter.as_str());
+    }
+    if query.sort != FollowListSort::Default {
+        path.push_str("&sort=");
+        path.push_str(query.sort.as_str());
     }
     path
 }
@@ -163,7 +220,11 @@ pub async fn account_followers_page(
     cursor: Option<&str>,
     q: Option<&str>,
 ) -> Result<(Vec<Account>, PageMeta), PublicError> {
-    get_page(host, &graph_path(host, id, "followers", cursor, q)).await
+    let query = FollowListQuery {
+        q: q.unwrap_or_default().to_owned(),
+        ..FollowListQuery::default()
+    };
+    account_follow_page_query(host, id, true, &query, cursor).await
 }
 
 /// A page of the accounts this account follows publicly, with the cursor for the next page.
@@ -173,5 +234,21 @@ pub async fn account_following_page(
     cursor: Option<&str>,
     q: Option<&str>,
 ) -> Result<(Vec<Account>, PageMeta), PublicError> {
-    get_page(host, &graph_path(host, id, "following", cursor, q)).await
+    let query = FollowListQuery {
+        q: q.unwrap_or_default().to_owned(),
+        ..FollowListQuery::default()
+    };
+    account_follow_page_query(host, id, false, &query, cursor).await
+}
+
+/// A page of an account's public followers or following with search, filter, and sort.
+pub async fn account_follow_page_query(
+    host: &str,
+    id: &str,
+    followers: bool,
+    query: &FollowListQuery,
+    cursor: Option<&str>,
+) -> Result<(Vec<Account>, PageMeta), PublicError> {
+    let edge = if followers { "followers" } else { "following" };
+    get_page(host, &graph_path(host, id, edge, cursor, query)).await
 }

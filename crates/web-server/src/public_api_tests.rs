@@ -925,6 +925,7 @@ fn a_relayed_page_query_keeps_the_cursor_and_limit() {
     let paged = Before {
         max_id: Some("01HZY9".to_owned()),
         limit: Some(10),
+        ..Before::default()
     };
     assert_eq!(paged.query(None), "?limit=10&max_id=01HZY9");
     assert_eq!(paged.query(Some(20)), "?limit=10&max_id=01HZY9");

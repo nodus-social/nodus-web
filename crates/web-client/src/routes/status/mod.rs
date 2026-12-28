@@ -191,7 +191,7 @@ pub fn StatusCard(
                     <a
                         href=href
                         aria-label="Open post"
-                        class="absolute inset-0 z-0 rounded-box focus-visible:outline-2 focus-visible:outline-primary"
+                        class="absolute inset-0 z-0 rounded-box focus-visible:z-20 focus-visible:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-2 focus-visible:ring-primary/50"
                         on:click={
                             let path = path.clone();
                             move |event| router::link(event, &path)

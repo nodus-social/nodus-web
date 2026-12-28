@@ -18,10 +18,35 @@ impl PageMeta {
     #[must_use]
     pub fn from_headers(link: Option<&str>, backfill: Option<&str>) -> Self {
         Self {
-            next: max_id_from_link(link),
+            next: cursor_from_link(link),
             backfill_pending: backfill_pending_header(backfill),
         }
     }
+}
+
+/// The continuation cursor from a `Link` header: `max_id` when present, otherwise
+/// `"offset:<n>"` when the header paginates by offset.
+#[must_use]
+pub fn cursor_from_link(link: Option<&str>) -> Option<String> {
+    if let Some(max_id) = max_id_from_link(link) {
+        return Some(max_id);
+    }
+    offset_from_link(link).map(|offset| format!("offset:{offset}"))
+}
+
+/// The `offset` query value in a `Link` header, digits only.
+#[must_use]
+pub fn offset_from_link(link: Option<&str>) -> Option<u32> {
+    let link = link?;
+    let start = link.find("offset=")? + "offset=".len();
+    let rest = &link[start..];
+    let end = rest
+        .find(|character: char| !character.is_ascii_digit())
+        .unwrap_or(rest.len());
+    if end == 0 {
+        return None;
+    }
+    rest[..end].parse::<u32>().ok()
 }
 
 /// The `max_id` query value in a `Link` header.

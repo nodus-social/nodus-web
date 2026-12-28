@@ -60,7 +60,7 @@ pub fn AccountRow(
         <li class="card border border-base-300 bg-base-100 shadow-sm">
             <div class="card-body flex-row items-start gap-3 p-3">
                 <a
-                    class="avatar"
+                    class="avatar rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     href=href.clone()
                     on:click=move |event| open_account(&event, target, on_open)
                 >
@@ -85,7 +85,7 @@ pub fn AccountRow(
                 <div class="min-w-0 flex-1">
                     <div class="flex min-w-0 flex-wrap items-center gap-1">
                         <a
-                            class="font-medium hover:underline"
+                            class="rounded-sm px-0.5 -mx-0.5 font-medium hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                             href=href
                             on:click=move |event| open_account(&event, target, on_open)
                         >
@@ -104,7 +104,7 @@ pub fn AccountRow(
                     {(!note.is_empty())
                         .then(move || {
                             view! {
-                                <p class="line-clamp-2 text-sm opacity-70" inner_html=note></p>
+                                <p class="nodus-status-body line-clamp-2 text-sm opacity-70" inner_html=note></p>
                             }
                         })}
                 </div>

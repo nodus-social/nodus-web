@@ -1083,21 +1083,30 @@ pub async fn account(
     .await
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct Before {
     pub(crate) max_id: Option<String>,
     /// Page size the caller asked for; the origin clamps it.
     pub(crate) limit: Option<u32>,
+    #[serde(default)]
+    pub(crate) offset: Option<u32>,
+    #[serde(default)]
+    pub(crate) only_media: Option<bool>,
+    #[serde(default)]
+    pub(crate) exclude_replies: Option<bool>,
+    #[serde(default)]
+    pub(crate) exclude_reblogs: Option<bool>,
+    #[serde(default)]
+    pub(crate) only_replies: Option<bool>,
+    #[serde(default)]
+    pub(crate) sort: Option<String>,
 }
 
 impl Before {
     /// The first page: no `max_id` bound.
     #[must_use]
     pub(crate) fn first() -> Self {
-        Self {
-            max_id: None,
-            limit: None,
-        }
+        Self::default()
     }
 
     /// The query string for one paged origin read.
@@ -1109,8 +1118,28 @@ impl Before {
         if let Some(limit) = self.limit.or(default_limit) {
             parts.push(format!("limit={limit}"));
         }
-        if let Some(max_id) = &self.max_id {
+        if let Some(offset) = self.offset {
+            parts.push(format!("offset={offset}"));
+        } else if let Some(max_id) = &self.max_id {
             parts.push(format!("max_id={max_id}"));
+        }
+        if self.only_media == Some(true) {
+            parts.push("only_media=true".to_owned());
+        }
+        if self.exclude_replies == Some(true) {
+            parts.push("exclude_replies=true".to_owned());
+        }
+        if self.exclude_reblogs == Some(true) {
+            parts.push("exclude_reblogs=true".to_owned());
+        }
+        if self.only_replies == Some(true) {
+            parts.push("only_replies=true".to_owned());
+        }
+        if let Some(sort) = self.sort.as_deref()
+            && matches!(sort, "newest" | "oldest" | "liked" | "boosted")
+            && sort != "newest"
+        {
+            parts.push(format!("sort={sort}"));
         }
         if parts.is_empty() {
             String::new()
@@ -1142,7 +1171,7 @@ pub async fn account_statuses(
         segment
     };
     let (target, id, token) = account_target(&app, &headers, &host, &id).await;
-    let suffix = before.query(Some(20));
+    let suffix = before.query(Some(10));
     if token.is_none()
         && let Some(account) = local_json(&headers, &format!("/api/v1/accounts/{id}"), &host).await
         && let Some(reply) = local_reply(
@@ -1218,16 +1247,24 @@ pub struct GraphQuery {
     #[serde(default)]
     max_id: Option<String>,
     #[serde(default)]
+    offset: Option<u32>,
+    #[serde(default)]
     limit: Option<u32>,
     #[serde(default)]
     q: Option<String>,
+    #[serde(default)]
+    filter: Option<String>,
+    #[serde(default)]
+    sort: Option<String>,
 }
 
 impl GraphQuery {
     fn query(&self) -> String {
-        let limit = self.limit.unwrap_or(40).clamp(1, 80);
+        let limit = self.limit.unwrap_or(10).clamp(1, 80);
         let mut parts = vec![format!("limit={limit}")];
-        if let Some(max) = self
+        if let Some(offset) = self.offset {
+            parts.push(format!("offset={offset}"));
+        } else if let Some(max) = self
             .max_id
             .as_deref()
             .map(str::trim)
@@ -1237,6 +1274,19 @@ impl GraphQuery {
         }
         if let Some(q) = self.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             parts.push(format!("q={}", urlencoding(q)));
+        }
+        if let Some(filter) = self.filter.as_deref()
+            && matches!(
+                filter,
+                "mutuals" | "follows_you" | "you_follow" | "local" | "remote"
+            )
+        {
+            parts.push(format!("filter={filter}"));
+        }
+        if let Some(sort) = self.sort.as_deref()
+            && matches!(sort, "followers_desc" | "followers_asc" | "name" | "recent")
+        {
+            parts.push(format!("sort={sort}"));
         }
         format!("?{}", parts.join("&"))
     }

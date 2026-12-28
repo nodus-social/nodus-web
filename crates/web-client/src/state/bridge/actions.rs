@@ -185,7 +185,7 @@ async fn call<T>(
 ///
 /// One constant, because a mismatch between "what was loaded" and "what the cursor
 /// assumed" is how a timeline skips or repeats an entry.
-pub const PAGE: u16 = 20;
+pub const PAGE: u16 = 10;
 
 /// One status.
 pub async fn status(id: &str) -> Result<Status, String> {

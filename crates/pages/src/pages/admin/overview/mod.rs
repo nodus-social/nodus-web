@@ -621,14 +621,13 @@ fn labels(measures: &[AdminMeasure], key: &str) -> Vec<String> {
     measures
         .iter()
         .find(|measure| measure.key == key)
-        .map(|measure| {
+        .map_or_default(|measure| {
             measure
                 .data
                 .iter()
                 .map(|point| point.date.get(5..).unwrap_or(&point.date).to_owned())
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// One measure as a series, when the server sent it.

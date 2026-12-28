@@ -35,7 +35,7 @@ pub use components::account_roles::{RoleChips, validated_hex_color};
 pub use components::anchor::{Anchor, Relative};
 pub use components::chrome;
 pub use components::chrome::tab_list::{Tab, TabList, TabListProps};
-pub use components::chrome::{AppFooter, Note};
+pub use components::chrome::{AccountRowSkeletonList, AppFooter, Note, StatusCardSkeletonList};
 pub use components::composer_card::*;
 pub use components::dialog::Dialog;
 pub use components::emoji_text::EmojiText;

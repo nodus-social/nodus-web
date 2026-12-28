@@ -202,9 +202,11 @@ pub fn StatusBody(
     // quote, so a payload that names another quote cannot recurse through the page.
     let quote = StoredValue::new(status.quote.as_deref().cloned());
     let veil_label = StoredValue::new(attachments_label(&status));
+    let media_box = NodeRef::<leptos::html::Div>::new();
     let reveal_media = Callback::new(move |()| {
         crate::sensitive::reveal(&post_id.get_value());
         set_revealed.set(true);
+        focus_first_media(media_box);
     });
     let poll = StoredValue::new(status.poll.clone());
     let preview_card = status.card.clone();
@@ -266,21 +268,25 @@ pub fn StatusBody(
         {preview_card.map(|card| PreviewCard(PreviewCardProps { card }))}
 
         <Show when=move || opened()>
-            <Show when=move || hidden()>
-                // Blurred *and* labelled: a blur alone leaves the reader guessing whether the
-                // hidden thing is a photo, a chart or a joke, which is worse than a warning.
-                <div class="relative overflow-hidden rounded-box">
-                    {grid(items, true, interactive, on_open_media, false, gallery)}
-                    <crate::media_grid::SensitiveOverlay
-                        label=veil_label.get_value()
-                        on_reveal=reveal_media
-                    />
-                </div>
-            </Show>
+            <div node_ref=media_box>
+                <Show when=move || hidden()>
+                    // Blurred *and* labelled: a blur alone leaves the reader guessing whether the
+                    // hidden thing is a photo, a chart or a joke, which is worse than a warning.
+                    // The background grid is non-interactive while hidden so keyboard focus lands
+                    // on SensitiveOverlay first and never dives behind the veil.
+                    <div class="relative overflow-hidden rounded-box">
+                        {grid(items, true, false, on_open_media, false, gallery)}
+                        <crate::media_grid::SensitiveOverlay
+                            label=veil_label.get_value()
+                            on_reveal=reveal_media
+                        />
+                    </div>
+                </Show>
 
-            <Show when=move || has_media && !hidden()>
-                {grid(items, false, interactive, on_open_media, revealed.get(), gallery)}
-            </Show>
+                <Show when=move || has_media && !hidden()>
+                    {grid(items, false, interactive, on_open_media, revealed.get(), gallery)}
+                </Show>
+            </div>
 
             {move || {
                 poll.with_value(|poll| {
@@ -330,4 +336,32 @@ fn grid(
         gallery,
     })
     .into_any()
+}
+
+/// Moves keyboard focus to the first revealed attachment control on the next animation frame
+/// so uncensoring a sensitive image or gallery immediately highlights the first image.
+pub(super) fn focus_first_media(container: NodeRef<leptos::html::Div>) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast as _;
+        use wasm_bindgen::closure::Closure;
+
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let cb = Closure::once_into_js(move || {
+            let Some(node) = container.get_untracked() else {
+                return;
+            };
+            let element: &web_sys::Element = node.as_ref();
+            if let Ok(Some(target)) = element.query_selector("button, video, audio, a")
+                && let Ok(html) = target.dyn_into::<web_sys::HtmlElement>()
+            {
+                let _ = html.focus();
+            }
+        });
+        let _ = window.request_animation_frame(cb.unchecked_ref());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = container;
 }

@@ -53,7 +53,7 @@ pub fn StatusHeader(
     view! {
         <header class="flex items-center gap-3">
             <a
-                class="avatar"
+                class="avatar rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 aria-label=format!("View {}'s profile", name)
                 href=author_path.clone()
                 on:click=move |event| follow_click(&event, author, on_navigate)
@@ -71,7 +71,7 @@ pub fn StatusHeader(
             </a>
             <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1">
                 <a
-                    class="max-w-full truncate font-semibold leading-tight hover:underline"
+                    class="max-w-full truncate rounded-sm px-0.5 -mx-0.5 font-semibold leading-tight hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                     href=author_path.clone()
                     on:click=move |event| follow_click(&event, author, on_navigate)
                 >
@@ -84,7 +84,7 @@ pub fn StatusHeader(
                     chip_class: "badge badge-outline badge-xs gap-1",
                 })}
                 <a
-                    class="max-w-full truncate text-sm opacity-60 hover:underline"
+                    class="max-w-full truncate rounded-sm px-0.5 -mx-0.5 text-sm opacity-60 hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                     href=author_path
                     on:click=move |event| follow_click(&event, author, on_navigate)
                 >
@@ -92,7 +92,7 @@ pub fn StatusHeader(
                 </a>
             </div>
             <a
-                class="text-xs whitespace-nowrap opacity-50 hover:underline"
+                class="rounded-sm px-0.5 -mx-0.5 text-xs whitespace-nowrap opacity-50 hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                 href=thread_path
                 on:click=move |event| follow_click(&event, thread, on_navigate)
             >

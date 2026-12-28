@@ -47,7 +47,7 @@ use crate::session::{COOKIE, Session, Sessions};
 
 /// How many statuses the server paints. One page, the same size the client asks for: the
 /// point is to remove the first request, not to reimplement pagination.
-const PAGE: u16 = 20;
+const PAGE: u16 = 10;
 
 #[derive(Debug)]
 struct App {

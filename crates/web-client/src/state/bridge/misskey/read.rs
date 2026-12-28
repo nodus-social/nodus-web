@@ -109,6 +109,20 @@ impl<T: Transport> InstanceApi for MisskeyBridge<T> {
         self.inner().account_statuses(id, params)
     }
 
+    async fn account_statuses_query(
+        &self,
+        id: &LocalId,
+        query: &nodus_client_core::model::ProfilePostQuery,
+        params: PageParams,
+    ) -> Result<Page<Status>> {
+        let mut page = self
+            .inner()
+            .account_statuses_query(id, query, params)
+            .await?;
+        page.items = page.items.into_iter().map(starred).collect();
+        Ok(page)
+    }
+
     // The reads below are passed through for the same reason as the rest: where Misskey
     // serves the read, its own client knows the endpoint; where it does not, that client
     // answers `Error::Unsupported` itself, which is the honest answer for a page to draw as
