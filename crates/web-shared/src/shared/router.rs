@@ -27,26 +27,29 @@ pub const CALLBACK_PATH: &str = "/oauth/callback";
 pub enum ProfileTab {
     #[default]
     Posts,
+    Media,
     Followers,
     Following,
 }
 
 impl ProfileTab {
-    /// Parses a trailing URL segment (`followers` or `following`).
+    /// Parses a trailing URL segment (`media`, `followers`, or `following`).
     #[must_use]
     pub fn from_segment(segment: &str) -> Option<Self> {
         match segment {
+            "media" => Some(Self::Media),
             "followers" => Some(Self::Followers),
             "following" => Some(Self::Following),
             _ => None,
         }
     }
 
-    /// URL suffix appended to a profile base path (`""`, `"/followers"`, or `"/following"`).
+    /// URL suffix appended to a profile base path (`""`, `"/media"`, `"/followers"`, or `"/following"`).
     #[must_use]
     pub const fn suffix(self) -> &'static str {
         match self {
             Self::Posts => "",
+            Self::Media => "/media",
             Self::Followers => "/followers",
             Self::Following => "/following",
         }
@@ -354,6 +357,14 @@ impl Route {
             }
         }
         if let Some(id) = trimmed.strip_prefix("/accounts/") {
+            if let Some(prefix) = id.strip_suffix("/media") {
+                if !prefix.is_empty() {
+                    return Self::AccountTab {
+                        id: prefix.to_owned(),
+                        tab: ProfileTab::Media,
+                    };
+                }
+            }
             if let Some(prefix) = id.strip_suffix("/followers") {
                 if !prefix.is_empty() {
                     return Self::AccountTab {
@@ -607,6 +618,40 @@ mod tests {
                 id: "mastodon.social/Gargron".to_owned(),
                 tab: super::ProfileTab::Followers,
             }
+        );
+        assert_eq!(
+            Route::from_path("/accounts/01M7/media"),
+            Route::AccountTab {
+                id: "01M7".to_owned(),
+                tab: super::ProfileTab::Media,
+            }
+        );
+        assert_eq!(
+            Route::from_path("/@luxuride/media"),
+            Route::AccountTab {
+                id: "luxuride".to_owned(),
+                tab: super::ProfileTab::Media,
+            }
+        );
+        assert_eq!(
+            Route::from_path("/@Gargron@mastodon.social/media"),
+            Route::AccountTab {
+                id: "mastodon.social/Gargron".to_owned(),
+                tab: super::ProfileTab::Media,
+            }
+        );
+        assert_eq!(
+            super::ProfileTab::Media.suffix(),
+            "/media",
+            "the media tab keeps its own address"
+        );
+        assert_eq!(
+            Route::AccountTab {
+                id: "mastodon.social/Gargron".to_owned(),
+                tab: super::ProfileTab::Media,
+            }
+            .path(),
+            format!("{}/accounts/mastodon.social/Gargron/media", super::BASE)
         );
     }
 

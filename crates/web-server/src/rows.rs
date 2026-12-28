@@ -116,6 +116,7 @@ fn card(
     // same question with the same answer: the account id the session already carries.
     let mine = viewer.is_some_and(|viewer| viewer == inner.account.id);
     let menu_id = StoredValue::new(inner.id.clone());
+    let pinned = inner.pinned.unwrap_or(false);
     // The client's first paint mounts these slots, and hydration walks into them: a card
     // without them is a different tree at the same place, which is what the framework
     // reports as an expected element that is not there.
@@ -124,8 +125,10 @@ fn card(
             <Show when=move || mine>
                 <nodus_ui::status_menu::StatusMenu
                     id=menu_id.get_value()
+                    pinned=pinned
                     on_edit=Callback::new(|()| ())
                     on_delete=Callback::new(|()| ())
+                    on_pin=Callback::new(|_| ())
                 />
             </Show>
         }

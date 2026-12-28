@@ -41,7 +41,13 @@ pub fn AccountScreen(
     let account_error = RwSignal::new(None::<String>);
     let profile_requested = RwSignal::new(false);
     let tab = RwSignal::new(Tab::from_profile_tab(initial_tab));
-    let post_filter = RwSignal::new(super::post_controls::PostFilter::All);
+    let post_filter = RwSignal::new(
+        if initial_tab == nodus_web::shared::router::ProfileTab::Media {
+            super::post_controls::PostFilter::MediaOnly
+        } else {
+            super::post_controls::PostFilter::All
+        },
+    );
     let post_sort = RwSignal::new(super::post_controls::PostSort::Newest);
     let server_queries = runtime.get_value().server_profile_queries();
     let post_query = Signal::derive(move || super::post_controls::ProfilePostQuery {
@@ -74,15 +80,25 @@ pub fn AccountScreen(
         let query = post_query.get();
         let total = account.get().map(|a| a.statuses_count);
         if !query.is_default() && server_queries {
-            let (items, next_cursor) = match filtered_page.get() {
+            match filtered_page.get() {
                 Some(nodus_state::page::PageEntry {
                     items: nodus_state::page::PageItems::Statuses(items),
                     cursor,
                     ..
-                }) => (items, cursor),
-                _ => (Vec::new(), None),
-            };
-            super::post_controls::ProfilePostsView::project(items, total, next_cursor, query, true)
+                }) => super::post_controls::ProfilePostsView::project(
+                    items, total, cursor, query, true,
+                ),
+                // While the server-backed filtered page is in flight, the timeline
+                // snapshot (which an SSR media paint already fetched with only_media)
+                // keeps the list populated instead of flashing empty.
+                _ => super::post_controls::ProfilePostsView::project(
+                    statuses.get(),
+                    total,
+                    None,
+                    query,
+                    false,
+                ),
+            }
         } else {
             super::post_controls::ProfilePostsView::project(
                 statuses.get(),
@@ -144,6 +160,18 @@ pub fn AccountScreen(
             load_filtered.run((query, None));
         } else {
             set_filtered_loading.set(false);
+        }
+    });
+
+    // The Media tab and the Media only filter are two doors into the same query: using
+    // either follows the other, so the tab strip and filter bar never disagree.
+    Effect::new(move |_| {
+        let filter = post_filter.get();
+        let current = tab.get();
+        if filter == super::post_controls::PostFilter::MediaOnly && current == Tab::Posts {
+            tab.set(Tab::Media);
+        } else if filter != super::post_controls::PostFilter::MediaOnly && current == Tab::Media {
+            tab.set(Tab::Posts);
         }
     });
 
@@ -317,7 +345,7 @@ pub fn AccountScreen(
     let next = scroll::cursor_cell(cursor.into());
     let auto_more = runtime.get_value().infinite_more(
         Signal::derive(move || {
-            tab.get() == Tab::Posts
+            matches!(tab.get(), Tab::Posts | Tab::Media)
                 && (posts_loaded.get() || (!post_query.get().is_default() && server_queries))
                 && cursor.get().is_some()
                 && !loading.get()
@@ -360,6 +388,15 @@ pub fn AccountScreen(
                                     && !ev.shift_key()
                                     && !ev.alt_key()
                                 {
+                                    if which == Tab::Media {
+                                        post_filter
+                                            .set(super::post_controls::PostFilter::MediaOnly);
+                                    } else if which == Tab::Posts
+                                        && post_filter.get_untracked()
+                                            == super::post_controls::PostFilter::MediaOnly
+                                    {
+                                        post_filter.set(super::post_controls::PostFilter::All);
+                                    }
                                     tab.set(which);
                                 }
                             }
@@ -369,7 +406,7 @@ pub fn AccountScreen(
                     }
                 }).collect_view()}
             </nav>
-            <Show when=move || tab.get() == Tab::Posts>
+            <Show when=move || matches!(tab.get(), Tab::Posts | Tab::Media)>
                 <div class="mt-2">
                     <super::post_controls::PostFilterBar
                         filter=post_filter
@@ -387,7 +424,7 @@ pub fn AccountScreen(
     let page_id = StoredValue::new(id);
     let after: ChildrenFn = Arc::new(move || {
         view! {
-            <Show when=move || tab.get() == Tab::Posts>
+            <Show when=move || matches!(tab.get(), Tab::Posts | Tab::Media)>
                 <Show when=move || {
                     posts_view.with(|v| v.items.is_empty())
                         && posts_error.get().is_none()
@@ -492,7 +529,7 @@ pub fn AccountScreen(
             super::profile_state::rough_account(raw_id.clone(), raw_id.clone(), raw_id)
         })
     });
-    let show_statuses = Signal::derive(move || tab.get() == Tab::Posts);
+    let show_statuses = Signal::derive(move || matches!(tab.get(), Tab::Posts | Tab::Media));
     let show_verbs = Signal::derive(move || {
         (relationship.get().is_some()
             || (runtime.get_value().session().is_some() && !relationship_failed.get()))

@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use leptos::prelude::{Callback, IntoAny as _, Owner, RenderHtml as _, Signal};
+use leptos::prelude::{
+    Callback, CustomAttribute as _, IntoAny as _, Owner, RenderHtml as _, Signal,
+};
 use nodus_client_core::model::{
     Account, CustomEmoji, ProfileField as SdkField, Relationship, Status,
 };
@@ -206,6 +208,132 @@ fn render_with(runtime: Arc<dyn Runtime>) -> String {
         })
         .to_html()
     })
+}
+
+fn render_tab_with(
+    runtime: Arc<dyn Runtime>,
+    initial_tab: nodus_web::shared::router::ProfileTab,
+) -> String {
+    let card: CardRenderer = Arc::new(|status: Status, _gallery| {
+        leptos::view! { <div data-card-status=status.id.clone()></div> }.into_any()
+    });
+    Owner::new().with(|| {
+        AccountScreen(AccountScreenProps {
+            runtime,
+            id: "42".to_owned(),
+            initial_tab,
+            card,
+        })
+        .to_html()
+    })
+}
+
+fn status_with_media(id: &str, with_media: bool) -> Status {
+    Status {
+        id: id.to_owned(),
+        created_at: "2026-01-01T00:00:00Z".to_owned(),
+        content: format!("<p>{id}</p>"),
+        visibility: nodus_client_core::model::Visibility::Public,
+        account: profile_account(Vec::new(), 0),
+        favourites_count: 0,
+        reblogs_count: 0,
+        replies_count: 0,
+        favourited: false,
+        reblogged: false,
+        bookmarked: false,
+        reblog: None,
+        quote: None,
+        in_reply_to_id: None,
+        emojis: Vec::new(),
+        url: None,
+        sensitive: false,
+        spoiler_text: String::new(),
+        language: None,
+        content_format: None,
+        content_source: None,
+        media_attachments: if with_media {
+            vec![nodus_client_core::model::MediaAttachment {
+                id: "m1".to_owned(),
+                kind: nodus_client_core::model::MediaKind::Image,
+                url: Some("https://files.test/full.png".to_owned()),
+                preview_url: Some("https://files.test/thumb.png".to_owned()),
+                description: None,
+                blurhash: None,
+                meta_width: None,
+                meta_height: None,
+                sensitive: false,
+                processing_state: None,
+                processing_progress: None,
+            }]
+        } else {
+            Vec::new()
+        },
+        mentions: Vec::new(),
+        tags: Vec::new(),
+        poll: None,
+        edited_at: None,
+        pinned: None,
+        card: None,
+        reactions: Vec::new(),
+        viewer_reaction: None,
+    }
+}
+
+/// A profile whose timeline is already held (the SSR paint) and whose runtime supports
+/// the server-backed filtered pages the Media tab dispatches.
+struct MediaTabRuntime;
+
+impl Runtime for MediaTabRuntime {
+    fn revision(&self) -> Signal<u64> {
+        Signal::derive(|| 0)
+    }
+
+    fn now_millis(&self) -> f64 {
+        0.0
+    }
+
+    fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
+        TimelineReply {
+            items: vec![status_with_media("plain-2", false)],
+            cursor: None,
+            held: true,
+            unavailable: false,
+        }
+    }
+
+    fn load_timeline(
+        &self,
+        _kind: TimelineKind,
+        _cursor: Option<String>,
+        _done: Callback<Result<(), String>>,
+    ) {
+    }
+
+    fn account(&self, id: &str) -> Option<Account> {
+        (id == "42").then(|| profile_account(Vec::new(), 2))
+    }
+
+    fn server_profile_queries(&self) -> bool {
+        true
+    }
+
+    fn page(&self, kind: &nodus_state::page::PageKind) -> Option<nodus_state::page::PageEntry> {
+        match kind {
+            nodus_state::page::PageKind::AccountStatuses(id, query)
+                if id == "42"
+                    && query.filter == super::super::post_controls::PostFilter::MediaOnly =>
+            {
+                Some(nodus_state::page::PageEntry {
+                    items: nodus_state::page::PageItems::Statuses(vec![status_with_media(
+                        "media-1", true,
+                    )]),
+                    cursor: None,
+                    fetched_at: None,
+                })
+            }
+            _ => None,
+        }
+    }
 }
 
 fn render_own_profile(fields: Vec<SdkField>) -> String {
@@ -490,4 +618,60 @@ fn account_screen_draws_account_emojis_in_profile_fields() {
         "{html}"
     );
     assert!(html.contains(":unicode_1d54f_bg_black:"), "{html}");
+}
+
+#[test]
+fn media_tab_paints_only_posts_with_media_and_marks_itself_active() {
+    struct LocalMediaRuntime(Vec<Status>);
+    impl Runtime for LocalMediaRuntime {
+        fn revision(&self) -> Signal<u64> {
+            Signal::derive(|| 0)
+        }
+        fn now_millis(&self) -> f64 {
+            0.0
+        }
+        fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
+            TimelineReply {
+                items: self.0.clone(),
+                cursor: None,
+                held: true,
+                unavailable: false,
+            }
+        }
+        fn load_timeline(
+            &self,
+            _kind: TimelineKind,
+            _cursor: Option<String>,
+            _done: Callback<Result<(), String>>,
+        ) {
+        }
+        fn account(&self, id: &str) -> Option<Account> {
+            (id == "42").then(|| profile_account(Vec::new(), 2))
+        }
+    }
+
+    let html = render_tab_with(
+        Arc::new(LocalMediaRuntime(vec![
+            status_with_media("media-1", true),
+            status_with_media("plain-2", false),
+        ])),
+        nodus_web::shared::router::ProfileTab::Media,
+    );
+    assert!(html.contains(r#"data-card-status="media-1""#), "{html}");
+    assert!(!html.contains(r#"data-card-status="plain-2""#), "{html}");
+    assert!(
+        html.contains(r#"href="/@alice@example.org/media""#),
+        "{html}"
+    );
+    assert!(html.contains("Media only"), "{html}");
+}
+
+#[test]
+fn media_tab_reads_the_server_backed_media_only_page() {
+    let html = render_tab_with(
+        Arc::new(MediaTabRuntime),
+        nodus_web::shared::router::ProfileTab::Media,
+    );
+    assert!(html.contains(r#"data-card-status="media-1""#), "{html}");
+    assert!(!html.contains(r#"data-card-status="plain-2""#), "{html}");
 }

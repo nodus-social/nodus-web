@@ -1,7 +1,7 @@
 //! The reply box under a thread: the normal composer, with the parent already chosen.
 
 use leptos::prelude::*;
-use nodus_client_core::model::Status;
+use nodus_client_core::model::{Status, Visibility};
 
 use crate::router::{self, REPLY_HASH};
 use crate::routes::compose::inline::{InlineComposer, focus_composer};
@@ -23,6 +23,11 @@ fn reply_has_focus(selector: &str) -> bool {
 /// Writes a reply, and hands the posts back to the thread that is already on screen.
 #[component]
 pub(crate) fn ReplyComposer(parent: String, replies: RwSignal<Vec<Status>>) -> impl IntoView {
+    let initial_visibility = crate::state::bridge::with_sdk(|sdk| {
+        sdk.read_status(&parent)
+            .map(|status| status.visibility)
+            .unwrap_or(Visibility::Public)
+    });
     let on_posted = Callback::new(move |posted: Vec<Status>| {
         replies.update(|replies| replies.extend(posted));
     });
@@ -72,6 +77,7 @@ pub(crate) fn ReplyComposer(parent: String, replies: RwSignal<Vec<Status>>) -> i
                 reply_to=Some(parent)
                 on_posted=Some(on_posted)
                 heading="Reply"
+                initial_visibility=Some(initial_visibility)
             />
         </div>
     }

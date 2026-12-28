@@ -15,12 +15,29 @@ use crate::state::bridge::actions;
 #[component]
 pub fn StatusMenu(
     shown: ReadSignal<Status>,
+    set_shown: WriteSignal<Status>,
     set_error: WriteSignal<Option<String>>,
 ) -> impl IntoView {
     let alive = Alive::new();
     let mine = move || {
         let status = shown.get();
         actions::viewer_id().is_some_and(|id| id == status.account.id)
+    };
+
+    let toggle_pin = move |on: bool| {
+        let status = shown.get_untracked();
+        spawn_local(async move {
+            match actions::pin(&status.id, on).await {
+                Ok(updated) => {
+                    let _ = set_shown.try_update(|held: &mut Status| {
+                        if held.id == updated.id {
+                            *held = updated.clone();
+                        }
+                    });
+                }
+                Err(message) => alive.if_alive(|| set_error.set(Some(message))),
+            }
+        });
     };
 
     let remove = move || {
@@ -43,15 +60,19 @@ pub fn StatusMenu(
     view! {
         <Show when=mine>
             {move || {
-                let id = shown.get().id;
+                let status = shown.get();
+                let id = status.id;
+                let pinned = status.pinned.unwrap_or(false);
                 let for_edit = id.clone();
                 view! {
                     <nodus_ui::status_menu::StatusMenu
                         id=id
+                        pinned=pinned
                         on_edit=Callback::new(move |()| {
                             router::navigate(Route::ComposeEdit(for_edit.clone()));
                         })
                         on_delete=Callback::new(move |()| remove())
+                        on_pin=Callback::new(move |on: bool| toggle_pin(on))
                     />
                 }
             }}

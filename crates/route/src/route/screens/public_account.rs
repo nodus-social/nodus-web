@@ -67,14 +67,47 @@ pub fn PublicAccountScreen(
             .map_or_else(|| id.clone(), |found| found.id),
     );
     let tab = RwSignal::new(Tab::from_profile_tab(initial_tab));
-    let post_filter = RwSignal::new(super::post_controls::PostFilter::All);
+    let post_filter = RwSignal::new(
+        if initial_tab == nodus_web::shared::router::ProfileTab::Media {
+            super::post_controls::PostFilter::MediaOnly
+        } else {
+            super::post_controls::PostFilter::All
+        },
+    );
     let post_sort = RwSignal::new(super::post_controls::PostSort::Newest);
     let post_query = Signal::derive(move || super::post_controls::ProfilePostQuery {
         filter: post_filter.get(),
         sort: post_sort.get(),
     });
-    let filtered_statuses = RwSignal::new(Vec::<Status>::new());
-    let filtered_cursor = RwSignal::new(None::<String>);
+    let initial_query = super::post_controls::ProfilePostQuery {
+        filter: post_filter.get_untracked(),
+        sort: post_sort.get_untracked(),
+    };
+    // A server-painted Media tab already fetched only_media statuses, and a cached
+    // Posts page may hold media rows: seed the filtered view from them (filtered locally
+    // when needed) so the first frame is not empty while the query page refreshes.
+    let initial_filtered = if initial_query.is_default() {
+        Vec::new()
+    } else {
+        initial_query.apply_local(statuses.get_untracked())
+    };
+    let initial_filtered_cursor = if initial_query.is_default() {
+        None
+    } else {
+        runtime
+            .get_value()
+            .public_account_meta(&host, &id)
+            .and_then(|meta| meta.next)
+            .or_else(|| {
+                statuses
+                    .get_untracked()
+                    .last()
+                    .map(|status| status.id.clone())
+            })
+    };
+    let filtered_statuses = RwSignal::new(initial_filtered);
+    let filtered_cursor = RwSignal::new(initial_filtered_cursor);
+    let filtered_query = RwSignal::new(initial_query);
     let filtered_loading = RwSignal::new(false);
     let filtered_seq = RwSignal::new(0_u64);
     let link_id = id.clone();
@@ -278,9 +311,24 @@ pub fn PublicAccountScreen(
             filtered_loading.set(false);
             return;
         }
-        filtered_statuses.set(Vec::new());
-        filtered_cursor.set(None);
+        if filtered_query.get_untracked() != query {
+            filtered_query.set(query);
+            filtered_statuses.set(Vec::new());
+            filtered_cursor.set(None);
+        }
         load_filtered_statuses.run((query, None, true));
+    });
+
+    // The Media tab and the Media only filter are two doors into the same query: using
+    // either follows the other, so the tab strip and filter bar never disagree.
+    Effect::new(move |_| {
+        let filter = post_filter.get();
+        let current = tab.get();
+        if filter == super::post_controls::PostFilter::MediaOnly && current == Tab::Posts {
+            tab.set(Tab::Media);
+        } else if filter != super::post_controls::PostFilter::MediaOnly && current == Tab::Media {
+            tab.set(Tab::Posts);
+        }
     });
 
     // The Posts tab pages by the last status it holds (or the filtered offset cursor):
@@ -339,7 +387,7 @@ pub fn PublicAccountScreen(
     let next = scroll::cursor_cell(older_cursor);
     let auto_more = runtime.get_value().infinite_more(
         Signal::derive(move || {
-            tab.get() == Tab::Posts
+            matches!(tab.get(), Tab::Posts | Tab::Media)
                 && (statuses_loaded.get() || !post_query.get().is_default())
                 && older_cursor.get().is_some()
                 && !older_pending.get()
@@ -429,7 +477,7 @@ pub fn PublicAccountScreen(
                 role="tablist"
                 aria-label="Profile sections"
             >
-                {[Tab::Posts, Tab::Followers, Tab::Following].into_iter().map(|which| {
+                {[Tab::Posts, Tab::Media, Tab::Followers, Tab::Following].into_iter().map(|which| {
                     let href = move || format!("{}{}", base_href.get(), which.suffix());
                     let is_active = move || tab.get() == which;
                     view! {
@@ -446,6 +494,15 @@ pub fn PublicAccountScreen(
                                     && !ev.shift_key()
                                     && !ev.alt_key()
                                 {
+                                    if which == Tab::Media {
+                                        post_filter
+                                            .set(super::post_controls::PostFilter::MediaOnly);
+                                    } else if which == Tab::Posts
+                                        && post_filter.get_untracked()
+                                            == super::post_controls::PostFilter::MediaOnly
+                                    {
+                                        post_filter.set(super::post_controls::PostFilter::All);
+                                    }
                                     tab.set(which);
                                 }
                             }
@@ -455,7 +512,7 @@ pub fn PublicAccountScreen(
                     }
                 }).collect_view()}
             </nav>
-            <Show when=move || tab.get() == Tab::Posts>
+            <Show when=move || matches!(tab.get(), Tab::Posts | Tab::Media)>
                 <div class="mt-2">
                     <super::post_controls::PostFilterBar
                         filter=post_filter
@@ -473,7 +530,7 @@ pub fn PublicAccountScreen(
         let sentinel = auto_more.clone();
         view! {
             <div>
-                {move || if tab.get() == Tab::Posts {
+                {move || if matches!(tab.get(), Tab::Posts | Tab::Media) {
                     let sentinel = sentinel.clone();
                     view! {
                         <Show when=move || {
@@ -657,7 +714,7 @@ pub fn PublicAccountScreen(
             )
         })
     });
-    let show_statuses = Signal::derive(move || tab.get() == Tab::Posts);
+    let show_statuses = Signal::derive(move || matches!(tab.get(), Tab::Posts | Tab::Media));
     let loading_profile = Signal::derive(move || !account_loaded.get());
 
     view! {

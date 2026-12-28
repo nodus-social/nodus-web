@@ -325,6 +325,16 @@ pub async fn bookmark(id: &str, on: bool) -> Result<Status, String> {
     }
 }
 
+/// Pins or unpins a status on the author's profile.
+pub async fn pin(id: &str, on: bool) -> Result<Status, String> {
+    let transport = transport()?;
+    if on {
+        call(transport.pin(id)).await
+    } else {
+        call(transport.unpin(id)).await
+    }
+}
+
 /// Deletes a status the signed-in account wrote.
 pub async fn delete_status(id: &str) -> Result<(), String> {
     call(transport()?.delete_status(id)).await

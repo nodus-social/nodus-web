@@ -153,7 +153,7 @@ pub(super) fn on_tab(
 
     // Initial load of the first 10 rows when a tab opens.
     Effect::new(move |_| match tab.get() {
-        Tab::Posts => {}
+        Tab::Posts | Tab::Media => {}
         Tab::Followers => {
             if followers.get_untracked().is_none() {
                 load_followers_page.run((None, true));

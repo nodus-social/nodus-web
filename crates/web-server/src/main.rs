@@ -717,17 +717,29 @@ async fn public_account(app: &Arc<App>, path: &str) -> Option<String> {
         Route::AccountTab { id: rest, tab } => (rest, tab),
         _ => return None,
     };
-    let (host, segment) = rest.split_once('/')?;
-    if !validate::host_valid(host) || !validate::id_valid(segment) {
+    let (host, segment) = match rest.split_once('/') {
+        Some((host, segment)) => (host.to_owned(), segment.to_owned()),
+        // A bare `/accounts/{id}{tab}` on an anonymous paint names this deployment's
+        // instance, the same host the bare profile redirect resolves against.
+        None if !rest.is_empty() => {
+            let host = std::env::var("NODUS_INSTANCE_HOST")
+                .ok()
+                .map(|host| host.trim().to_owned())
+                .filter(|host| !host.is_empty())?;
+            (host, rest.to_owned())
+        }
+        None => return None,
+    };
+    if !validate::host_valid(&host) || !validate::id_valid(&segment) {
         return None;
     }
-    let (id, account, statuses) = match read_account_direct(host, segment).await {
+    let (id, account, statuses) = match read_account_direct(&host, &segment, tab).await {
         Some(triple) => triple,
-        None => relayed_account(app, host, segment).await?,
+        None => relayed_account(app, &host, &segment, tab).await?,
     };
     Some(pages::render_public_account_tab(
         &app.bundle(),
-        host,
+        &host,
         &id,
         account,
         statuses,
@@ -738,12 +750,14 @@ async fn public_account(app: &Arc<App>, path: &str) -> Option<String> {
 async fn read_account_direct(
     host: &str,
     segment: &str,
+    tab: nodus_web::shared::router::ProfileTab,
 ) -> Option<(
     String,
     nodus_client_core::model::Account,
     Vec<nodus_client_core::model::Status>,
 )> {
     let by_id = crate::public_api::looks_like_id(segment);
+    let filter = pages::profile_tab_filter(tab);
     let client = match Client::new(host, "") {
         Ok(client) => client,
         Err(message) => {
@@ -755,10 +769,10 @@ async fn read_account_direct(
         capabilities::resolve_host(host).await.is_some() && capabilities::serves_pages(host);
     if hydrated {
         let page = if by_id {
-            client.profile_page(segment, PAGE).await
+            client.profile_page(segment, PAGE, filter).await
         } else {
             client
-                .profile_page_by_handle(&format!("{segment}@{host}"), PAGE)
+                .profile_page_by_handle(&format!("{segment}@{host}"), PAGE, filter)
                 .await
         };
         return match page {
@@ -783,7 +797,7 @@ async fn read_account_direct(
             return None;
         }
     };
-    let (statuses, _) = match client.account_statuses(&id, PAGE).await {
+    let (statuses, _) = match client.account_statuses(&id, PAGE, filter).await {
         Ok(page) => page,
         Err(message) => {
             tracing::warn!(%message, %host, %id, "public account posts could not be read");
@@ -843,6 +857,7 @@ async fn relayed_account(
     app: &Arc<App>,
     host: &str,
     segment: &str,
+    tab: nodus_web::shared::router::ProfileTab,
 ) -> Option<(
     String,
     nodus_client_core::model::Account,
@@ -857,12 +872,16 @@ async fn relayed_account(
         .await,
     )
     .await?;
+    let mut before = crate::public_api::Before::first();
+    if tab == nodus_web::shared::router::ProfileTab::Media {
+        before.only_media = Some(true);
+    }
     let statuses = relayed_json(
         crate::public_api::account_statuses(
             State(Arc::clone(app)),
             HeaderMap::new(),
             axum::extract::Path((host.to_owned(), segment.to_owned())),
-            axum::extract::Query(crate::public_api::Before::first()),
+            axum::extract::Query(before),
         )
         .await,
     )
@@ -902,9 +921,10 @@ fn canonical_path(path: &str, session_host: Option<&str>) -> Option<String> {
     Some(match (host, id) {
         (Some(host), Some("followers")) => format!("/accounts/{host}/{name}/followers"),
         (Some(host), Some("following")) => format!("/accounts/{host}/{name}/following"),
+        (Some(host), Some("media")) => format!("/accounts/{host}/{name}/media"),
         (Some(host), Some(id)) => format!("/status/{host}/{id}"),
         (Some(host), None) => format!("/accounts/{host}/{name}"),
-        (None, Some(seg)) if seg == "followers" || seg == "following" => {
+        (None, Some(seg)) if seg == "followers" || seg == "following" || seg == "media" => {
             let host = session_host
                 .map(str::trim)
                 .filter(|host| !host.is_empty())
@@ -954,6 +974,14 @@ mod canonical_tests {
         assert_eq!(
             canonical_path("/@ada@remote.test/123", Some("mine.test")).as_deref(),
             Some("/status/remote.test/123")
+        );
+        assert_eq!(
+            canonical_path("/@ada@remote.test/media", Some("mine.test")).as_deref(),
+            Some("/accounts/remote.test/ada/media")
+        );
+        assert_eq!(
+            canonical_path("/@ada/media", Some("mine.test")).as_deref(),
+            Some("/accounts/mine.test/ada/media")
         );
     }
 
@@ -1089,11 +1117,22 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
     );
     let path = canonical.as_deref().unwrap_or(address);
     let Some(session) = session else {
-        if let Some(id) = path.strip_prefix("/accounts/") {
-            if !id.contains('/') {
+        if let Some(rest) = path.strip_prefix("/accounts/") {
+            let rest = rest.trim_end_matches('/');
+            let bare = match rest.split_once('/') {
+                None => Some(rest),
+                Some((id, tab))
+                    if crate::public_api::looks_like_id(id)
+                        && nodus_web::shared::router::ProfileTab::from_segment(tab).is_some() =>
+                {
+                    Some(rest)
+                }
+                _ => None,
+            };
+            if let Some(rest) = bare {
                 if let Ok(host) = std::env::var("NODUS_INSTANCE_HOST") {
                     if !host.trim().is_empty() {
-                        return Redirect::to(&format!("/accounts/{}/{id}", host.trim()))
+                        return Redirect::to(&format!("/accounts/{}/{rest}", host.trim()))
                             .into_response();
                     }
                 }
@@ -1185,9 +1224,23 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
                     && validate::host_valid(host)
                     && validate::id_valid(segment)
                 {
-                    let triple = match read_account_direct(host, segment).await {
+                    let triple = match read_account_direct(
+                        host,
+                        segment,
+                        nodus_web::shared::router::ProfileTab::Posts,
+                    )
+                    .await
+                    {
                         Some(triple) => Some(triple),
-                        None => relayed_account(&app, host, segment).await,
+                        None => {
+                            relayed_account(
+                                &app,
+                                host,
+                                segment,
+                                nodus_web::shared::router::ProfileTab::Posts,
+                            )
+                            .await
+                        }
                     };
                     triple.map(|(_resolved_id, account, statuses)| {
                         pages::render_signed_in_remote_account(
@@ -1211,9 +1264,9 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
                     && validate::host_valid(host)
                     && validate::id_valid(segment)
                 {
-                    let triple = match read_account_direct(host, segment).await {
+                    let triple = match read_account_direct(host, segment, tab).await {
                         Some(triple) => Some(triple),
-                        None => relayed_account(&app, host, segment).await,
+                        None => relayed_account(&app, host, segment, tab).await,
                     };
                     triple.map(|(_resolved_id, account, statuses)| {
                         pages::render_signed_in_remote_account(

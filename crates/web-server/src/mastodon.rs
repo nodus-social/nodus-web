@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use nodus_client_core::LocalId;
 use nodus_client_core::actions::ScheduleActions;
 use nodus_client_core::model::{
-    Account, Context, Conversation, List, Notification, PageParams, Relationship, ScheduledStatus,
-    SearchResults, Status,
+    Account, Context, Conversation, List, Notification, PageParams, ProfilePostFilter,
+    ProfilePostQuery, Relationship, ScheduledStatus, SearchResults, Status,
 };
 use nodus_client_core::{Instance, InstanceApi};
 use nodus_client_sdk::reads::{Headless, Reads};
@@ -249,15 +249,21 @@ impl Client {
             .map_err(|error| error.to_string())
     }
 
-    /// One account's posts.
+    /// One account's posts, optionally narrowed by the profile filter (for example
+    /// `only_media` for the Media tab).
     pub async fn account_statuses(
         &self,
         id: &str,
         limit: u16,
+        filter: ProfilePostFilter,
     ) -> Result<(Vec<Status>, Option<String>), String> {
+        let query = ProfilePostQuery {
+            filter,
+            ..ProfilePostQuery::default()
+        };
         let page = self
             .instance
-            .account_statuses(&LocalId(id.to_owned()), PageParams::first(limit))
+            .account_statuses_query(&LocalId(id.to_owned()), &query, PageParams::first(limit))
             .await
             .map_err(|error| error.to_string())?;
         Ok((page.items, page.next_max_id))
@@ -285,8 +291,13 @@ impl Client {
     /// first page of its posts, the viewer's relationship, and the cursors. The shapes are
     /// the SDK's own models, so the screen painted here and the screen the browser paints
     /// read the same fields.
-    pub async fn profile_page(&self, id: &str, limit: u16) -> Result<ProfilePage, String> {
-        self.profile_page_at(id, limit).await
+    pub async fn profile_page(
+        &self,
+        id: &str,
+        limit: u16,
+        filter: ProfilePostFilter,
+    ) -> Result<ProfilePage, String> {
+        self.profile_page_at(id, limit, filter).await
     }
 
     /// A profile page addressed by `name@host`, resolved by the instance in the same
@@ -299,23 +310,32 @@ impl Client {
         &self,
         handle: &str,
         limit: u16,
+        filter: ProfilePostFilter,
     ) -> Result<ProfilePage, String> {
-        self.profile_page_at(handle, limit).await
+        self.profile_page_at(handle, limit, filter).await
     }
 
-    async fn profile_page_at(&self, reference: &str, limit: u16) -> Result<ProfilePage, String> {
+    async fn profile_page_at(
+        &self,
+        reference: &str,
+        limit: u16,
+        filter: ProfilePostFilter,
+    ) -> Result<ProfilePage, String> {
         // `reference` is one path segment, and `limit` is a query parameter: `url` pushes
         // each segment through `path_segments_mut().push`, which percent-encodes `?`, so a
         // query written into the path arrives as `/pages/profile/{id}%3Flimit=20` and the
         // instance answers 404. `page_url_segments` is the builder that keeps the two
         // apart and is what every other paginated read in the SDK uses.
-        let url = self
+        let mut url = self
             .instance
             .page_url_segments(
                 &["api", "v1", "pages", "profile", reference],
                 &PageParams::first(limit),
             )
             .map_err(|error| error.to_string())?;
+        if filter.only_media() {
+            url.query_pairs_mut().append_pair("only_media", "true");
+        }
         self.instance
             .fetch(self.instance.get(url))
             .await
@@ -600,10 +620,14 @@ mod tests {
                       Query(params): Query<BTreeMap<String, String>>| {
                     let recorder = Arc::clone(&recorder);
                     async move {
-                        recorder.lock().unwrap().push(format!(
+                        let mut recorded = format!(
                             "{reference}?limit={}",
                             params.get("limit").cloned().unwrap_or_default()
-                        ));
+                        );
+                        if let Some(only_media) = params.get("only_media") {
+                            recorded.push_str(&format!("&only_media={only_media}"));
+                        }
+                        recorder.lock().unwrap().push(recorded);
                         Json(serde_json::json!({
                             "account": { "id": reference, "acct": "grace" },
                             "statuses": [],
@@ -623,23 +647,33 @@ mod tests {
 
         let client = Client::for_test(&format!("http://{addr}"), "test-token");
         let by_id = client
-            .profile_page("01M7YZM0KN5V1STTJDR6D5EGAW", 20)
+            .profile_page("01M7YZM0KN5V1STTJDR6D5EGAW", 20, ProfilePostFilter::All)
             .await
             .unwrap();
         assert_eq!(by_id.account.id, "01M7YZM0KN5V1STTJDR6D5EGAW");
         assert_eq!(by_id.page.next.as_deref(), Some("01HZY9"));
         assert!(by_id.backfill_pending);
         let by_handle = client
-            .profile_page_by_handle("grace@nodus.test", 20)
+            .profile_page_by_handle("grace@nodus.test", 20, ProfilePostFilter::All)
             .await
             .unwrap();
         assert_eq!(by_handle.account.acct, "grace");
+        let media = client
+            .profile_page(
+                "01M7YZM0KN5V1STTJDR6D5EGAW",
+                20,
+                ProfilePostFilter::MediaOnly,
+            )
+            .await
+            .unwrap();
+        assert_eq!(media.account.id, "01M7YZM0KN5V1STTJDR6D5EGAW");
 
         assert_eq!(
             seen.lock().unwrap().clone(),
             vec![
                 "01M7YZM0KN5V1STTJDR6D5EGAW?limit=20".to_owned(),
                 "grace@nodus.test?limit=20".to_owned(),
+                "01M7YZM0KN5V1STTJDR6D5EGAW?limit=20&only_media=true".to_owned(),
             ]
         );
     }

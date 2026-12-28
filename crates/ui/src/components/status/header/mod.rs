@@ -44,6 +44,7 @@ pub fn StatusHeader(
     let still = crate::picture::avatar_still(&status.account.avatar);
     let shape = crate::picture::avatar_box(status.account.avatar_shape());
     let handle = display_handle(&status.account.acct);
+    let pinned = status.pinned == Some(true);
     // The paths also live in stored values, because four click handlers read them: a
     // `String` captured by value would make the first handler `FnOnce`, and a stored value
     // is `Copy`.
@@ -90,6 +91,9 @@ pub fn StatusHeader(
                 >
                     {handle}
                 </a>
+                {pinned.then(|| view! {
+                    <span class="badge badge-outline badge-xs" title="Pinned post">"Pinned"</span>
+                })}
             </div>
             <a
                 class="rounded-sm px-0.5 -mx-0.5 text-xs whitespace-nowrap opacity-50 hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"

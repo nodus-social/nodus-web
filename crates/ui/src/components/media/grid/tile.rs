@@ -65,6 +65,21 @@ pub(super) fn MediaTile(
     let placeholder = StoredValue::new(crate::blurhash::placeholder_style(
         media.blurhash.as_deref().unwrap_or_default(),
     ));
+    // A blurred tile paints only the veiled blurhash box until revealed, so the preview
+    // file is never fetched for content the reader has not asked to see.
+    let reserved_box = StoredValue::new(crate::media::box_style(&media));
+    let container_style = StoredValue::new({
+        let placeholder = placeholder.get_value();
+        if blurred {
+            if placeholder.is_empty() {
+                veil.to_owned()
+            } else {
+                format!("{placeholder} {veil}")
+            }
+        } else {
+            placeholder
+        }
+    });
     let (box_ratio, _) = signal(crate::media::style_for(media.meta_width, media.meta_height));
 
     view! {
@@ -89,27 +104,25 @@ pub(super) fn MediaTile(
                 >
                     <div
                         class="relative w-full overflow-hidden rounded-box bg-base-300"
-                        style=move || placeholder.get_value()
+                        style=move || container_style.get_value()
                     >
-                        <img
-                            class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
-                            style=move || {
-                                let ratio = box_ratio.get();
-                                if veil.is_empty() {
-                                    ratio
-                                } else {
-                                    format!("{ratio} {veil}")
-                                }
-                            }
-                            src=move || source.get()
-                            alt=move || description.get()
-                            title=move || description.get()
-                            width=move || width.get().map(|width| width.to_string())
-                            height=move || height.get().map(|height| height.to_string())
-                            loading="lazy"
-                            decoding="async"
-                            referrerpolicy="no-referrer"
-                        />
+                        <Show when=move || blurred>
+                            <div style=move || reserved_box.get_value()></div>
+                        </Show>
+                        <Show when=move || !blurred>
+                            <img
+                                class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
+                                style=move || box_ratio.get()
+                                src=move || source.get()
+                                alt=move || description.get()
+                                title=move || description.get()
+                                width=move || width.get().map(|width| width.to_string())
+                                height=move || height.get().map(|height| height.to_string())
+                                loading="lazy"
+                                decoding="async"
+                                referrerpolicy="no-referrer"
+                            />
+                        </Show>
                         <Show when=move || { overflow.get() > 0 }>
                             <OverflowBadge overflow=overflow/>
                         </Show>
@@ -119,26 +132,24 @@ pub(super) fn MediaTile(
             <Show when=move || is_image && !interactive>
                 <div
                     class="relative w-full overflow-hidden rounded-box bg-base-300"
-                    style=move || placeholder.get_value()
+                    style=move || container_style.get_value()
                 >
-                    <img
-                        class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
-                        style=move || {
-                            let ratio = box_ratio.get();
-                            if veil.is_empty() {
-                                ratio
-                            } else {
-                                format!("{ratio} {veil}")
-                            }
-                        }
-                        src=move || source.get()
-                        alt=move || description.get()
-                        width=move || width.get().map(|width| width.to_string())
-                        height=move || height.get().map(|height| height.to_string())
-                        loading="lazy"
-                        decoding="async"
-                        referrerpolicy="no-referrer"
-                    />
+                    <Show when=move || blurred>
+                        <div style=move || reserved_box.get_value()></div>
+                    </Show>
+                    <Show when=move || !blurred>
+                        <img
+                            class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
+                            style=move || box_ratio.get()
+                            src=move || source.get()
+                            alt=move || description.get()
+                            width=move || width.get().map(|width| width.to_string())
+                            height=move || height.get().map(|height| height.to_string())
+                            loading="lazy"
+                            decoding="async"
+                            referrerpolicy="no-referrer"
+                        />
+                    </Show>
                     <Show when=move || { overflow.get() > 0 }>
                         <OverflowBadge overflow=overflow/>
                     </Show>
@@ -177,7 +188,7 @@ pub(super) fn MediaTile(
                 >
                     <img
                         class="mx-auto block h-auto max-h-[50rem] w-full rounded-box bg-base-300 object-contain"
-                        style=move || format!("{} {}", box_ratio.get(), veil)
+                        style=move || format!("{} {} {}", box_ratio.get(), placeholder.get_value(), veil)
                         src=move || source.get()
                         alt=move || description.get()
                         width=move || width.get().map(|width| width.to_string())

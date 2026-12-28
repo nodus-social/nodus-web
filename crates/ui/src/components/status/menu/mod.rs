@@ -22,12 +22,18 @@ use crate::icons::Icon;
 pub fn StatusMenu(
     /// The status this menu belongs to.
     id: String,
+    /// Whether the status is already pinned to the author's profile.
+    #[prop(default = false)]
+    pinned: bool,
     /// Opens the editor inside the app. Absent where the anchor is the whole answer.
     #[prop(optional)]
     on_edit: Option<Callback<()>>,
     /// Deletes the status after the caller has confirmed. Absent where nothing can be deleted.
     #[prop(optional)]
     on_delete: Option<Callback<()>>,
+    /// Pins or unpins the status. `pinned` is the current state.
+    #[prop(optional)]
+    on_pin: Option<Callback<bool>>,
 ) -> impl IntoView {
     let disabled = on_delete.is_none();
     let details_ref = NodeRef::<leptos::html::Details>::new();
@@ -70,6 +76,20 @@ pub fn StatusMenu(
                     >
                         "Edit"
                     </a>
+                </li>
+                <li>
+                    <button
+                        type="button"
+                        aria-label=if pinned { "Unpin post" } else { "Pin post" }
+                        disabled=on_pin.is_none()
+                        on:click=move |_| {
+                            if let Some(on_pin) = on_pin {
+                                on_pin.run(!pinned);
+                            }
+                        }
+                    >
+                        {if pinned { "Unpin from profile" } else { "Pin to profile" }}
+                    </button>
                 </li>
                 <li>
                     <button

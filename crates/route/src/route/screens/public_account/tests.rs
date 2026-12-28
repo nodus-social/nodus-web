@@ -338,3 +338,41 @@ fn a_visitors_profile_never_asks_for_published_banners() {
         "a visitor's page must draw no published banners: {html}"
     );
 }
+
+#[test]
+fn a_visitor_media_tab_paints_only_posts_with_media() {
+    let mut media = visitor_status("91");
+    media.media_attachments = vec![nodus_client_core::model::MediaAttachment {
+        id: "m1".to_owned(),
+        kind: nodus_client_core::model::MediaKind::Image,
+        url: Some("https://files.test/full.png".to_owned()),
+        preview_url: Some("https://files.test/thumb.png".to_owned()),
+        description: None,
+        blurhash: None,
+        meta_width: None,
+        meta_height: None,
+        sensitive: false,
+        processing_state: None,
+        processing_progress: None,
+    }];
+    let mut runtime = VisitorRuntime::settled();
+    runtime.statuses = vec![media, visitor_status("92")];
+    let card: CardRenderer = Arc::new(|status: Status, _gallery| {
+        view! { <div data-card-status=status.id.clone()></div> }.into_any()
+    });
+    let html = Owner::new().with(|| {
+        PublicAccountScreen(PublicAccountScreenProps {
+            runtime: Arc::new(runtime),
+            host: "mastodon.test".to_owned(),
+            id: "7".to_owned(),
+            initial_tab: nodus_web::shared::router::ProfileTab::Media,
+            card,
+        })
+        .to_html()
+    });
+
+    assert!(html.contains(r#"data-card-status="91""#), "{html}");
+    assert!(!html.contains(r#"data-card-status="92""#), "{html}");
+    assert!(html.contains(r#"href="/@bob/media""#), "{html}");
+    assert!(html.contains("Media only"), "{html}");
+}

@@ -21,6 +21,13 @@ fn attachment(id: &str, kind: MediaKind, sensitive: bool) -> MediaAttachment {
     }
 }
 
+const BLURHASH: &str = "LEHV6nWB2yk8pyo0adR*.7kCMdnj";
+
+fn with_blurhash(mut media: MediaAttachment) -> MediaAttachment {
+    media.blurhash = Some(BLURHASH.to_owned());
+    media
+}
+
 fn images(count: usize) -> Vec<MediaAttachment> {
     (0..count)
         .map(|index| attachment(&format!("{index}"), MediaKind::Image, false))
@@ -135,6 +142,80 @@ fn hidden_media_is_veiled_and_a_revealed_attachment_stops_blurring() {
 
     let revealed = render(flagged, false, false, true);
     assert!(!revealed.contains("filter: blur(18px)"), "{revealed}");
+}
+
+#[test]
+fn blurhash_placeholders_paint_for_image_and_video_tiles() {
+    let image = with_blurhash(attachment("image", MediaKind::Image, false));
+    let video = with_blurhash(attachment("video", MediaKind::Video, false));
+    let gifv = with_blurhash(attachment("gifv", MediaKind::Gifv, false));
+
+    let html = render(vec![image, video.clone(), gifv], false, true, false);
+    assert_eq!(
+        html.matches("background-image: url(").count(),
+        3,
+        "image and both video poster tiles carry a blurhash: {html}"
+    );
+    assert_eq!(html.matches("background-size: cover").count(), 3, "{html}");
+    assert!(html.contains("data:image/png;base64,"), "{html}");
+
+    let passive = render(vec![video], false, false, false);
+    assert_eq!(
+        passive.matches("background-image: url(").count(),
+        1,
+        "a passive video tile keeps the blurhash behind its poster: {passive}"
+    );
+}
+
+#[test]
+fn hidden_media_paints_blurhash_placeholders_without_loading_image_previews() {
+    let image = with_blurhash(attachment("m1", MediaKind::Image, true));
+    let video = with_blurhash(attachment("v1", MediaKind::Video, true));
+
+    let html = render(vec![image.clone(), video], true, false, false);
+    assert!(html.contains("filter: blur(18px)"), "{html}");
+    assert_eq!(
+        html.matches("background-image: url(").count(),
+        2,
+        "hidden image and video tiles both keep their blurhash: {html}"
+    );
+    assert!(
+        !html.contains("https://files.test/m1-preview.bin"),
+        "a hidden image tile must not fetch its preview before reveal: {html}"
+    );
+    assert!(
+        !html.contains("https://files.test/m1.bin"),
+        "a hidden image tile must not fetch its original before reveal: {html}"
+    );
+
+    let unrevealed = render(vec![image], false, false, false);
+    assert!(unrevealed.contains("filter: blur(18px)"), "{unrevealed}");
+    assert_eq!(
+        unrevealed.matches("background-image: url(").count(),
+        1,
+        "{unrevealed}"
+    );
+    assert!(
+        !unrevealed.contains("https://files.test/m1-preview.bin"),
+        "an unrevealed sensitive image must not fetch its preview: {unrevealed}"
+    );
+
+    let revealed = render(
+        vec![with_blurhash(attachment("m1", MediaKind::Image, true))],
+        false,
+        false,
+        true,
+    );
+    assert!(
+        revealed.contains("src=\"https://files.test/m1-preview.bin\""),
+        "{revealed}"
+    );
+    assert!(!revealed.contains("filter: blur(18px)"), "{revealed}");
+    assert_eq!(
+        revealed.matches("background-image: url(").count(),
+        1,
+        "the revealed image keeps the blurhash behind its preview: {revealed}"
+    );
 }
 
 #[test]

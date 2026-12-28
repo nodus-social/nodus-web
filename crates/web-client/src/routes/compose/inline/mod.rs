@@ -79,9 +79,19 @@ pub fn InlineComposer(
     /// The line above the box; empty means "New post".
     #[prop(optional, into)]
     heading: String,
+    /// Starting visibility, e.g. a direct parent when replying to a DM.
+    #[prop(optional_no_strip)]
+    initial_visibility: Option<Visibility>,
 ) -> impl IntoView {
     let alive = Alive::new();
-    let draft = Draft::new(which, set_reload, reply_to, on_posted, alive);
+    let draft = Draft::new(
+        which,
+        set_reload,
+        reply_to,
+        on_posted,
+        initial_visibility.unwrap_or(Visibility::Public),
+        alive,
+    );
     {
         let alive = draft.alive;
         let limit = draft.limit;
@@ -553,11 +563,12 @@ impl Draft {
         set_reload: Option<WriteSignal<u32>>,
         reply_to: Option<String>,
         on_posted: Option<Callback<Vec<Status>>>,
+        initial_visibility: Visibility,
         alive: Alive,
     ) -> Self {
         Self {
             text: RwSignal::new(String::new()),
-            visibility: RwSignal::new(Visibility::Public),
+            visibility: RwSignal::new(initial_visibility),
             busy: RwSignal::new(false),
             error: RwSignal::new(None),
             notice: RwSignal::new(None),

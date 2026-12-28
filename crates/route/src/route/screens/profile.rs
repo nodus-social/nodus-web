@@ -130,6 +130,7 @@ pub fn ProfileScreen(
             >
                 {[
                     (nodus_web::shared::router::ProfileTab::Posts, "Posts"),
+                    (nodus_web::shared::router::ProfileTab::Media, "Media"),
                     (nodus_web::shared::router::ProfileTab::Followers, "Followers"),
                     (nodus_web::shared::router::ProfileTab::Following, "Following"),
                 ]
@@ -151,7 +152,12 @@ pub fn ProfileScreen(
                 })
                 .collect_view()}
             </nav>
-            {(initial_tab == nodus_web::shared::router::ProfileTab::Posts).then(|| view! {
+            {matches!(
+                initial_tab,
+                nodus_web::shared::router::ProfileTab::Posts
+                    | nodus_web::shared::router::ProfileTab::Media
+            )
+            .then(|| view! {
                 <div
                     class="mt-2 min-h-12 rounded-box border border-base-300 bg-base-100 p-2"
                     aria-hidden="true"

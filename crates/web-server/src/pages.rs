@@ -7,9 +7,10 @@
 use leptos::prelude::Owner;
 use std::sync::Arc;
 
+use nodus_client_core::model::ProfilePostFilter;
 use nodus_state::page::{PageEntry, PageItems, PageKind};
 use nodus_ui::session_style::SessionStyle;
-use nodus_web::shared::router::Route;
+use nodus_web::shared::router::{ProfileTab, Route};
 use nodus_web::shared::screens::{Screen, ScreenKind};
 
 use crate::mastodon::{Client, ProfilePage, StatusPage};
@@ -709,6 +710,7 @@ pub fn render_account_with_style(
         statuses,
         cursor,
         false,
+        ProfileTab::Posts,
         style,
     )
 }
@@ -728,6 +730,7 @@ pub(crate) fn render_account_page_with_style(
     statuses: &[nodus_client_core::model::Status],
     cursor: Option<&str>,
     backfill_pending: bool,
+    tab: ProfileTab,
     style: Option<&SessionStyle>,
 ) -> String {
     let mut account = account.clone();
@@ -740,8 +743,16 @@ pub(crate) fn render_account_page_with_style(
             status
         })
         .collect();
-    let path = format!("/accounts/{}", account.id);
+    let path = format!("/accounts/{}{}", account.id, tab.suffix());
     let title = format!("{} · {}", account.acct, reader.acct);
+    let route = if tab == ProfileTab::Posts {
+        Route::Account(account.id.clone())
+    } else {
+        Route::AccountTab {
+            id: account.id.clone(),
+            tab,
+        }
+    };
     // The account screen asks the runtime who is signed in to tell the reader's own profile
     // from somebody else's, so the paint carries the session's own account id.
     let runtime = StaticRuntime::profile_for(
@@ -754,7 +765,7 @@ pub(crate) fn render_account_page_with_style(
     let painted = painted_shell(reader, || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime,
-            route: Route::Account(account.id.clone()),
+            route,
             card: card(),
             header: None,
             banner: None,
@@ -1038,12 +1049,22 @@ pub(crate) trait EntityReads {
         &self,
         id: &str,
         limit: u16,
+        filter: ProfilePostFilter,
     ) -> Result<(Vec<nodus_client_core::model::Status>, Option<String>), String>;
     async fn status(&self, id: &str) -> Result<nodus_client_core::model::Status, String>;
     async fn context(&self, id: &str) -> Result<nodus_client_core::model::Context, String>;
-    async fn profile_page(&self, id: &str, limit: u16) -> Result<ProfilePage, String>;
-    async fn profile_page_by_handle(&self, handle: &str, limit: u16)
-    -> Result<ProfilePage, String>;
+    async fn profile_page(
+        &self,
+        id: &str,
+        limit: u16,
+        filter: ProfilePostFilter,
+    ) -> Result<ProfilePage, String>;
+    async fn profile_page_by_handle(
+        &self,
+        handle: &str,
+        limit: u16,
+        filter: ProfilePostFilter,
+    ) -> Result<ProfilePage, String>;
     async fn status_page(&self, id: &str) -> Result<StatusPage, String>;
 }
 
@@ -1060,8 +1081,9 @@ impl EntityReads for Client {
         &self,
         id: &str,
         limit: u16,
+        filter: ProfilePostFilter,
     ) -> Result<(Vec<nodus_client_core::model::Status>, Option<String>), String> {
-        Client::account_statuses(self, id, limit).await
+        Client::account_statuses(self, id, limit, filter).await
     }
 
     async fn status(&self, id: &str) -> Result<nodus_client_core::model::Status, String> {
@@ -1072,16 +1094,22 @@ impl EntityReads for Client {
         Client::context(self, id).await
     }
 
-    async fn profile_page(&self, id: &str, limit: u16) -> Result<ProfilePage, String> {
-        Client::profile_page(self, id, limit).await
+    async fn profile_page(
+        &self,
+        id: &str,
+        limit: u16,
+        filter: ProfilePostFilter,
+    ) -> Result<ProfilePage, String> {
+        Client::profile_page(self, id, limit, filter).await
     }
 
     async fn profile_page_by_handle(
         &self,
         handle: &str,
         limit: u16,
+        filter: ProfilePostFilter,
     ) -> Result<ProfilePage, String> {
-        Client::profile_page_by_handle(self, handle, limit).await
+        Client::profile_page_by_handle(self, handle, limit, filter).await
     }
 
     async fn status_page(&self, id: &str) -> Result<StatusPage, String> {
@@ -1149,23 +1177,22 @@ async fn read_entity_with<R: EntityReads>(
         // `/accounts/{host}/{name|id}` is the permanent address; `/accounts/{id}` is the
         // older one. The host has to be the reader's own instance, because `reads` speaks
         // for the session: another instance's profile is a public read, not this page.
-        let (host, segment) = rest
-            .split_once('/')
-            .map_or((None, rest), |(host, segment)| (Some(host), segment));
+        let (host, segment, tab) = parse_account_profile_path(rest)?;
         if let Some(host) = host
             && !without_port(host).eq_ignore_ascii_case(without_port(instance_host))
         {
             return None;
         }
+        let filter = profile_tab_filter(tab);
         let by_id = crate::public_api::looks_like_id(segment);
         if pages {
             // A handle is resolved by the instance inside the page read itself, so the
             // name never costs a second round trip. The id form is unchanged.
             let page = if by_id {
-                reads.profile_page(segment, PAGE).await
+                reads.profile_page(segment, PAGE, filter).await
             } else {
                 reads
-                    .profile_page_by_handle(&format!("{segment}@{instance_host}"), PAGE)
+                    .profile_page_by_handle(&format!("{segment}@{instance_host}"), PAGE, filter)
                     .await
             }
             .ok()?;
@@ -1178,6 +1205,7 @@ async fn read_entity_with<R: EntityReads>(
                 &page.statuses,
                 page.page.next.as_deref(),
                 page.backfill_pending,
+                tab,
                 style,
             ));
         }
@@ -1201,8 +1229,15 @@ async fn read_entity_with<R: EntityReads>(
                 })?
                 .id
         };
-        return read_entity_pre_pages(reads, assets, reader, staff, PrePages::Account(&id), style)
-            .await;
+        return read_entity_pre_pages(
+            reads,
+            assets,
+            reader,
+            staff,
+            PrePages::Account { id: &id, tab },
+            style,
+        )
+        .await;
     }
     let id = path.strip_prefix("/status/")?;
     if id.is_empty() || id.contains('/') {
@@ -1228,9 +1263,54 @@ async fn read_entity_with<R: EntityReads>(
     read_entity_pre_pages(reads, assets, reader, staff, PrePages::Status(id), style).await
 }
 
+/// Splits `/accounts/{rest}` into its optional host, account segment, and profile tab.
+///
+/// `/accounts/{id}/{tab}` and `/accounts/{host}/{name}/{tab}` carry the tab as a trailing
+/// segment; `/accounts/{host}/{name}` keeps both segments as host and handle even when the
+/// handle happens to spell a tab name.
+fn parse_account_profile_path(rest: &str) -> Option<(Option<&str>, &str, ProfileTab)> {
+    let rest = rest.trim_end_matches('/');
+    if rest.is_empty() {
+        return None;
+    }
+    let mut segments = rest.split('/');
+    let first = segments.next()?;
+    if first.is_empty() {
+        return None;
+    }
+    let second = segments.next();
+    let third = segments.next();
+    if segments.next().is_some() {
+        return None;
+    }
+    match (second, third) {
+        (None, _) => Some((None, first, ProfileTab::Posts)),
+        (Some(second), None) => {
+            if let Some(tab) = ProfileTab::from_segment(second) {
+                if crate::public_api::looks_like_id(first) {
+                    return Some((None, first, tab));
+                }
+            }
+            Some((Some(first), second, ProfileTab::Posts))
+        }
+        (Some(second), Some(third)) => {
+            let tab = ProfileTab::from_segment(third)?;
+            Some((Some(first), second, tab))
+        }
+    }
+}
+
+/// The post filter a profile tab asks the instance for (`only_media` on Media).
+pub(crate) fn profile_tab_filter(tab: ProfileTab) -> ProfilePostFilter {
+    match tab {
+        ProfileTab::Media => ProfilePostFilter::MediaOnly,
+        _ => ProfilePostFilter::All,
+    }
+}
+
 /// Which entity an instance without `pages` has to assemble.
 enum PrePages<'a> {
-    Account(&'a str),
+    Account { id: &'a str, tab: ProfileTab },
     Status(&'a str),
 }
 
@@ -1248,19 +1328,36 @@ async fn read_entity_pre_pages<R: EntityReads>(
     style: Option<&SessionStyle>,
 ) -> Option<String> {
     match entity {
-        PrePages::Account(id) => {
+        PrePages::Account { id, tab } => {
             let account = reads.account(id).await.ok()?;
-            let (statuses, cursor) = reads.account_statuses(id, PAGE).await.ok()?;
-            Some(render_account_with_style(
-                assets,
-                reader,
-                staff,
-                &account,
-                None,
-                &statuses,
-                cursor.as_deref(),
-                style,
-            ))
+            let filter = profile_tab_filter(tab);
+            let (statuses, cursor) = reads.account_statuses(id, PAGE, filter).await.ok()?;
+            let rendered = if tab == ProfileTab::Posts {
+                render_account_with_style(
+                    assets,
+                    reader,
+                    staff,
+                    &account,
+                    None,
+                    &statuses,
+                    cursor.as_deref(),
+                    style,
+                )
+            } else {
+                render_account_page_with_style(
+                    assets,
+                    reader,
+                    staff,
+                    &account,
+                    None,
+                    &statuses,
+                    cursor.as_deref(),
+                    false,
+                    tab,
+                    style,
+                )
+            };
+            Some(rendered)
         }
         PrePages::Status(id) => {
             let status = reads.status(id).await.ok()?;
@@ -2228,6 +2325,7 @@ pub fn render_unclaimed_with_style(
 #[cfg(test)]
 mod painting {
     use leptos::prelude::{ElementChild as _, Get as _};
+    use nodus_client_core::model::ProfilePostFilter;
 
     use super::painted;
 
@@ -2930,6 +3028,7 @@ mod painting {
         page_reads: std::cell::Cell<usize>,
         handle_reads: std::cell::Cell<usize>,
         handles: std::cell::RefCell<Vec<String>>,
+        filters: std::cell::RefCell<Vec<ProfilePostFilter>>,
         handle_error: Option<String>,
     }
 
@@ -2950,6 +3049,7 @@ mod painting {
                 page_reads: std::cell::Cell::new(0),
                 handle_reads: std::cell::Cell::new(0),
                 handles: std::cell::RefCell::new(Vec::new()),
+                filters: std::cell::RefCell::new(Vec::new()),
                 handle_error: None,
             }
         }
@@ -2962,10 +3062,21 @@ mod painting {
             self.calls.set(self.calls.get() + 1);
         }
 
-        fn page(&self) -> super::ProfilePage {
+        fn filtered_statuses(
+            &self,
+            filter: ProfilePostFilter,
+        ) -> Vec<nodus_client_core::model::Status> {
+            nodus_client_core::model::ProfilePostQuery {
+                filter,
+                ..nodus_client_core::model::ProfilePostQuery::default()
+            }
+            .apply_local(self.statuses.clone())
+        }
+
+        fn page(&self, filter: ProfilePostFilter) -> super::ProfilePage {
             super::ProfilePage {
                 account: self.account.clone(),
-                statuses: self.statuses.clone(),
+                statuses: self.filtered_statuses(filter),
                 relationship: self.relationship.clone(),
                 page: crate::mastodon::PageCursors {
                     next: Some("next-page".to_owned()),
@@ -2998,9 +3109,11 @@ mod painting {
             &self,
             _id: &str,
             _limit: u16,
+            filter: ProfilePostFilter,
         ) -> Result<(Vec<nodus_client_core::model::Status>, Option<String>), String> {
             self.hit();
-            Ok((self.statuses.clone(), None))
+            self.filters.borrow_mut().push(filter);
+            Ok((self.filtered_statuses(filter), None))
         }
 
         async fn status(&self, _id: &str) -> Result<nodus_client_core::model::Status, String> {
@@ -3016,24 +3129,32 @@ mod painting {
             Ok(self.context.clone())
         }
 
-        async fn profile_page(&self, _id: &str, _limit: u16) -> Result<super::ProfilePage, String> {
+        async fn profile_page(
+            &self,
+            _id: &str,
+            _limit: u16,
+            filter: ProfilePostFilter,
+        ) -> Result<super::ProfilePage, String> {
             self.hit();
             self.page_reads.set(self.page_reads.get() + 1);
-            Ok(self.page())
+            self.filters.borrow_mut().push(filter);
+            Ok(self.page(filter))
         }
 
         async fn profile_page_by_handle(
             &self,
             handle: &str,
             _limit: u16,
+            filter: ProfilePostFilter,
         ) -> Result<super::ProfilePage, String> {
             self.hit();
             self.handle_reads.set(self.handle_reads.get() + 1);
+            self.filters.borrow_mut().push(filter);
             self.handles.borrow_mut().push(handle.to_owned());
             if let Some(error) = &self.handle_error {
                 return Err(error.clone());
             }
-            Ok(self.page())
+            Ok(self.page(filter))
         }
 
         async fn status_page(&self, _id: &str) -> Result<super::StatusPage, String> {
@@ -3103,6 +3224,102 @@ mod painting {
             html.contains("\"backfill_pending\":true"),
             "the profile island carries the origin's pending state: {html}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_pages_media_tab_profile_reads_only_media_and_paints_the_media_tab() {
+        crate::capabilities::remember_for_test(
+            "pages.example",
+            nodus_ui::capabilities::Capabilities::from_published(&[
+                nodus_ui::capabilities::Feature::Pages.as_str().to_owned(),
+            ]),
+        );
+        let alice = test_account("1", "Alice Example", "Writer of things");
+        let mut media = test_status("10", "Media post body", &alice);
+        media.media_attachments = vec![nodus_client_core::model::MediaAttachment {
+            id: "m1".to_owned(),
+            kind: nodus_client_core::model::MediaKind::Image,
+            url: Some("https://files.test/full.png".to_owned()),
+            preview_url: Some("https://files.test/thumb.png".to_owned()),
+            description: None,
+            blurhash: None,
+            meta_width: None,
+            meta_height: None,
+            sensitive: false,
+            processing_state: None,
+            processing_progress: None,
+        }];
+        let plain = test_status("11", "Plain post body", &alice);
+        let reads = CountingReads::new(alice, vec![media, plain]);
+
+        let html = super::read_entity_with(
+            &reads,
+            &test_assets(),
+            &reader("viewer@pages.example"),
+            false,
+            "/accounts/1/media",
+            None,
+        )
+        .await
+        .expect("the pages media profile paints");
+
+        assert_eq!(reads.count(), 1, "one request for the media tab paint");
+        assert_eq!(
+            reads.filters.borrow().as_slice(),
+            &[ProfilePostFilter::MediaOnly],
+            "the Media tab asks the instance with only_media"
+        );
+        assert!(html.contains("Media post body"), "{html}");
+        assert!(!html.contains("Plain post body"), "{html}");
+        assert!(html.contains(">Media</a>"), "{html}");
+    }
+
+    #[tokio::test]
+    async fn a_pages_handle_media_tab_keeps_the_handle_and_reads_only_media() {
+        crate::capabilities::remember_for_test(
+            "pages.example",
+            nodus_ui::capabilities::Capabilities::from_published(&[
+                nodus_ui::capabilities::Feature::Pages.as_str().to_owned(),
+            ]),
+        );
+        let alice = test_account("1", "Alice Example", "Writer of things");
+        let mut first = test_status("10", "Media post body", &alice);
+        first.media_attachments = vec![nodus_client_core::model::MediaAttachment {
+            id: "m1".to_owned(),
+            kind: nodus_client_core::model::MediaKind::Image,
+            url: Some("https://files.test/full.png".to_owned()),
+            preview_url: Some("https://files.test/thumb.png".to_owned()),
+            description: None,
+            blurhash: None,
+            meta_width: None,
+            meta_height: None,
+            sensitive: false,
+            processing_state: None,
+            processing_progress: None,
+        }];
+        let reads = CountingReads::new(alice, vec![first]);
+
+        let html = super::read_entity_with(
+            &reads,
+            &test_assets(),
+            &reader("viewer@pages.example"),
+            false,
+            "/accounts/pages.example/alice/media",
+            None,
+        )
+        .await
+        .expect("the pages handle media profile paints");
+
+        assert_eq!(reads.count(), 1, "one request for a handle media paint");
+        assert_eq!(
+            reads.filters.borrow().as_slice(),
+            &[ProfilePostFilter::MediaOnly]
+        );
+        assert_eq!(
+            reads.handles.borrow().first().map(String::as_str),
+            Some("alice@pages.example")
+        );
+        assert!(html.contains("Media post body"), "{html}");
     }
 
     #[tokio::test]
@@ -3286,6 +3503,47 @@ mod painting {
         );
         assert!(html.contains("Alice Example"), "{html}");
         assert!(html.contains("First post body"), "{html}");
+    }
+
+    #[test]
+    fn a_public_media_tab_profile_paints_only_media_posts() {
+        let alice = test_account("1", "Alice Example", "Writer of things");
+        let mut media = test_status("10", "Media post body", &alice);
+        media.media_attachments = vec![nodus_client_core::model::MediaAttachment {
+            id: "m1".to_owned(),
+            kind: nodus_client_core::model::MediaKind::Image,
+            url: Some("https://files.test/full.png".to_owned()),
+            preview_url: Some("https://files.test/thumb.png".to_owned()),
+            description: None,
+            blurhash: None,
+            meta_width: None,
+            meta_height: None,
+            sensitive: false,
+            processing_state: None,
+            processing_progress: None,
+        }];
+        let plain = test_status("11", "Plain post body", &alice);
+        let mut alice = alice;
+        alice.acct = "alice@pages.example".to_owned();
+        let html = super::render_public_account_tab(
+            &test_assets(),
+            "pages.example",
+            "1",
+            alice,
+            vec![media, plain],
+            nodus_web::shared::router::ProfileTab::Media,
+        );
+        let body = html
+            .split("<script id=\"nodus-page\"")
+            .next()
+            .unwrap_or(&html);
+
+        assert!(body.contains("Media post body"), "{body}");
+        assert!(!body.contains("Plain post body"), "{body}");
+        assert!(
+            body.contains(r#"href="/@alice@pages.example/media""#),
+            "{body}"
+        );
     }
 
     #[test]

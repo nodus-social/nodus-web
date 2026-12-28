@@ -11,6 +11,10 @@ use crate::relative_age;
 use super::super::{Action, Runtime};
 
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the messages screen owns its load, read, mute and open-conversation handlers in one tree"
+)]
 pub fn MessagesScreen(runtime: Arc<dyn Runtime>) -> impl IntoView {
     let revision = runtime.revision();
     let initial = runtime.page(&PageKind::Conversations);
@@ -97,7 +101,13 @@ pub fn MessagesScreen(runtime: Arc<dyn Runtime>) -> impl IntoView {
             runtime.action(Action::MuteConversation { id, on }, done);
         }
     });
-    let on_open = read;
+    let on_open = {
+        let runtime = Arc::clone(&runtime);
+        Callback::new(move |id: String| {
+            read.run(id.clone());
+            runtime.navigate(format!("/status/{id}"));
+        })
+    };
     let on_more = Callback::new(move |after: String| load.run(Some(after)));
 
     view! {

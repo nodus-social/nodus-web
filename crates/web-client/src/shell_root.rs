@@ -47,14 +47,17 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
         );
         let viewer = viewer_id.as_deref();
         let mine = viewer.is_some_and(|v| v == initial.account.id);
+        let pinned = initial.pinned.unwrap_or(false);
         let menu_id = StoredValue::new(initial.id.clone());
         let menu: ChildrenFn = Arc::new(move || {
             view! {
                 <Show when=move || mine>
                     <nodus_ui::status_menu::StatusMenu
                         id=menu_id.get_value()
+                        pinned=pinned
                         on_edit=Callback::new(|()| ())
                         on_delete=Callback::new(|()| ())
+                        on_pin=Callback::new(|_| ())
                     />
                 </Show>
             }
