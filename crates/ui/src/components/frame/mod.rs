@@ -69,6 +69,7 @@ pub fn Frame(
     published: Option<Signal<Option<PublishedStyle>>>,
 ) -> impl IntoView {
     let inner = StoredValue::new(inner);
+    let right_extra = extra.clone();
     let active_style = Signal::derive(move || style.map(|s| s.get()).unwrap_or_default());
     let top_region = Signal::derive(move || active_style.get().top);
     let left_region = Signal::derive(move || active_style.get().left);
@@ -205,6 +206,7 @@ pub fn Frame(
                             style=active_style
                             editor=editor
                             sidebar=Some(Signal::derive(move || sidebar.get()))
+                            extra=right_extra.clone()
                         />
                     </Show>
                 </div>

@@ -440,3 +440,27 @@ fn profile_card_shows_badge_roles_and_escapes_them() {
     assert!(html.contains("&lt;b&gt;Host&lt;/b&gt;"), "{html}");
     assert!(!html.contains("Descriptive"), "{html}");
 }
+
+/// Moving the staff card to the right rail keeps both staff doors visible when `extra` is
+/// passed to `RightRail`.
+#[test]
+fn right_rail_draws_staff_doors_when_moved_there() {
+    let mut style = SessionStyle::default();
+    style.staff_rail = crate::session_style::ModuleRail::Right;
+    let extra = staff_doors(true, [true, true], true);
+    let html = Owner::new().with(|| {
+        view! {
+            <super::RightRail
+                active=Signal::derive(|| "/home".to_owned())
+                style=Signal::stored(style)
+                extra=Some(extra)
+            />
+        }
+        .to_html()
+    });
+    assert!(html.contains("Staff"), "{html}");
+    assert!(html.contains("Moderation"), "{html}");
+    assert!(html.contains("Administration"), "{html}");
+    assert!(html.contains("href=\"/moderation\""), "{html}");
+    assert!(html.contains("href=\"/admin\""), "{html}");
+}

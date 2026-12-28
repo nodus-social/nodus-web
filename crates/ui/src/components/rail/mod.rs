@@ -1346,6 +1346,9 @@ pub fn RightRail(
     /// server render that knew nothing has to offer.
     #[prop(optional_no_strip)]
     sidebar: Option<Signal<SidebarData>>,
+    /// Doors that only some readers have: the moderation and administration ones.
+    #[prop(optional_no_strip)]
+    extra: Option<ExtraDoors>,
 ) -> impl IntoView {
     let right_items = Memo::new(move |_| {
         style
@@ -1373,6 +1376,7 @@ pub fn RightRail(
             || staff_here.get()
             || editor.is_some_and(StyleEditor::is_active)
     });
+    let doors = StoredValue::new(extra);
 
     // A spacer keeps the reading column the same width whether or not the right rail has
     // content: without it the centre's flex-1 main grows into the empty space and every
@@ -1426,7 +1430,7 @@ pub fn RightRail(
                         }
                     />
                     <Show when=move || staff_here.get()>
-                        {door_card(None, editor)}
+                        {door_card(doors.get_value(), editor)}
                     </Show>
                     <Show when=move || editor.is_some_and(StyleEditor::is_active)>
                         <button
@@ -1506,8 +1510,8 @@ pub fn RailEntry(
                     {
                         return;
                     }
-                    event.prevent_default();
                     if let Some(on_click) = on_click {
+                        event.prevent_default();
                         on_click.run(());
                     }
                 }

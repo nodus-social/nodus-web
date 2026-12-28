@@ -130,19 +130,37 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     let style = RwSignal::new(seed.style.clone().unwrap_or_default());
     let profile = crate::app::rail_profile(seed.profile.clone());
 
-    Effect::new(move |_| signed_in.set(live_signed_in.get()));
-    Effect::new(move |_| path.set(route.get().path()));
-    Effect::new(move |_| sidebar.set(crate::state::bridge::sidebar::data()));
+    Effect::new(move |_| {
+        let next = live_signed_in.get();
+        if signed_in.get_untracked() != next {
+            signed_in.set(next);
+        }
+    });
+    Effect::new(move |_| {
+        let next = route.get().path();
+        if path.get_untracked() != next {
+            path.set(next);
+        }
+    });
+    Effect::new(move |_| {
+        let next = crate::state::bridge::sidebar::data();
+        if sidebar.get_untracked() != next {
+            sidebar.set(next);
+        }
+    });
     {
         let editing = crate::state::bridge::style::editing();
         let draft = crate::state::bridge::style::draft();
         let active = crate::state::bridge::style::active_style_signal();
         Effect::new(move |_| {
-            style.set(if editing.get() {
+            let next = if editing.get() {
                 draft.get()
             } else {
                 active.get()
-            });
+            };
+            if style.get_untracked() != next {
+                style.set(next);
+            }
         });
     }
 
@@ -250,7 +268,12 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
             ),
             eligible: eligible.get(),
         });
-        Effect::new(move |_| staff.set(live.get()));
+        Effect::new(move |_| {
+            let next = live.get();
+            if staff.get_untracked() != next {
+                staff.set(next);
+            }
+        });
     }
     let live_notices = Signal::derive(
         move || match crate::state::bridge::notifications::available().get() {
@@ -261,7 +284,12 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
             )),
         },
     );
-    Effect::new(move |_| notices.set(live_notices.get()));
+    Effect::new(move |_| {
+        let next = live_notices.get();
+        if notices.get_untracked() != next {
+            notices.set(next);
+        }
+    });
 
     // The lightbox and the phone bar are browser chrome, not part of the shell paint, so
     // they are mounted into `#app` after the adopted frame rather than into its hydrating

@@ -241,14 +241,14 @@ pub fn ShellPage(
     let style = style.or_else(|| seed.style.clone().map(Signal::stored));
     let profile = profile.or_else(|| seed.profile.clone().map(|card| Signal::stored(Some(card))));
     let staff = staff.unwrap_or_else(|| Signal::stored(seed.staff));
-    let moderation = Signal::derive(move || staff.get().moderation_door());
-    let administration = Signal::derive(move || staff.get().administration_door());
+    let moderation = Memo::new(move |_| staff.get().moderation_door());
+    let administration = Memo::new(move |_| staff.get().administration_door());
     // The card is handed both rows and the signal that decides whether the heading exists,
     // so an answer that flips after the mount hides the card without changing the nodes the
     // paint drew.
     let extra = Some(nodus_ui::ExtraDoors {
-        present: Signal::derive(move || moderation.get() || administration.get()),
-        rows: Arc::new(move || staff_doors(path, moderation, administration)),
+        present: Memo::new(move |_| moderation.get() || administration.get()).into(),
+        rows: Arc::new(move || staff_doors(path, moderation.into(), administration.into())),
     });
 
     // The editor and its callbacks are browser actions, but their presence is part of the
