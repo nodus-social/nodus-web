@@ -37,7 +37,7 @@ use std::cell::{Cell, RefCell};
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::{Callable, Callback};
 use nodus_client_core::model::Status;
-use nodus_client_sdk::Command;
+use nodus_client_sdk::{Command, StreamState};
 use nodus_mastodon::BrowserInstance;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -159,6 +159,7 @@ pub fn stop() {
             stream.close();
         }
     });
+    dispatch(Command::StreamChanged(StreamState::Disconnected));
 }
 
 /// Registers a listener for live `update` statuses; returns its token.
@@ -247,6 +248,12 @@ fn connect(key: &str, token: &str, generation: u64) {
     let opened = Closure::<dyn FnMut()>::new(move || {
         if current(generation) {
             ATTEMPT.set(0);
+            dispatch(Command::StreamChanged(StreamState::Connected));
+            if let Some(sdk) = super::handle() {
+                spawn_local(async move {
+                    let _ = sdk.flush_send_queue().await;
+                });
+            }
         }
     });
     source.set_onopen(Some(opened.as_ref().unchecked_ref()));
@@ -313,7 +320,11 @@ fn retry(generation: u64) {
             return;
         }
         let delay = backoff(ATTEMPT.get());
-        ATTEMPT.set(ATTEMPT.get().saturating_add(1));
+        let attempt = ATTEMPT.get().saturating_add(1);
+        ATTEMPT.set(attempt);
+        dispatch(Command::StreamChanged(StreamState::Reconnecting {
+            attempt,
+        }));
         TimeoutFuture::new(delay).await;
         if !current(generation) {
             return;

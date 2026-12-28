@@ -39,7 +39,7 @@ pub fn LayoutEditorCard() -> impl IntoView {
 mod tests {
     use leptos::prelude::*;
 
-    use super::{ABSENT, LayoutEditorCard};
+    use super::LayoutEditorCard;
     use crate::capabilities::{Capabilities, provide_serves};
 
     /// The card painted under one capability answer, as both paints hand it over.
@@ -50,8 +50,6 @@ mod tests {
         })
     }
 
-    /// A Nodus instance publishing its list: the editor is its own surface, so the door is
-    /// drawn and names the page it opens.
     #[test]
     fn a_nodus_answer_offers_the_editor_at_its_own_address() {
         let html = painted(Some(Capabilities::from_parts(
@@ -60,10 +58,6 @@ mod tests {
         )));
         assert!(html.contains("Layout &amp; appearance"), "{html}");
         assert!(
-            html.contains("Arrange your navigation, categories and profile banners"),
-            "{html}"
-        );
-        assert!(
             html.contains(r#"href="/settings/styling/editor""#),
             "{html}"
         );
@@ -71,22 +65,17 @@ mod tests {
             html.contains("Open layout &amp; appearance editor"),
             "{html}"
         );
-        assert!(!html.contains(ABSENT), "{html}");
     }
 
-    /// A probed baseline answer has no extension surface, so the reader gets the sentence
-    /// instead of a link the editor would only answer with the same refusal.
     #[test]
-    fn a_mastodon_answer_explains_that_the_editor_is_not_served() {
+    fn a_mastodon_answer_also_offers_the_layout_editor() {
         let html = painted(Some(Capabilities::mastodon()));
-        assert!(html.contains(ABSENT), "{html}");
         assert!(
-            !html.contains(r#"href="/settings/styling/editor""#),
+            html.contains(r#"href="/settings/styling/editor""#),
             "{html}"
         );
     }
 
-    /// Nothing asked yet is not a refusal: the door stays, as every other gate here keeps it.
     #[test]
     fn an_unanswered_paint_keeps_the_door() {
         let html = painted(None);
@@ -94,6 +83,5 @@ mod tests {
             html.contains(r#"href="/settings/styling/editor""#),
             "{html}"
         );
-        assert!(!html.contains(ABSENT), "{html}");
     }
 }

@@ -84,58 +84,22 @@ pub async fn refresh(which: Timeline, tag: Option<String>) -> Result<bool, Strin
     ensure_with(which, tag, None, 0).await
 }
 
-thread_local! {
-    /// The timelines a request is already on its way for.
-    ///
-    /// The alias `/home` redirects to `/`, and the redirect mounts the screen a second time
-    /// before the first answer arrives, so both ask for the same page and the reader pays
-    /// twice. Keyed by what the request names, not by the request's parameters: the same
-    /// timeline at a different cursor is a different page.
-    static IN_FLIGHT: std::cell::RefCell<std::collections::HashSet<(String, Option<String>)>> =
-        std::cell::RefCell::new(std::collections::HashSet::new());
-}
-
-/// A key that names this timeline and page, or `None` when the shape is malformed.
-fn claim_key(
-    which: &Timeline,
-    tag: Option<&str>,
-    cursor: Option<&str>,
-) -> (String, Option<String>) {
-    let name = match (which, tag) {
-        (Timeline::Tag, Some(tag)) => format!("tag:{tag}"),
-        (Timeline::Account(id), _) => format!("account:{id}"),
-        (Timeline::List(id), _) => format!("list:{id}"),
-        (Timeline::Tag | Timeline::Home | Timeline::Local | Timeline::Federated, _) => {
-            format!("{which:?}")
-        }
-    };
-    (name, cursor.map(ToOwned::to_owned))
-}
-
-/// Whether this call took the in-flight slot, or a request already holds it.
-fn claim(key: &(String, Option<String>)) -> bool {
-    IN_FLIGHT.with(|held| held.borrow_mut().insert(key.clone()))
-}
-
-fn release(key: &(String, Option<String>)) {
-    IN_FLIGHT.with(|held| {
-        held.borrow_mut().remove(key);
-    });
-}
-
 async fn ensure_with(
     which: Timeline,
     tag: Option<String>,
     cursor: Option<String>,
     ttl_ms: i64,
 ) -> Result<bool, String> {
-    let key = claim_key(&which, tag.as_deref(), cursor.as_deref());
-    if !claim(&key) {
-        return Ok(false);
+    let is_first_home = matches!(which, Timeline::Home) && cursor.is_none();
+    let loaded = ensure_requested(which, tag, cursor, ttl_ms).await?;
+    if loaded && is_first_home {
+        if let (Some(sdk), Some(host)) = (handle(), super::session_host()) {
+            wasm_bindgen_futures::spawn_local(async move {
+                let _ = sdk.cache_home_timeline(&host).await;
+            });
+        }
     }
-    let answer = ensure_requested(which, tag, cursor, ttl_ms).await;
-    release(&key);
-    answer
+    Ok(loaded)
 }
 
 /// The one implementation: `ttl_ms` of zero means "ask".
@@ -228,6 +192,7 @@ pub fn append_status(which: Timeline, tag: Option<String>, status: Status) {
         page: TimelinePage {
             status_ids: vec![id],
             max_id: cursor,
+            gaps: Vec::new(),
             fetched_at: Some(now),
         },
         append: true,
@@ -276,6 +241,7 @@ async fn ensure_account(
             let page = TimelinePage {
                 status_ids: items.iter().map(|status| status.id.clone()).collect(),
                 max_id: next_cursor,
+                gaps: Vec::new(),
                 fetched_at: Some(now),
             };
             super::dispatch(Command::TimelineLoaded {
@@ -300,6 +266,7 @@ async fn ensure_account(
         let page = TimelinePage {
             status_ids: combined.iter().map(|status| status.id.clone()).collect(),
             max_id: next_cursor,
+            gaps: Vec::new(),
             fetched_at: Some(now),
         };
         super::dispatch(Command::TimelineLoaded {

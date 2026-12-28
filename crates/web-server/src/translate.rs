@@ -738,10 +738,7 @@ fn is_sane_candidate(src: &str, cand: &str) -> bool {
             return false;
         }
     }
-    if words.windows(3).any(|w| w[0] == w[1] && w[1] == w[2]) {
-        return false;
-    }
-    true
+    !words.windows(3).any(|w| w[0] == w[1] && w[1] == w[2])
 }
 
 fn pick_best_candidate(src: &str, primary: &str, alts: &[String]) -> String {

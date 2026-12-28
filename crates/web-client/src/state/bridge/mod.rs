@@ -26,7 +26,7 @@ use std::rc::Rc;
 use leptos::prelude::*;
 use nodus_client_sdk::instance_api::Instance;
 use nodus_client_sdk::state::Session;
-use nodus_client_sdk::{Command, MemoryPersistence, Sdk, Subscription, SystemClock};
+use nodus_client_sdk::{Command, Sdk, Subscription, SystemClock};
 use nodus_discovery::BrowserDiscovery;
 use nodus_mastodon::BrowserInstance;
 use nodus_web::shared::account_state::{AccountKey, AccountMeta, AccountRegistry};
@@ -41,6 +41,7 @@ pub(crate) mod custom_emojis;
 pub mod media;
 pub mod migration;
 pub mod misskey;
+pub mod persistence;
 pub(crate) mod profile_banners;
 pub(crate) mod profile_media;
 pub mod provider;
@@ -376,7 +377,7 @@ pub use session::{
 ///
 /// The transports carry the token, so a session change rebuilds this value
 /// instead of swapping a token underneath it.
-pub type WebSdk = Sdk<BrowserInstance, BrowserDiscovery, MemoryPersistence, SystemClock>;
+pub type WebSdk = Sdk<BrowserInstance, BrowserDiscovery, persistence::WebPersistence, SystemClock>;
 
 /// The error type [`WebSdk`] produces, for the one branch that inspects a variant.
 type WebSdkError =
@@ -607,7 +608,7 @@ fn build_live(instance: &Instance, token: &str) -> Result<Live, String> {
     let sdk = Rc::new(Sdk::new(
         transport.clone(),
         BrowserDiscovery::new(base, instance.base.host_str().unwrap_or_default(), token),
-        MemoryPersistence::new(),
+        persistence::web_persistence(),
         SystemClock,
     ));
 
@@ -624,6 +625,8 @@ fn build_live(instance: &Instance, token: &str) -> Result<Live, String> {
         // directory. Without this line the first visit to any of them loaded the data and
         // then never re-rendered: the screen showed its empty state until it was remounted.
         subscriptions.push(state.pages.subscribe(bump));
+        subscriptions.push(state.paginators.subscribe(bump));
+        subscriptions.push(state.send_queue.subscribe(bump));
         // Entities, for the same reason as pages: a status that arrives on the socket,
         // or is favourited in another tab, must repaint every screen showing it.
         subscriptions.push(state.statuses.subscribe(bump));
@@ -639,16 +642,21 @@ fn build_live(instance: &Instance, token: &str) -> Result<Live, String> {
     // Every socket frame is applied by the SDK before a view sees it: an event that
     // arrived on the wire has to land in the same store a page reads, or the screen
     // holding the status cannot repaint from it.
+    // Hold only a `WeakSdk` inside the long-lived JS stream sink so replacing or
+    // dropping the SDK cannot form an `Rc` cycle.
     let sink = wasm_bindgen::closure::Closure::<dyn FnMut(wasm_bindgen::JsValue)>::new({
-        let sdk = Rc::clone(&sdk);
+        let weak = Sdk::downgrade(&sdk);
         move |frame: wasm_bindgen::JsValue| {
-            if let Some(text) = frame.as_string() {
+            if let Some(text) = frame.as_string()
+                && let Some(sdk) = weak.upgrade()
+            {
                 sdk.apply_frame(&text);
             }
         }
     });
     let transport =
         transport.with_stream_sink(wasm_bindgen::JsCast::unchecked_into(sink.into_js_value()));
+    install_network_listeners();
 
     // Negotiate the protocol once per session. This is a question about the server,
     // not about a screen, so it must not be asked from a render: every view reads the
@@ -724,8 +732,63 @@ pub(super) fn register_background(account: accounts::Account, expected_sdk: &Rc<
     register_account(account, Some(expected_sdk), false);
 }
 
+fn install_network_listeners() {
+    thread_local! {
+        static INSTALLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if INSTALLED.replace(true) {
+        return;
+    }
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let on_online = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(|| {
+        if let Some(sdk) = handle() {
+            sdk.set_send_queue_paused(false);
+            wasm_bindgen_futures::spawn_local(async move {
+                let _ = sdk.flush_send_queue().await;
+            });
+        }
+    });
+    let on_offline = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(|| {
+        if let Some(sdk) = handle() {
+            sdk.set_send_queue_paused(true);
+        }
+    });
+    let _ = window.add_event_listener_with_callback(
+        "online",
+        wasm_bindgen::JsCast::unchecked_ref(on_online.as_ref()),
+    );
+    let _ = window.add_event_listener_with_callback(
+        "offline",
+        wasm_bindgen::JsCast::unchecked_ref(on_offline.as_ref()),
+    );
+    on_online.forget();
+    on_offline.forget();
+}
+
+fn is_browser_online() -> bool {
+    web_sys::window().is_none_or(|window| window.navigator().on_line())
+}
+
+fn warm_session_cache(host: String, sdk: Rc<WebSdk>) {
+    wasm_bindgen_futures::spawn_local(async move {
+        if !is_current_sdk(&sdk) {
+            return;
+        }
+        sdk.restore_home_timeline(&host).await;
+        let _ = sdk.restore_send_queue().await;
+        let online = is_browser_online();
+        sdk.set_send_queue_paused(!online);
+        if online && is_current_sdk(&sdk) {
+            let _ = sdk.flush_send_queue().await;
+        }
+    });
+}
+
 fn register_account(account: accounts::Account, expected_sdk: Option<&Rc<WebSdk>>, activate: bool) {
     let key = account.key();
+    let host = account.host.clone();
     let meta = meta_of(&account);
     REGISTRY.with_borrow_mut(|reg| {
         reg.register(meta, activate, |live| {
@@ -737,6 +800,9 @@ fn register_account(account: accounts::Account, expected_sdk: Option<&Rc<WebSdk>
     accounts::store(&list);
     if activate {
         accounts::set_active(Some(&key));
+        if let Some(sdk) = handle() {
+            warm_session_cache(host, sdk);
+        }
         revision().update(|generation| *generation += 1);
     }
 }
