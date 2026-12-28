@@ -104,6 +104,13 @@ pub async fn translate(
         return Json(cached).into_response();
     }
 
+    // Limit concurrent upstream LibreTranslate calls so auto-translating a full feed
+    // queues cleanly instead of overwhelming the 2-core translation container.
+    let _permit = translate_semaphore().acquire().await.ok();
+    if let Some(cached) = cache_get(&cache_key) {
+        return Json(cached).into_response();
+    }
+
     let Ok(endpoint) = std::env::var("NODUS_TRANSLATE_URL") else {
         return error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -262,7 +269,12 @@ fn error(status: StatusCode, message: &str) -> Response {
 }
 
 const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(3600);
-const CACHE_MAX_ENTRIES: usize = 1000;
+const CACHE_MAX_ENTRIES: usize = 2000;
+
+fn translate_semaphore() -> &'static tokio::sync::Semaphore {
+    static SEM: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SEM.get_or_init(|| tokio::sync::Semaphore::new(2))
+}
 
 fn translate_cache() -> &'static std::sync::Mutex<
     std::collections::HashMap<String, (std::time::Instant, TranslateResponse)>,
