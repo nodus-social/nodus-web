@@ -1,6 +1,7 @@
 use leptos::prelude::{Callback, Owner, RenderHtml as _, Set as _, Signal, signal};
 use nodus_client_core::model::{
-    Account, CustomEmoji, MediaAttachment, MediaKind, Mention, Status, Tag, Visibility,
+    Account, Attendance, CustomEmoji, MediaAttachment, MediaKind, Mention, Place, Status,
+    StatusEvent, Tag, Visibility,
 };
 
 use super::translate::{
@@ -70,6 +71,8 @@ fn sample_status(content: &str, emojis: Vec<CustomEmoji>) -> Status {
         card: None,
         reactions: Vec::new(),
         viewer_reaction: None,
+        place: None,
+        event: None,
     }
 }
 
@@ -93,6 +96,7 @@ fn painted_with_gallery(
             on_open_media: None,
             on_open_quote: None,
             on_vote: None,
+            on_attendance: None,
             interactive: false,
             revealed_init,
             target_language: target_language.to_owned(),
@@ -484,4 +488,82 @@ fn a_status_body_draws_its_preview_card_once() {
         "{rendered}"
     );
     assert!(rendered.contains("target=\"_blank\""), "{rendered}");
+}
+
+#[test]
+fn a_status_body_draws_place_name_coordinates_and_map_link() {
+    let mut status = sample_status("<p>at the venue</p>", Vec::new());
+    status.place = Some(Place {
+        name: "Rust Camp".to_owned(),
+        latitude: Some(59.9123),
+        longitude: Some(10.7522),
+        url: Some("https://example.test/rust-camp".to_owned()),
+    });
+
+    let rendered = painted(status, "en");
+    assert!(rendered.contains("Rust Camp"), "{rendered}");
+    assert!(rendered.contains("59.9123, 10.7522"), "{rendered}");
+    assert!(
+        rendered.contains("href=\"https://example.test/rust-camp\""),
+        "{rendered}"
+    );
+}
+
+#[test]
+fn a_place_without_a_url_links_to_a_map_search_from_its_coordinates() {
+    let mut status = sample_status("<p>at the venue</p>", Vec::new());
+    status.place = Some(Place {
+        name: "Rust Camp".to_owned(),
+        latitude: Some(59.9123),
+        longitude: Some(10.7522),
+        url: None,
+    });
+
+    let rendered = painted(status, "en");
+    assert!(
+        rendered.contains("https://www.openstreetmap.org/?mlat=59.9123&amp;mlon=10.7522"),
+        "{rendered}"
+    );
+}
+
+#[test]
+fn a_status_body_draws_event_times_counts_and_viewer_attendance() {
+    let mut status = sample_status("<p>party</p>", Vec::new());
+    status.event = Some(StatusEvent {
+        start_time: "2026-12-01T18:00:00Z".to_owned(),
+        end_time: Some("2026-12-01T21:00:00Z".to_owned()),
+        will_attend: 42,
+        might_attend: 17,
+        will_not_attend: 9,
+        viewer_attendance: Some(Attendance::MightAttend),
+    });
+
+    let rendered = painted(status, "en");
+    assert!(rendered.contains("2026-12-01T18:00:00Z"), "{rendered}");
+    assert!(rendered.contains("2026-12-01T21:00:00Z"), "{rendered}");
+    assert!(rendered.contains("Will attend"), "{rendered}");
+    assert!(rendered.contains("Might attend"), "{rendered}");
+    assert!(rendered.contains("Can’t attend"), "{rendered}");
+    assert!(rendered.contains(">42<"), "{rendered}");
+    assert!(rendered.contains(">17<"), "{rendered}");
+    assert!(rendered.contains(">9<"), "{rendered}");
+    assert_eq!(
+        rendered.matches("aria-pressed=\"true\"").count(),
+        1,
+        "{rendered}"
+    );
+    assert_eq!(
+        rendered.matches("aria-pressed=\"false\"").count(),
+        2,
+        "{rendered}"
+    );
+    assert!(rendered.contains("btn-primary"), "{rendered}");
+    assert!(rendered.contains("disabled"), "{rendered}");
+}
+
+#[test]
+fn a_plain_status_body_omits_place_and_event_blocks() {
+    let rendered = painted(sample_status("<p>plain</p>", Vec::new()), "en");
+    assert!(!rendered.contains("Will attend"), "{rendered}");
+    assert!(!rendered.contains("openstreetmap.org"), "{rendered}");
 }

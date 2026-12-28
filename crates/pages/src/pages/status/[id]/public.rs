@@ -171,6 +171,7 @@ fn ReadOnly(status: Status, age_of: Callback<String, String>) -> impl IntoView {
                     on_open_media: None,
                     on_open_quote: None,
                     on_vote: None,
+                    on_attendance: None,
                     interactive: false,
                     revealed_init: false,
                     target_language: "en".to_owned(),

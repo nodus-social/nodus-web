@@ -82,6 +82,8 @@ fn visitor_status(id: &str) -> Status {
         card: None,
         reactions: Vec::new(),
         viewer_reaction: None,
+        place: None,
+        event: None,
     }
 }
 

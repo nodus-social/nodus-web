@@ -72,6 +72,10 @@ pub trait ComposerRuntime: Send + Sync + 'static {
     fn on_toggle_schedule(&self) -> Option<Callback<()>> {
         None
     }
+    /// Toggles the place and event panel.
+    fn on_toggle_place_event(&self) -> Option<Callback<()>> {
+        None
+    }
     fn on_thread(&self) -> Option<Callback<()>> {
         None
     }
@@ -113,6 +117,9 @@ pub fn LiveComposer(
     /// The poll editor.
     #[prop(optional_no_strip)]
     poll: Option<ChildrenFn>,
+    /// The place and event panel.
+    #[prop(optional_no_strip)]
+    place_event: Option<ChildrenFn>,
     /// The attachment strip.
     #[prop(optional_no_strip)]
     attachments: Option<ChildrenFn>,
@@ -160,6 +167,7 @@ pub fn LiveComposer(
     let emoji_picker = StoredValue::new(emoji_picker);
     let schedule = StoredValue::new(schedule);
     let poll = StoredValue::new(poll);
+    let place_event = StoredValue::new(place_event);
     let attachments = StoredValue::new(attachments);
     let controls: ChildrenFn = Arc::new(move || {
         let runtime = Arc::clone(&runtime_controls);
@@ -178,6 +186,7 @@ pub fn LiveComposer(
                 on_add_media=runtime.on_add_media()
                 on_add_poll=runtime.on_add_poll()
                 on_toggle_schedule=runtime.on_toggle_schedule()
+                on_toggle_place_event=runtime.on_toggle_place_event()
                 on_thread=runtime.on_thread()
                 on_submit=runtime.on_submit()
                 language=language.with_value(std::clone::Clone::clone)
@@ -186,6 +195,8 @@ pub fn LiveComposer(
             />
 
             {poll.with_value(std::clone::Clone::clone).map(|poll| poll())}
+
+            {place_event.with_value(std::clone::Clone::clone).map(|panel| panel())}
 
             {attachments.with_value(std::clone::Clone::clone).map(|attachments| attachments())}
         }

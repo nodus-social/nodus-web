@@ -1303,6 +1303,8 @@ mod tests {
             card: None,
             reactions: Vec::new(),
             viewer_reaction: None,
+            place: None,
+            event: None,
         }
     }
 

@@ -15,9 +15,10 @@ use nodus_client_core::actions::{
     ScheduleActions, Search, SessionActions, SettingsActions, StatusActions, TagActions,
 };
 use nodus_client_core::model::{
-    Account, AuthSession, Context, Conversation, CustomEmoji, Draft, Filter, FilterDraft,
-    HistoryEntry, Language, List, LocalId, MediaAttachment, Poll, PollDraft, PreferenceRefusal,
-    Preferences, PreferencesPatch, ProfileUpdate, Relationship, SearchResults, Status, Tag,
+    Account, Attendance, AuthSession, Context, Conversation, CustomEmoji, Draft, EventDraft,
+    Filter, FilterDraft, HistoryEntry, Language, List, LocalId, MediaAttachment, Place, Poll,
+    PollDraft, PreferenceRefusal, Preferences, PreferencesPatch, ProfileUpdate, Relationship,
+    SearchResults, Status, Tag,
 };
 use nodus_client_sdk::protocol::Protocol;
 use nodus_protocol::BrowserInstance;
@@ -359,6 +360,10 @@ pub struct NewStatus {
     pub poll: Option<PollDraft>,
     /// The language the post is written in; `None` lets the instance guess.
     pub language: Option<String>,
+    /// Place metadata to attach, when the post names one.
+    pub place: Option<Place>,
+    /// Event metadata to attach, when the post plans one.
+    pub event: Option<EventDraft>,
 }
 
 impl NewStatus {
@@ -373,6 +378,8 @@ impl NewStatus {
             sensitive: false,
             poll: None,
             language: None,
+            place: None,
+            event: None,
         }
     }
 
@@ -398,6 +405,8 @@ impl NewStatus {
             sensitive: self.sensitive,
             poll: self.poll.clone(),
             language: self.language.clone(),
+            place: self.place.clone(),
+            event: self.event.clone(),
         }
     }
 }
@@ -527,6 +536,11 @@ pub async fn reject_follow_request(id: &str) -> Result<(), String> {
 /// Votes on a poll and returns the updated poll.
 pub async fn vote(poll_id: &str, choices: &[usize]) -> Result<Poll, String> {
     call(transport()?.vote(poll_id, choices)).await
+}
+
+/// Records the viewer's attendance answer and returns the updated status.
+pub async fn attend(id: &str, attendance: Attendance) -> Result<Status, String> {
+    call(transport()?.attend(id, attendance)).await
 }
 
 /// The edit history of a status, oldest first.

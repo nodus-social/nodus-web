@@ -12,19 +12,21 @@
 //! the theme can style its links without reaching the rest of the interface.
 
 use leptos::prelude::*;
-use nodus_client_core::model::{MediaAttachment, Status};
+use nodus_client_core::model::{Attendance, MediaAttachment, Status};
 
 use crate::media::{attachments_label, has_sensitive_media};
 use crate::media_grid::{GalleryMode, Picture};
 use crate::mfm;
 
 use self::permalink::StatusPermalink;
+use self::place_event::{EventBlock, EventBlockProps, PlaceBlock, PlaceBlockProps};
 use self::poll::{PollBlock, PollBlockProps};
 use self::translate::Translation;
 use super::preview::{PreviewCard, PreviewCardProps};
 use super::quote::{QuoteCard, QuoteCardProps};
 
 mod permalink;
+mod place_event;
 mod poll;
 pub mod translate;
 
@@ -57,6 +59,10 @@ pub fn StatusBody(
     /// all, and forwards its own `Option` unchanged rather than wrapping it.
     #[prop(optional_no_strip)]
     on_vote: Option<Callback<(String, Vec<usize>)>>,
+    /// Sends the viewer's attendance answer for an event status; absent where there is
+    /// nowhere to send it or the reader is not signed in.
+    #[prop(optional_no_strip)]
+    on_attendance: Option<Callback<(String, Attendance)>>,
     /// Whether media offers a player or a gallery; false for the server paint.
     #[prop(default = true)]
     interactive: bool,
@@ -210,6 +216,9 @@ pub fn StatusBody(
     });
     let poll = StoredValue::new(status.poll.clone());
     let preview_card = status.card.clone();
+    let place = status.place.clone();
+    let event = status.event.clone();
+    let event_status_id = status.id.clone();
 
     view! {
         <Show when=move || warned>
@@ -266,6 +275,16 @@ pub fn StatusBody(
         <StatusPermalink url=status.url.clone()/>
 
         {preview_card.map(|card| PreviewCard(PreviewCardProps { card }))}
+
+        {place.map(|place| PlaceBlock(PlaceBlockProps { place }))}
+
+        {event.map(|event| {
+            EventBlock(EventBlockProps {
+                status_id: event_status_id.clone(),
+                event,
+                on_attendance,
+            })
+        })}
 
         <Show when=move || opened()>
             <div node_ref=media_box>

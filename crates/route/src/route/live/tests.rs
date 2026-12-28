@@ -70,6 +70,8 @@ fn status(id: &str, author: &str, parent: Option<&str>) -> Status {
         card: None,
         reactions: Vec::new(),
         viewer_reaction: None,
+        place: None,
+        event: None,
     }
 }
 

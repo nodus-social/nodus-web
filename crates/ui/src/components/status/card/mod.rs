@@ -148,6 +148,7 @@ pub fn StatusCard(
                                 on_open_media,
                                 on_open_quote: None,
                                 on_vote,
+                                on_attendance: None,
                                 interactive,
                                 revealed_init,
                                 target_language: "en".to_owned(),

@@ -24,6 +24,7 @@ use crate::state::bridge::{actions, limits, timeline};
 mod bar;
 pub(crate) mod emoji;
 mod emoji_toggle;
+mod place_event;
 mod poll;
 mod schedule;
 
@@ -202,6 +203,28 @@ pub fn InlineComposer(
         })
     };
 
+    let place_event_panel: ChildrenFn = {
+        let open = draft.place_event_open;
+        let name = draft.place_name;
+        let latitude = draft.place_latitude;
+        let longitude = draft.place_longitude;
+        let start = draft.event_start;
+        let end = draft.event_end;
+        Arc::new(move || {
+            view! {
+                <place_event::PlaceEventPanel
+                    open=open
+                    name=name
+                    latitude=latitude
+                    longitude=longitude
+                    start=start
+                    end=end
+                />
+            }
+            .into_any()
+        })
+    };
+
     let attachment_strip: ChildrenFn = {
         let media = draft.media;
         let error = draft.error;
@@ -276,6 +299,9 @@ pub fn InlineComposer(
             toggle_schedule: Callback::new(move |()| {
                 schedule_open.update(|shown| *shown = !*shown);
             }),
+            toggle_place_event: Callback::new(move |()| {
+                draft.place_event_open.update(|open| *open = !*open);
+            }),
             thread: Callback::new(move |()| {
                 crate::routes::compose::handoff::put(
                     draft.text.get_untracked(),
@@ -299,6 +325,7 @@ pub fn InlineComposer(
             emoji_picker=Some(emoji_picker)
             schedule=Some(schedule_panel)
             poll=Some(poll_panel)
+            place_event=Some(place_event_panel)
             attachments=Some(attachment_strip)
         />
     }
@@ -330,6 +357,7 @@ struct Actions {
     add_media: Callback<()>,
     add_poll: Callback<()>,
     toggle_schedule: Callback<()>,
+    toggle_place_event: Callback<()>,
     thread: Callback<()>,
     submit: Callback<()>,
     resume: Callback<usize>,
@@ -387,6 +415,9 @@ impl ComposerRuntime for LiveRuntime {
     }
     fn on_toggle_schedule(&self) -> Option<Callback<()>> {
         Some(self.actions.toggle_schedule)
+    }
+    fn on_toggle_place_event(&self) -> Option<Callback<()>> {
+        Some(self.actions.toggle_place_event)
     }
     fn on_thread(&self) -> Option<Callback<()>> {
         Some(self.actions.thread)
@@ -541,6 +572,12 @@ struct Draft {
     expires_in: RwSignal<u32>,
     multiple: RwSignal<bool>,
     hide_totals: RwSignal<bool>,
+    place_event_open: RwSignal<bool>,
+    place_name: RwSignal<String>,
+    place_latitude: RwSignal<String>,
+    place_longitude: RwSignal<String>,
+    event_start: RwSignal<String>,
+    event_end: RwSignal<String>,
     /// Empty means "let the instance guess".
     language: RwSignal<String>,
     /// The instance's character limit, loaded after mount.
@@ -582,6 +619,12 @@ impl Draft {
             expires_in: RwSignal::new(nodus_pages::pages::compose::inline::poll::DEFAULT_DURATION),
             multiple: RwSignal::new(false),
             hide_totals: RwSignal::new(false),
+            place_event_open: RwSignal::new(false),
+            place_name: RwSignal::new(String::new()),
+            place_latitude: RwSignal::new(String::new()),
+            place_longitude: RwSignal::new(String::new()),
+            event_start: RwSignal::new(String::new()),
+            event_end: RwSignal::new(String::new()),
             language: RwSignal::new(String::new()),
             limit: RwSignal::new(LIMIT),
             emoji_query: RwSignal::new(None),
@@ -609,6 +652,12 @@ impl Draft {
             expires_in: self.expires_in,
             multiple: self.multiple,
             hide_totals: self.hide_totals,
+            place_event_open: self.place_event_open,
+            place_name: self.place_name,
+            place_latitude: self.place_latitude,
+            place_longitude: self.place_longitude,
+            event_start: self.event_start,
+            event_end: self.event_end,
             language: self.language,
             limit: self.limit,
             done: self.done,
@@ -636,6 +685,12 @@ struct Signals {
     expires_in: RwSignal<u32>,
     multiple: RwSignal<bool>,
     hide_totals: RwSignal<bool>,
+    place_event_open: RwSignal<bool>,
+    place_name: RwSignal<String>,
+    place_latitude: RwSignal<String>,
+    place_longitude: RwSignal<String>,
+    event_start: RwSignal<String>,
+    event_end: RwSignal<String>,
     language: RwSignal<String>,
     limit: RwSignal<usize>,
     done: RwSignal<Option<(Visibility, String)>>,
@@ -667,6 +722,28 @@ impl Signals {
             ));
             return;
         }
+        let place = match place_event::place_from_fields(
+            &self.place_name.get_untracked(),
+            &self.place_latitude.get_untracked(),
+            &self.place_longitude.get_untracked(),
+        ) {
+            Ok(place) => place,
+            Err(message) => {
+                self.error.set(Some(message));
+                return;
+            }
+        };
+        let event = match place_event::event_from_fields(
+            &self.event_start.get_untracked(),
+            &self.event_end.get_untracked(),
+            custom_time,
+        ) {
+            Ok(event) => event,
+            Err(message) => {
+                self.error.set(Some(message));
+                return;
+            }
+        };
         let media = self.media.get_untracked();
         if !has_content(&[body.as_str()], !media.is_empty(), poll.is_some()) {
             return;
@@ -682,6 +759,8 @@ impl Signals {
         status.reply_to = self.reply_to.map(|id| id.get_value());
         status.media_ids = media.iter().map(|item| item.id.clone()).collect();
         status.poll = poll;
+        status.place = place;
+        status.event = event;
         status.language = {
             let held = self.language.get_untracked();
             // Empty means the picker is on "instance default", which is the absence of the
@@ -717,6 +796,12 @@ impl Signals {
             custom_at: self.custom,
             poll_open: self.poll_open,
             options: self.options,
+            place_event_open: self.place_event_open,
+            place_name: self.place_name,
+            place_latitude: self.place_latitude,
+            place_longitude: self.place_longitude,
+            event_start: self.event_start,
+            event_end: self.event_end,
             alive: self.alive,
             which: self.which,
             set_reload: self.set_reload,
@@ -751,6 +836,12 @@ struct Snapshot {
     custom_at: RwSignal<String>,
     poll_open: RwSignal<bool>,
     options: RwSignal<Vec<String>>,
+    place_event_open: RwSignal<bool>,
+    place_name: RwSignal<String>,
+    place_latitude: RwSignal<String>,
+    place_longitude: RwSignal<String>,
+    event_start: RwSignal<String>,
+    event_end: RwSignal<String>,
     alive: Alive,
     which: Option<StoredValue<nodus_client_sdk::Timeline>>,
     set_reload: Option<WriteSignal<u32>>,
@@ -782,6 +873,12 @@ impl Snapshot {
         self.custom_at.set(String::new());
         self.poll_open.set(false);
         self.options.set(vec![String::new(), String::new()]);
+        self.place_event_open.set(false);
+        self.place_name.set(String::new());
+        self.place_latitude.set(String::new());
+        self.place_longitude.set(String::new());
+        self.event_start.set(String::new());
+        self.event_end.set(String::new());
         if let Some(which) = self.which {
             let _ = timeline::refresh(which.get_value(), None).await;
         }
@@ -806,6 +903,12 @@ impl Snapshot {
                 self.custom_at.set(String::new());
                 self.poll_open.set(false);
                 self.options.set(vec![String::new(), String::new()]);
+                self.place_event_open.set(false);
+                self.place_name.set(String::new());
+                self.place_latitude.set(String::new());
+                self.place_longitude.set(String::new());
+                self.event_start.set(String::new());
+                self.event_end.set(String::new());
                 if self.alive.is_alive() {
                     self.notice.set(Some(scheduled));
                     self.busy.set(false);

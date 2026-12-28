@@ -6,7 +6,7 @@
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use nodus_client_core::model::Status;
+use nodus_client_core::model::{Attendance, Status};
 use nodus_ui::media_grid::{GalleryMode, Picture};
 use nodus_ui::status_body::StatusBody as SharedBody;
 
@@ -35,6 +35,9 @@ pub fn StatusBody(
     let on_vote = Callback::new(move |(poll_id, choices): (String, Vec<usize>)| {
         vote(poll_id, choices, set_shown, set_error, alive);
     });
+    let on_attendance = Callback::new(move |(status_id, attendance): (String, Attendance)| {
+        attend(status_id, attendance, set_shown, set_error, alive);
+    });
     // Whether a veil starts open is a stored preference, so it is read once here and handed
     // to the shared body as its starting state.
     let revealed = sensitive::reveals_automatically();
@@ -44,6 +47,7 @@ pub fn StatusBody(
     // and answering it is not a tally, it is a monologue.
     let polls = feature("polls");
     let viewer = actions::viewer_id();
+    let signed_in = viewer.is_some();
 
     view! {
         // The body reads the whole status, so an answered verb — which replaces the card's
@@ -57,6 +61,7 @@ pub fn StatusBody(
                     on_open_media=on_open
                     on_open_quote=on_open_quote
                     on_vote=(polls.get() && !own).then_some(on_vote)
+                    on_attendance=signed_in.then_some(on_attendance)
                     revealed_init=revealed
                     gallery=gallery
                 />
@@ -70,6 +75,26 @@ pub fn StatusBody(
             </nodus_ui::Note>
         </Show>
     }
+}
+
+/// Sets the viewer's attendance answer and folds the updated status back into the card.
+///
+/// The attendance endpoint answers with the whole status, so replacing the card's copy
+/// keeps the counts and the highlighted button in step with the server.
+fn attend(
+    status_id: String,
+    attendance: Attendance,
+    set_shown: WriteSignal<Status>,
+    set_error: WriteSignal<Option<String>>,
+    alive: Alive,
+) {
+    set_error.set(None);
+    spawn_local(async move {
+        match actions::attend(&status_id, attendance).await {
+            Ok(updated) => alive.if_alive(|| set_shown.set(updated)),
+            Err(message) => alive.if_alive(|| set_error.set(Some(message))),
+        }
+    });
 }
 
 /// Sends the picked options and folds the updated poll back into the card.

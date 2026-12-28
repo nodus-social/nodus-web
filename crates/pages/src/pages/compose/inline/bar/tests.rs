@@ -22,6 +22,7 @@ fn render(text: &str, poll_ready: bool, media_ready: bool) -> String {
             media_ready: Signal::derive(move || media_ready),
             on_add_poll: None,
             on_toggle_schedule: None,
+            on_toggle_place_event: None,
             on_thread: None,
             on_submit: Some(Callback::new(|()| {})),
             language: None,

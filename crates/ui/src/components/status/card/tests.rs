@@ -86,6 +86,8 @@ fn status_with(content: &str, media: Vec<MediaAttachment>) -> Status {
         card: None,
         reactions: Vec::new(),
         viewer_reaction: None,
+        place: None,
+        event: None,
     }
 }
 

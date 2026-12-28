@@ -10,7 +10,9 @@
 use core::future::Future;
 
 use nodus_client_core::actions::StatusActions;
-use nodus_client_core::model::{Account, Draft, HistoryEntry, Page, PageParams, Poll, Status};
+use nodus_client_core::model::{
+    Account, Attendance, Draft, HistoryEntry, Page, PageParams, Poll, Status,
+};
 use nodus_client_core::rest::Transport;
 use nodus_client_core::{Error, InstanceApi, Result};
 
@@ -68,6 +70,10 @@ impl<T: Transport> StatusActions for MisskeyBridge<T> {
 
     fn vote(&self, _poll_id: &str, _choices: &[usize]) -> impl Future<Output = Result<Poll>> {
         core::future::ready(unsupported("voting"))
+    }
+
+    fn attend(&self, _id: &str, _attendance: Attendance) -> impl Future<Output = Result<Status>> {
+        core::future::ready(unsupported("event attendance"))
     }
 
     fn history(&self, _id: &str) -> impl Future<Output = Result<Vec<HistoryEntry>>> {

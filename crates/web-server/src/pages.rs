@@ -2894,6 +2894,8 @@ mod painting {
             card: None,
             reactions: Vec::new(),
             viewer_reaction: None,
+            place: None,
+            event: None,
         };
 
         let profile_html = super::render_account(
@@ -3020,6 +3022,8 @@ mod painting {
             card: None,
             reactions: Vec::new(),
             viewer_reaction: None,
+            place: None,
+            event: None,
         }
     }
 
@@ -4170,6 +4174,8 @@ mod painting {
             card: None,
             reactions: Vec::new(),
             viewer_reaction: None,
+            place: None,
+            event: None,
         };
         let context = nodus_client_core::model::Context::default();
 

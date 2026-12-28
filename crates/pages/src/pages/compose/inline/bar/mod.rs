@@ -59,6 +59,9 @@ pub fn ComposerBar(
     /// Toggles the schedule panel.
     #[prop(optional_no_strip)]
     on_toggle_schedule: Option<Callback<()>>,
+    /// Toggles the place and event panel.
+    #[prop(optional_no_strip)]
+    on_toggle_place_event: Option<Callback<()>>,
     /// Opens the visual thread editor, where a long draft can be split.
     #[prop(optional_no_strip)]
     on_thread: Option<Callback<()>>,
@@ -124,6 +127,19 @@ pub fn ComposerBar(
                 }
             >
                 "Poll"
+            </button>
+
+            <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                disabled=move || busy.get() || on_toggle_place_event.is_none()
+                on:click=move |_| {
+                    if let Some(on_toggle_place_event) = on_toggle_place_event {
+                        on_toggle_place_event.run(());
+                    }
+                }
+            >
+                "Place & event"
             </button>
 
             <VisibilityPicker visibility=visibility on_visibility=on_visibility/>

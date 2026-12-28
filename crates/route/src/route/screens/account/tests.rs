@@ -282,6 +282,8 @@ fn status_with_media(id: &str, with_media: bool) -> Status {
         card: None,
         reactions: Vec::new(),
         viewer_reaction: None,
+        place: None,
+        event: None,
     }
 }
 

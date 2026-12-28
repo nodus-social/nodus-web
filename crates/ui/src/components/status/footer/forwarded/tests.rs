@@ -68,6 +68,8 @@ fn status_with_reactions(reactions: Vec<ReactionCount>) -> Status {
         card: None,
         reactions,
         viewer_reaction: None,
+        place: None,
+        event: None,
     }
 }
 
