@@ -564,8 +564,24 @@ async fn index(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
 /// fetch anyway; every other path keeps the chrome, which is also the fallback when a
 /// read fails. `Caddy` answers assets from disk, so anything with a file extension reaching
 /// here is genuinely missing.
+/// Whether the request comes from Discord's crawler, which can render a component embed.
+fn is_discordbot(headers: &HeaderMap) -> bool {
+    header_value(headers, "user-agent")
+        .is_some_and(|agent| agent.to_ascii_lowercase().contains("discordbot"))
+}
+
 /// A shared link without a cookie: read the post and its thread from its own host.
+#[cfg(test)]
 async fn public_thread(app: &Arc<App>, path: &str, explicit: bool) -> Option<String> {
+    public_thread_with_agent(app, path, explicit, false).await
+}
+
+async fn public_thread_with_agent(
+    app: &Arc<App>,
+    path: &str,
+    explicit: bool,
+    discordbot: bool,
+) -> Option<String> {
     let Route::Thread { host, id } = Route::from_path(path) else {
         return None;
     };
@@ -576,23 +592,74 @@ async fn public_thread(app: &Arc<App>, path: &str, explicit: bool) -> Option<Str
         Some(pair) => pair,
         None => relayed_thread(app, &host, &id).await?,
     };
-    if explicit {
-        return Some(pages::render_public_thread_explicit(
-            &app.bundle(),
+    let translation = if discordbot && !(status.sensitive && !explicit) {
+        discord_preview_translation(&status).await
+    } else {
+        None
+    };
+    let assets = app.bundle();
+    if translation.is_some() {
+        return Some(pages::render_public_thread_with_options(
+            &assets,
             None,
             &host,
             &id,
             status,
             context,
+            explicit,
+            translation.as_ref(),
+        ));
+    }
+    if explicit {
+        return Some(pages::render_public_thread_explicit(
+            &assets, None, &host, &id, status, context,
         ));
     }
     Some(pages::render_public_thread(
-        &app.bundle(),
-        &host,
-        &id,
-        status,
-        context,
+        &assets, &host, &id, status, context,
     ))
+}
+
+/// Translate a public post for a Discord link preview when translation is configured.
+///
+/// The target is English; a post already detected as English, or one with no text, needs
+/// no translation block. Any provider error simply omits the translation and keeps the
+/// original preview.
+async fn discord_preview_translation(
+    status: &nodus_client_core::model::Status,
+) -> Option<pages::DiscordTranslation> {
+    if !crate::translate::configured() || status.content.trim().is_empty() {
+        return None;
+    }
+    let spoiler =
+        (!status.spoiler_text.trim().is_empty()).then(|| status.spoiler_text.trim().to_owned());
+    let response = crate::translate::translate_preview(
+        &status.content,
+        spoiler.as_deref(),
+        status.language.as_deref(),
+        "en",
+    )
+    .await
+    .ok()?;
+    let source = response
+        .detected_language
+        .clone()
+        .or_else(|| status.language.clone())
+        .unwrap_or_else(|| "auto".to_owned());
+    let primary = source
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if primary == "en" {
+        return None;
+    }
+    Some(pages::DiscordTranslation {
+        content_html: response.content,
+        source,
+        target: "en".to_owned(),
+        provider: response.provider.to_owned(),
+    })
 }
 
 async fn read_thread_direct(
@@ -1037,7 +1104,9 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
                 .split('&')
                 .any(|pair| pair.eq_ignore_ascii_case("share=explicit") || pair == "explicit=1")
         });
-        if let Some(html) = public_thread(&app, path, explicit).await {
+        if let Some(html) =
+            public_thread_with_agent(&app, path, explicit, is_discordbot(&headers)).await
+        {
             return Html(html).into_response();
         }
         if let Some(html) = public_account(&app, path).await {

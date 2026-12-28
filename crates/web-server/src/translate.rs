@@ -96,42 +96,81 @@ struct CompiledFragment {
     segments: Vec<String>,
 }
 
+/// Whether this server has a translation provider configured for server-side previews.
+#[must_use]
+pub(crate) fn configured() -> bool {
+    std::env::var("NODUS_TRANSLATE_URL")
+        .ok()
+        .is_some_and(|endpoint| !endpoint.trim().is_empty())
+}
+
+/// Translate one status fragment for a public link preview, without the HTTP layer.
+///
+/// Errors are the same messages the public endpoint reports; a preview treats any error as
+/// "no translation available" and falls back to the original post.
+pub(crate) async fn translate_preview(
+    text: &str,
+    spoiler: Option<&str>,
+    source: Option<&str>,
+    target: &str,
+) -> Result<TranslateResponse, String> {
+    translate_request(text, spoiler, source, Some(target))
+        .await
+        .map_err(|(_, message)| message)
+}
+
 /// Translate one status fragment and its warning.
 pub async fn translate(
     State(_app): State<std::sync::Arc<App>>,
     Json(request): Json<TranslateRequest>,
 ) -> Response {
-    let text = request.text.trim();
+    match translate_request(
+        &request.text,
+        request.spoiler.as_deref(),
+        request.source.as_deref(),
+        request.target.as_deref(),
+    )
+    .await
+    {
+        Ok(body) => Json(body).into_response(),
+        Err((status, message)) => error(status, &message),
+    }
+}
+
+async fn translate_request(
+    raw_text: &str,
+    raw_spoiler: Option<&str>,
+    raw_source: Option<&str>,
+    raw_target: Option<&str>,
+) -> Result<TranslateResponse, (StatusCode, String)> {
+    let text = raw_text.trim();
     if text.is_empty() {
-        return error(StatusCode::BAD_REQUEST, "There is nothing to translate.");
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "There is nothing to translate.".to_owned(),
+        ));
     }
     if text.chars().count() > MAX_TEXT_CHARS {
-        return error(
+        return Err((
             StatusCode::PAYLOAD_TOO_LARGE,
-            "That post is too long to translate.",
-        );
+            "That post is too long to translate.".to_owned(),
+        ));
     }
-    let spoiler = request
-        .spoiler
-        .as_deref()
+    let spoiler = raw_spoiler
         .map(str::trim)
         .filter(|spoiler| !spoiler.is_empty());
     if let Some(spoiler) = spoiler
         && spoiler.chars().count() > MAX_SPOILER_CHARS
     {
-        return error(
+        return Err((
             StatusCode::PAYLOAD_TOO_LARGE,
-            "That content warning is too long to translate.",
-        );
+            "That content warning is too long to translate.".to_owned(),
+        ));
     }
-    let target = request
-        .target
-        .as_deref()
+    let target = raw_target
         .filter(|code| language_code(code))
         .unwrap_or("en");
-    let source = request
-        .source
-        .as_deref()
+    let source = raw_source
         .filter(|code| language_code(code))
         .unwrap_or("auto");
 
@@ -140,28 +179,28 @@ pub async fn translate(
         spoiler.unwrap_or_default()
     );
     if let Some(cached) = cache_get(&cache_key) {
-        return Json(cached).into_response();
+        return Ok(cached);
     }
 
     // Limit concurrent upstream LibreTranslate calls so auto-translating a full feed
     // queues cleanly instead of overwhelming the 2-core translation container.
     let _permit = translate_semaphore().acquire().await.ok();
     if let Some(cached) = cache_get(&cache_key) {
-        return Json(cached).into_response();
+        return Ok(cached);
     }
 
     let Ok(endpoint) = std::env::var("NODUS_TRANSLATE_URL") else {
-        return error(
+        return Err((
             StatusCode::SERVICE_UNAVAILABLE,
-            "Translation is not configured on this server.",
-        );
+            "Translation is not configured on this server.".to_owned(),
+        ));
     };
     let endpoint = endpoint.trim();
     if endpoint.is_empty() {
-        return error(
+        return Err((
             StatusCode::SERVICE_UNAVAILABLE,
-            "Translation is not configured on this server.",
-        );
+            "Translation is not configured on this server.".to_owned(),
+        ));
     }
 
     let client = match reqwest::Client::builder()
@@ -171,10 +210,10 @@ pub async fn translate(
         Ok(client) => client,
         Err(build_error) => {
             tracing::error!(error = %build_error, "could not build translation client");
-            return error(
+            return Err((
                 StatusCode::BAD_GATEWAY,
-                "The translation service is unavailable.",
-            );
+                "The translation service is unavailable.".to_owned(),
+            ));
         }
     };
 
@@ -211,7 +250,7 @@ pub async fn translate(
                     .or_else(|| (effective_source != "auto").then_some(effective_source.clone())),
             )
         }
-        Err(message) => return error(StatusCode::BAD_GATEWAY, &message),
+        Err(message) => return Err((StatusCode::BAD_GATEWAY, message)),
     };
 
     let spoiler = match spoiler {
@@ -233,7 +272,7 @@ pub async fn translate(
         provider: "libretranslate",
     };
     cache_put(cache_key, response_body.clone());
-    Json(response_body).into_response()
+    Ok(response_body)
 }
 
 async fn translate_fragment(

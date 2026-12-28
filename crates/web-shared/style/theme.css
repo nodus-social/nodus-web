@@ -252,6 +252,8 @@ body {
 .nodus-status-body {
   max-width: none;
   line-height: 1.55;
+  /* A pasted URL or unbroken word must wrap inside the card instead of widening the column. */
+  overflow-wrap: anywhere;
 }
 
 .nodus-status-body p {

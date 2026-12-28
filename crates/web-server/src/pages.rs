@@ -1497,7 +1497,7 @@ pub(crate) fn render_public_thread_with_web(
     status: nodus_client_core::model::Status,
     context: nodus_client_core::model::Context,
 ) -> String {
-    render_public_thread_with_options(assets, web_host, host, id, status, context, false)
+    render_public_thread_with_options(assets, web_host, host, id, status, context, false, None)
 }
 
 /// The public thread paint with an explicit shared-with-sensitive-media switch.
@@ -1509,11 +1509,15 @@ pub(crate) fn render_public_thread_explicit(
     status: nodus_client_core::model::Status,
     context: nodus_client_core::model::Context,
 ) -> String {
-    render_public_thread_with_options(assets, web_host, host, id, status, context, true)
+    render_public_thread_with_options(assets, web_host, host, id, status, context, true, None)
 }
 
 /// The public thread paint; `show_sensitive` lets an explicit share link advertise a
 /// sensitive post's text and media to link unfurlers.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one public thread paint needs the request facts, status/context, sensitivity and preview translation"
+)]
 pub(crate) fn render_public_thread_with_options(
     assets: &document::Assets,
     web_host: Option<&str>,
@@ -1522,6 +1526,7 @@ pub(crate) fn render_public_thread_with_options(
     mut status: nodus_client_core::model::Status,
     mut context: nodus_client_core::model::Context,
     show_sensitive: bool,
+    discord_translation: Option<&DiscordTranslation>,
 ) -> String {
     nodus_ui::html::sanitize_status(&mut status);
     for ancestor in &mut context.ancestors {
@@ -1587,33 +1592,55 @@ pub(crate) fn render_public_thread_with_options(
         .clone()
         .filter(|url| !url.trim().is_empty())
         .or_else(|| web_host.map(|host| format!("https://{}{path}", host.trim_end_matches('/'))));
-    let gallery_urls: Vec<String> = if sensitive_hidden {
-        Vec::new()
-    } else {
-        status
-            .media_attachments
-            .iter()
-            .filter_map(|media| match media.kind {
+    let mut gallery_urls: Vec<String> = Vec::new();
+    let mut gallery_descriptions: Vec<String> = Vec::new();
+    if !sensitive_hidden {
+        for media in &status.media_attachments {
+            if gallery_urls.len() >= 10 {
+                break;
+            }
+            let url = match media.kind {
                 nodus_client_core::model::MediaKind::Image => {
                     media.url.clone().or_else(|| media.preview_url.clone())
                 }
                 _ => media.preview_url.clone().or_else(|| media.url.clone()),
-            })
-            .filter(|url| !url.trim().is_empty() && url.len() <= 2048)
-            .take(10)
-            .collect()
+            };
+            if let Some(url) = url.filter(|url| !url.trim().is_empty() && url.len() <= 2048) {
+                gallery_urls.push(url);
+                gallery_descriptions.push(media.description.clone().unwrap_or_default());
+            }
+        }
+        if let Some(quote) = status.quote.as_deref()
+            && !quote.sensitive
+        {
+            for media in &quote.media_attachments {
+                if gallery_urls.len() >= 10 {
+                    break;
+                }
+                let url = match media.kind {
+                    nodus_client_core::model::MediaKind::Image => {
+                        media.url.clone().or_else(|| media.preview_url.clone())
+                    }
+                    _ => media.preview_url.clone().or_else(|| media.url.clone()),
+                };
+                if let Some(url) = url.filter(|url| !url.trim().is_empty() && url.len() <= 2048) {
+                    gallery_urls.push(url);
+                    gallery_descriptions.push(media.description.clone().unwrap_or_default());
+                }
+            }
+        }
+    }
+    let discord_component = if sensitive_hidden {
+        None
+    } else {
+        discord_post_component(
+            &status,
+            meta_url.as_deref(),
+            discord_translation,
+            &gallery_urls,
+            &gallery_descriptions,
+        )
     };
-    let discord_component = discord_gallery_component(
-        &meta_title,
-        &meta_description,
-        &gallery_urls,
-        status
-            .media_attachments
-            .iter()
-            .map(|media| media.description.clone().unwrap_or_default())
-            .collect::<Vec<_>>()
-            .as_slice(),
-    );
     let meta = document::SocialMeta {
         title: Some(meta_title),
         description: meta_description,
@@ -1688,61 +1715,292 @@ fn truncate_summary(text: &str, max: usize) -> String {
     cut
 }
 
-/// The Discord component-embed payload for a post with a media gallery.
+/// One translation rendered into a Discord link preview.
+#[derive(Debug, Clone)]
+pub(crate) struct DiscordTranslation {
+    /// Sanitised translated HTML, converted to plain text for the embed.
+    pub content_html: String,
+    /// Language the translation came from (detected or declared).
+    pub source: String,
+    /// Language the translation went to.
+    pub target: String,
+    /// Provider name, e.g. `libretranslate`.
+    pub provider: String,
+}
+
+/// Escapes Discord markdown so a post, name or translation cannot restructure the embed.
+fn discord_inline(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    for ch in text.chars() {
+        if matches!(ch, '\\' | '*' | '_' | '`' | '~' | '[' | ']') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// A plain http(s) URL Discord may fetch for a thumbnail or gallery item.
+fn discord_media_url(raw: &str) -> Option<&str> {
+    let url = raw.trim();
+    (!url.is_empty()
+        && url.len() <= 2048
+        && (url.starts_with("https://") || url.starts_with("http://"))
+        && !url.chars().any(|ch| ch.is_whitespace() || ch.is_control()))
+    .then_some(url)
+}
+
+/// A plain http(s) URL safe to put inside a Discord masked link.
+fn discord_link_url(raw: &str) -> Option<&str> {
+    let url = discord_media_url(raw)?;
+    (!url.contains([')', '(', '<', '>'])).then_some(url)
+}
+
+/// The clickable author line: `**[Name](post)**` with the handle under it, both linking to
+/// the post like a FixupX preview. The avatar rides beside the section when present.
+fn discord_author_line(account: &nodus_client_core::model::Account, url: Option<&str>) -> String {
+    let handle_acct = format!("@{}", account.acct.trim_start_matches('@'));
+    let display = if account.display_name.trim().is_empty() {
+        handle_acct.clone()
+    } else {
+        account.display_name.trim().to_owned()
+    };
+    let name = discord_inline(&display);
+    let handle = discord_inline(&handle_acct);
+    match url.and_then(discord_link_url) {
+        Some(url) => format!("**[{name}]({url})**\n-# [{handle}]({url})"),
+        None => format!("**{name}**\n-# {handle}"),
+    }
+}
+
+/// Prefixes every line of `text` with Discord's blockquote marker.
+fn discord_blockquote(text: &str) -> String {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    trimmed
+        .lines()
+        .map(|line| {
+            if line.trim().is_empty() {
+                ">".to_owned()
+            } else {
+                format!("> {line}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn language_label(code: &str) -> String {
+    let primary = code
+        .trim()
+        .to_ascii_lowercase()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    let name = match primary.as_str() {
+        "en" => "English",
+        "ja" => "Japanese",
+        "fr" => "French",
+        "de" => "German",
+        "es" => "Spanish",
+        "pt" => "Portuguese",
+        "it" => "Italian",
+        "nl" => "Dutch",
+        "pl" => "Polish",
+        "ru" => "Russian",
+        "uk" => "Ukrainian",
+        "ko" => "Korean",
+        "zh" => "Chinese",
+        "ar" | "am" => "Arabic",
+        "tr" => "Turkish",
+        "sv" => "Swedish",
+        "fi" => "Finnish",
+        "da" => "Danish",
+        "no" => "Norwegian",
+        "cs" => "Czech",
+        "el" => "Greek",
+        "he" | "iw" => "Hebrew",
+        "hi" => "Hindi",
+        "id" => "Indonesian",
+        "vi" => "Vietnamese",
+        "th" => "Thai",
+        _ => return code.trim().to_uppercase(),
+    };
+    name.to_owned()
+}
+
+fn provider_label(provider: &str) -> String {
+    match provider.trim().to_ascii_lowercase().as_str() {
+        "libretranslate" => "LibreTranslate".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn discord_quote_component(
+    quote: &nodus_client_core::model::Status,
+    quote_max: usize,
+) -> serde_json::Value {
+    let header = discord_author_line(&quote.account, quote.url.as_deref());
+    let mut content = header
+        .lines()
+        .map(|line| format!("> {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if quote.sensitive {
+        content.push_str("\n> -# Sensitive quoted post");
+    } else {
+        let body = truncate_summary(&discord_inline(&plain_summary(&quote.content)), quote_max);
+        if !body.is_empty() {
+            content.push_str(&format!("\n> \n> {body}"));
+        }
+    }
+    match discord_media_url(&quote.account.avatar) {
+        Some(avatar) => serde_json::json!({
+            "type": 9,
+            "components": [{"type": 10, "content": content}],
+            "accessory": {"type": 11, "media": {"url": avatar}}
+        }),
+        None => serde_json::json!({"type": 10, "content": content}),
+    }
+}
+
+/// The Discord component-embed payload for a post.
 ///
-/// Discord's Media Gallery component shows up to ten pictures; the container also carries
-/// the author/title line and a trimmed description. The whole document must stay under
-/// 3,000 bytes, so the description is shortened and then dropped, and items are dropped
-/// from the end, until it fits; with no pictures or no fit the payload is `None` and the
-/// Open Graph fallback answers.
-fn discord_gallery_component(
-    title: &str,
-    description: &str,
+/// Mirrors a FixupX-style preview: author section with avatar and clickable name pointing
+/// at the post, original text, an optional translation rendered as a blockquote with its
+/// source/target/provider line, an optional quoted post (author, avatar and text), and a
+/// Media Gallery for up to ten pictures from the post and its quote.
+///
+/// Discord caps the whole document at 3,000 bytes, so the builder degrades by shrinking
+/// the gallery first and then shortening text until it fits; when nothing fits the Open
+/// Graph fallback answers.
+fn discord_post_component(
+    status: &nodus_client_core::model::Status,
+    post_url: Option<&str>,
+    translation: Option<&DiscordTranslation>,
     gallery_urls: &[String],
     descriptions: &[String],
 ) -> Option<String> {
-    if gallery_urls.is_empty() {
-        return None;
-    }
-    let build = |heading: &str, note: &str, count: usize| -> Option<String> {
-        let mut components = vec![serde_json::json!({
-            "type": 10,
-            "content": if note.is_empty() { heading.to_owned() } else { format!("{heading}\n{note}") },
-        })];
-        let items: Vec<serde_json::Value> = gallery_urls
-            .iter()
-            .take(count)
-            .enumerate()
-            .map(|(index, url)| {
-                let alt = descriptions
-                    .get(index)
-                    .map(|text| text.trim())
-                    .filter(|text| !text.is_empty());
-                let mut item = serde_json::json!({"media": {"url": url}});
-                if let Some(alt) = alt {
-                    item["description"] = serde_json::json!(truncate_summary(alt, 120));
-                }
-                item
-            })
-            .collect();
-        components.push(serde_json::json!({"type": 12, "items": items}));
+    let avatar = discord_media_url(&status.account.avatar);
+    let author = discord_author_line(&status.account, post_url);
+    let body_text = plain_summary(&status.content);
+    let cw = status.spoiler_text.trim();
+    let translation_text = translation.map(|item| plain_summary(&item.content_html));
+    let translation_note = translation.map(|item| {
+        format!(
+            "-# Translated from {} to {} · {}",
+            language_label(&item.source),
+            language_label(&item.target),
+            provider_label(&item.provider)
+        )
+    });
+    let quote = status.quote.as_deref();
+
+    let build = |media_count: usize,
+                 body_max: usize,
+                 translation_max: usize,
+                 quote_max: usize,
+                 keep_quote: bool,
+                 keep_translation: bool|
+     -> Option<String> {
+        let mut components: Vec<serde_json::Value> = Vec::new();
+        if let Some(avatar) = avatar {
+            components.push(serde_json::json!({
+                "type": 9,
+                "components": [{"type": 10, "content": author}],
+                "accessory": {"type": 11, "media": {"url": avatar}}
+            }));
+        } else {
+            components.push(serde_json::json!({"type": 10, "content": author}));
+        }
+
+        let mut body = String::new();
+        if !cw.is_empty() {
+            body.push_str(&format!("-# CW: {}\n", discord_inline(cw)));
+        }
+        if !body_text.is_empty() {
+            body.push_str(&discord_inline(&truncate_summary(&body_text, body_max)));
+        }
+        if !body.is_empty() {
+            components.push(serde_json::json!({"type": 10, "content": body}));
+        }
+
+        if keep_translation
+            && let (Some(text), Some(note)) =
+                (translation_text.as_deref(), translation_note.as_deref())
+        {
+            let quoted =
+                discord_blockquote(&discord_inline(&truncate_summary(text, translation_max)));
+            if !quoted.is_empty() {
+                components.push(serde_json::json!({
+                    "type": 10,
+                    "content": format!("{note}\n{quoted}")
+                }));
+            }
+        }
+
+        if keep_quote && let Some(quote) = quote {
+            components.push(serde_json::json!({"type": 14, "spacing": 1}));
+            components.push(discord_quote_component(quote, quote_max));
+        }
+
+        if media_count > 0 && !gallery_urls.is_empty() {
+            let items: Vec<serde_json::Value> = gallery_urls
+                .iter()
+                .take(media_count)
+                .enumerate()
+                .map(|(index, url)| {
+                    let alt = descriptions
+                        .get(index)
+                        .map(|text| text.trim())
+                        .filter(|text| !text.is_empty());
+                    let mut item = serde_json::json!({"media": {"url": url}});
+                    if let Some(alt) = alt {
+                        item["description"] = serde_json::json!(truncate_summary(alt, 120));
+                    }
+                    item
+                })
+                .collect();
+            components.push(serde_json::json!({"type": 12, "items": items}));
+        }
+
         let value = serde_json::json!({
             "component": {"type": 17, "accent_color": 5_793_266, "components": components}
         });
         let text = serde_json::to_string(&value).ok()?;
         (text.len() <= 3000).then_some(text)
     };
-    let heading = format!(
-        "**{}**",
-        truncate_summary(title, 90).replace(['*', '_', '`', '~'], "")
-    );
-    let note = truncate_summary(description, 200);
+
     let count = gallery_urls.len();
-    build(&heading, &note, count)
-        .or_else(|| build(&heading, "", count))
-        .or_else(|| build(&heading, "", count.min(4)))
-        .or_else(|| build(&heading, "", count.min(2)))
-        .or_else(|| build(&heading, "", 1))
+    let attempts = [
+        (count, 280, 400, 240, true, true),
+        (count.min(4), 280, 400, 240, true, true),
+        (count.min(2), 200, 300, 180, true, true),
+        (1, 200, 300, 180, true, true),
+        (0, 200, 300, 180, true, true),
+        (0, 140, 220, 140, true, true),
+        (0, 100, 160, 100, true, true),
+        (0, 70, 120, 80, true, true),
+        (0, 60, 100, 60, true, true),
+        (0, 60, 100, 60, false, true),
+        (0, 60, 100, 60, true, false),
+        (0, 60, 0, 0, false, false),
+    ];
+    attempts.into_iter().find_map(
+        |(media, body, translation, quote, keep_quote, keep_translation)| {
+            build(
+                media,
+                body,
+                translation,
+                quote,
+                keep_quote,
+                keep_translation,
+            )
+        },
+    )
 }
 
 fn public_card_with_web(
@@ -3256,6 +3514,103 @@ mod painting {
             assert!(profile.contains(needle), "missing {needle}: {profile}");
         }
         assert!(!profile.contains("&amp;amp;"), "{profile}");
+    }
+
+    #[test]
+    fn a_discord_preview_carries_author_translation_and_quote() {
+        let mut alice = test_account("1", "Alice Example", "bio");
+        alice.acct = "alice@pages.example".to_owned();
+        alice.avatar = "https://cdn.test/alice.png".to_owned();
+        let mut status = test_status("10", "こんにちは", &alice);
+        status.url = Some("https://pages.example/@alice@pages.example/10".to_owned());
+        status.language = Some("ja".to_owned());
+
+        let mut bob = test_account("2", "Bob & Co", "bio");
+        bob.acct = "bob@remote.example".to_owned();
+        bob.avatar = "https://cdn.test/bob.png".to_owned();
+        let mut quote = test_status("119", "Quoted [text] *_*", &bob);
+        quote.url = Some("https://remote.example/@bob/119".to_owned());
+        status.quote = Some(Box::new(quote));
+
+        let translation = super::DiscordTranslation {
+            content_html: "<p>Hello there</p>".to_owned(),
+            source: "ja".to_owned(),
+            target: "en".to_owned(),
+            provider: "libretranslate".to_owned(),
+        };
+        let html = super::render_public_thread_with_options(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "10",
+            status,
+            nodus_client_core::model::Context::default(),
+            false,
+            Some(&translation),
+        );
+        let payload = html
+            .split_once("id=\"discord:component-embed\" type=\"application/json\">")
+            .expect("discord component embed")
+            .1
+            .split_once("</script>")
+            .expect("component script end")
+            .0;
+        let value: serde_json::Value =
+            serde_json::from_str(payload).expect("component json parses");
+        let components = value["component"]["components"]
+            .as_array()
+            .expect("component list");
+
+        assert_eq!(components[0]["type"], 9);
+        assert_eq!(
+            components[0]["accessory"]["media"]["url"],
+            "https://cdn.test/alice.png"
+        );
+        let author = components[0]["components"][0]["content"]
+            .as_str()
+            .expect("author text");
+        assert!(
+            author.contains("[Alice Example](https://pages.example/@alice@pages.example/10)"),
+            "display name links to the post: {author}"
+        );
+        assert!(
+            author
+                .contains("[@alice@pages.example](https://pages.example/@alice@pages.example/10)"),
+            "handle links to the post: {author}"
+        );
+
+        let translation_component = components
+            .iter()
+            .find(|component| {
+                component["content"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("Translated from Japanese to English"))
+            })
+            .expect("translation block");
+        let translation_text = translation_component["content"]
+            .as_str()
+            .expect("translation text");
+        assert!(
+            translation_text.contains("Translated from Japanese to English · LibreTranslate"),
+            "{translation_text}"
+        );
+        assert!(
+            translation_text.contains("> Hello there"),
+            "{translation_text}"
+        );
+
+        let quote_component = components
+            .iter()
+            .find(|component| component.to_string().contains("https://cdn.test/bob.png"))
+            .expect("quote component with avatar");
+        let quote_text = quote_component["components"][0]["content"]
+            .as_str()
+            .expect("quote text");
+        assert!(
+            quote_text.contains("[Bob & Co](https://remote.example/@bob/119)"),
+            "quote author links to the quoted post: {quote_text}"
+        );
+        assert!(quote_text.contains("Quoted"), "{quote_text}");
     }
 
     #[test]
