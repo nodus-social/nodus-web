@@ -167,9 +167,8 @@ fn a_card_with_on_open_wraps_the_body_as_a_link() {
         Some(Callback::new(|_| ())),
     );
 
-    assert!(html.contains("cursor-pointer"), "{html}");
-    assert!(html.contains("role=\"link\""), "{html}");
-    assert!(html.contains("tabindex=\"0\""), "{html}");
+    assert!(html.contains(r#"href="/@alice@example.org/10""#), "{html}");
+    assert!(html.contains(r#"aria-label="Open post""#), "{html}");
 }
 
 #[test]
