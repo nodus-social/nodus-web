@@ -25,7 +25,7 @@
   --nodus-radius: 0.5rem;
 
   /* Comfortable reading measure (60-75ch) and GNOME HIG spacing rhythm (6/12/18/24px). */
-  --nodus-measure: 68ch;
+  --nodus-measure: 78ch;
   --nodus-space-1: 0.375rem;
   --nodus-space-2: 0.75rem;
   --nodus-space-3: 1.125rem;

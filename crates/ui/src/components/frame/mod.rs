@@ -81,11 +81,11 @@ pub fn Frame(
     // the side banners take the leftover gutter, so a picture reaches the window edge
     // instead of sitting in a fixed strip beside an empty gap. Below `xl` it is one column,
     // exactly as the frame was before the banners became columns.
-    let page_class = "grid w-full grid-cols-1 px-2 py-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,72rem)_minmax(0,1fr)] xl:px-0";
+    let page_class = "grid w-full grid-cols-1 px-2 py-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,84rem)_minmax(0,1fr)] xl:px-0";
     // The centre is placed in the middle track explicitly: when one side has no banner its
     // `Show` paints nothing, and auto-placement would slide the page into the empty first
     // column. `px-2` lives here rather than on the grid so the banners reach the edge.
-    let centre_class = "mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-4 xl:col-start-2 xl:mx-0 xl:max-w-none xl:flex-row xl:px-2";
+    let centre_class = "mx-auto flex w-full min-w-0 max-w-7xl flex-col gap-4 xl:col-start-2 xl:mx-0 xl:max-w-none xl:flex-row xl:px-2";
     view! {
         <div
             class="relative min-h-screen bg-base-200 text-base-content"
@@ -442,7 +442,7 @@ mod tests {
             .to_html()
         });
 
-        assert!(html.contains("xl:grid-cols-[minmax(0,1fr)_minmax(0,72rem)_minmax(0,1fr)]"));
+        assert!(html.contains("xl:grid-cols-[minmax(0,1fr)_minmax(0,84rem)_minmax(0,1fr)]"));
         assert!(html.contains("xl:col-start-2"));
         assert!(html.contains("xl:col-start-1"));
     }
