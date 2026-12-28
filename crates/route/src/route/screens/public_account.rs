@@ -369,24 +369,94 @@ pub fn PublicAccountScreen(
                     // `acct`; qualify it with the host the page was read from, so the
                     // handle link names that account and not one with the same name here.
                     let row_host = host.clone();
-                    view! {
-                        <ul class="flex flex-col gap-2">
-                            {shown.into_iter().map(move |mut found| {
+                    let all_rows = StoredValue::new(
+                        shown
+                            .into_iter()
+                            .map(|mut found| {
                                 let acct = found.acct.trim_start_matches('@').to_owned();
                                 if !acct.contains('@') && !row_host.is_empty() {
                                     found.acct = format!("{acct}@{row_host}");
                                 }
-                                view! {
-                                    <AccountRow
-                                        note=found.note.clone()
-                                        account=found
-                                        on_open=Callback::new(move |path: String| {
-                                            runtime.get_value().navigate(path);
+                                found
+                            })
+                            .collect::<Vec<_>>(),
+                    );
+                    let (filter, set_filter) = signal(String::new());
+                    let (visible_limit, set_visible_limit) = signal(25usize);
+                    let placeholder = if is_followers {
+                        "Filter followers by name or @handle…"
+                    } else {
+                        "Filter following by name or @handle…"
+                    };
+                    let filtered = Memo::new(move |_| {
+                        let q = filter.get().trim().to_ascii_lowercase();
+                        all_rows.with_value(|rows| {
+                            if q.is_empty() {
+                                rows.clone()
+                            } else {
+                                rows.iter()
+                                    .filter(|a| {
+                                        a.acct.to_ascii_lowercase().contains(&q)
+                                            || a.display_name.to_ascii_lowercase().contains(&q)
+                                    })
+                                    .cloned()
+                                    .collect()
+                            }
+                        })
+                    });
+                    view! {
+                        <div class="flex flex-col gap-3">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <input
+                                    type="search"
+                                    class="input input-bordered input-sm flex-1 min-w-48"
+                                    placeholder=placeholder
+                                    aria-label=placeholder
+                                    prop:value=move || filter.get()
+                                    on:input=move |ev| {
+                                        set_filter.set(event_target_value(&ev));
+                                        set_visible_limit.set(25);
+                                    }
+                                />
+                                <span class="text-xs opacity-60">
+                                    {move || {
+                                        let total = filtered.with(Vec::len);
+                                        let shown_n = total.min(visible_limit.get());
+                                        format!("Showing {shown_n} of {total}")
+                                    }}
+                                </span>
+                            </div>
+                            <ul class="flex flex-col gap-2">
+                                {move || {
+                                    let limit = visible_limit.get();
+                                    filtered
+                                        .get()
+                                        .into_iter()
+                                        .take(limit)
+                                        .map(|found| {
+                                            view! {
+                                                <AccountRow
+                                                    note=found.note.clone()
+                                                    account=found
+                                                    on_open=Callback::new(move |path: String| {
+                                                        runtime.get_value().navigate(path);
+                                                    })
+                                                />
+                                            }
                                         })
-                                    />
-                                }
-                            }).collect_view()}
-                        </ul>
+                                        .collect_view()
+                                }}
+                            </ul>
+                            <Show when=move || (filtered.with(Vec::len) > visible_limit.get())>
+                                <button
+                                    type="button"
+                                    class="btn btn-outline btn-sm self-center"
+                                    on:click=move |_| set_visible_limit.update(|n| *n += 25)
+                                >
+                                    "Show more"
+                                </button>
+                            </Show>
+                        </div>
                     }.into_any()
                 }}
             </div>
