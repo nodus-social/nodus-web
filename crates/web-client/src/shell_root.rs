@@ -27,11 +27,13 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     let live_card: CardRenderer = Arc::new(|status, gallery| {
         view! { <crate::routes::status::StatusCard status gallery/> }.into_any()
     });
-    // During the initial hydration pass (`!ready.get()`), `ShellPage` hydrates the exact
-    // static `nodus_ui::status_card::StatusCard` tree that `nodus-server` painted. Once
+    // During the initial hydration pass (`!ready.get()`), `ShellPage` must hydrate the
+    // exact `nodus_ui::status_card::StatusCard` tree that `nodus-server`'s `rows::card`
+    // painted (including `before_verbs`/`after_verbs` and signed-in verb slots). Once
     // `ready` flips to `true` in the mount effect, `screens.draw(target)` takes over with
     // `live_card` (`crate::routes::status::StatusCard`).
-    let hydrate_card: CardRenderer = Arc::new(|status, gallery| {
+    let viewer_id = seed.profile.as_ref().map(|p| p.id.clone());
+    let hydrate_card: CardRenderer = Arc::new(move |status, gallery| {
         let initial = status.reblog.as_deref().unwrap_or(&status);
         let age = crate::routes::format::relative_time(&initial.created_at);
         let author_path = nodus_ui::links::account_path(&initial.account.acct);
@@ -40,15 +42,61 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
             &initial.id,
             initial.url.as_deref(),
         );
-        view! {
-            <nodus_ui::status_card::StatusCard
-                status=status
-                age=age
-                author_path=author_path
-                thread_path=thread_path
-                gallery=gallery
-            />
-        }
+        let viewer = viewer_id.as_deref();
+        let mine = viewer.is_some_and(|v| v == initial.account.id);
+        let menu_id = StoredValue::new(initial.id.clone());
+        let menu: ChildrenFn = Arc::new(move || {
+            view! {
+                <Show when=move || mine>
+                    <nodus_ui::status_menu::StatusMenu
+                        id=menu_id.get_value()
+                        on_edit=Callback::new(|()| ())
+                        on_delete=Callback::new(|()| ())
+                    />
+                </Show>
+            }
+            .into_any()
+        });
+        let share: ChildrenFn = Arc::new(|| {
+            view! {
+                <nodus_ui::status_share::ShareButton
+                    copied=Signal::derive(|| false)
+                    on_copy=Callback::new(|()| ())
+                />
+            }
+            .into_any()
+        });
+        let before_verbs = viewer.map(|_| menu);
+        let after_verbs = viewer.map(|_| share);
+        let signed_in = viewer.is_some().then_some(nodus_route::route::noop());
+        let on_open = viewer.map(|_| nodus_route::route::noop());
+
+        nodus_ui::status_card::StatusCard(nodus_ui::status_card::StatusCardProps {
+            status,
+            age,
+            author_path,
+            thread_path,
+            on_navigate: Some(nodus_route::route::noop()),
+            on_open,
+            on_boost: signed_in,
+            on_favourite: signed_in,
+            on_bookmark: signed_in,
+            on_reply: Some(nodus_route::route::noop()),
+            before_verbs,
+            after_verbs,
+            on_open_media: Some(nodus_route::route::noop()),
+            on_vote: Some(nodus_route::route::noop()),
+            interactive: true,
+            revealed_init: false,
+            body: None,
+            extra: None,
+            reactions: None,
+            on_react: None,
+            on_unreact: None,
+            reactions_note: None,
+            picker: None,
+            gallery,
+        })
         .into_any()
     });
     // `on_home` changes no markup: it is an action the host cannot have, so passing it is
