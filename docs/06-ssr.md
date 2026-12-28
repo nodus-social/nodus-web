@@ -1,6 +1,6 @@
 # 06 — The server-rendered first page
 
-Status: shipped (`crates/server`, `nodus-ssr.service` on LXC 100). Revision 1.
+Status: shipped (`crates/web-server`, `nodus-ssr.service` on LXC 100). Revision 2.
 
 The client is a 2 MB wasm bundle. Downloading it before the first paint is the slowest
 thing about a visit, and the browser cannot render a timeline it has no session for. So
@@ -33,20 +33,54 @@ in `/var/lib/nodus/sessions.json` (`0600`, owned by the `nodus` user). Consequen
 
 ## The island: the client does not re-fetch what the server painted
 
-The document carries the statuses it painted as JSON in `#nodus-page`:
+Every SSR-rendered document — both signed-in and signed-out, local and remote — carries
+its core data as JSON in `#nodus-page`:
 
 ```html
 <script type="application/json" id="nodus-page">{"which":"home","statuses":[…],"cursor":"…"}</script>
 ```
 
-`crates/web/src/state/bridge/seed.rs` reads it during `bridge::init()`, before the first
-component renders, and calls `Sdk::adopt_page(…)`, which dispatches `StatusesUpserted`,
-`AccountsUpserted` and `TimelineLoaded` in one go. Because the store already holds the
-page, `timeline::held(Timeline::Home, None)` is `true`, so `Home` renders content and
-`ensure` answers without a request: no spinner, no duplicate fetch.
+Supported `#nodus-page` island kinds:
+- Timelines (`which`: `"home"`, `"local"`, `"federated"`).
+- Threads (`kind`: `"thread"` — local and remote, including `host`, `route_id`, `status`, `context`, optional `context_next` / `backfill_pending`).
+- Profiles (`kind`: `"account"` for signed-in local profiles with optional `relationship`; `"public_account"` for signed-out or remote profiles with `host`, `segment`, `account`, `statuses` and **no** `relationship`).
+- Authenticated pages (`"notifications"`, `"conversations"`, `"lists"`, `"scheduled"`, `"directory"`, `"search"`, `"favourites"`, `"bookmarks"`).
+
+`crates/web-client/src/state/bridge/seed.rs` reads `#nodus-page` before mount and calls
+`adopt_pending()` during `bridge::init()`, seeding `PUBLIC_STATUS`, `PUBLIC_ACCOUNT`,
+`THREAD_CONTEXT`, and the SDK store so hydration never flashes an empty screen or
+re-fetches painted data.
 
 A missing or malformed island is not an error: the client starts cold and fetches the page
-itself, which is exactly what the static deployment does.
+itself, which is what the static deployment does.
+
+## Core-first CSR navigation & zero passive loading transitions
+
+- `crates/web-client/src/router/prefetch.rs` checks whether the destination's core entity
+  is already cached (including Feed `PostItem`s cached via `cache_feed_posts`).
+- On cache hits, navigation commits synchronously in the same frame (0 ms).
+- On cold links, navigation fetches **only** the core entity (bounded 2.5 s timeout,
+  stale-click cancellation via `NAV_SEQ`) before swapping routes; secondary data (replies,
+  follow graphs, pagination) loads in the background once the core screen is visible.
+- Passive transition banners/spinners (`"Loading thread…"`, `"Loading replies…"`,
+  `"Loading older posts…"`, `"Loading followers…"`) are omitted; spinners remain only
+  for explicit user actions (sign-in submit, media upload).
+
+## Client UI invariants
+
+- **Persistent per-status sensitive reveal** (`nodus-ui::sensitive`): revealed/hidden
+  status IDs persist across `StatusBody` and `QuoteCard` remounts on `wasm32` while
+  staying pure and stateless on SSR.
+- **Mobile performance**: global `revision()` reads are memoized (`Memo::new`),
+  post-hydration cards skip double-mounting (`HYDRATED`), 12×12 blurhash placeholders are
+  cached in `nodus-ui::blurhash`, original post HTML is precomputed once in `StatusBody`,
+  sticky/fixed mobile bars are opaque without `backdrop-blur`, and status cards carry
+  `[contain:layout_style]`.
+- **Natural media aspect ratios**: `meta.original` / `meta.small` dimensions drive
+  `aspect-ratio: auto W / H; object-contain` with no aggressive cropping.
+- **Translation proxy (`/public-api/translate`)**: piece-based HTML/text tokenization
+  sending batched `format: "text"` requests with alternatives (preserving links, mentions,
+  and custom emoji) backed by prunable Postgres caching (`0087_translations.sql`).
 
 ## Configuration
 
@@ -58,38 +92,27 @@ itself, which is exactly what the static deployment does.
 
 ## Build and deploy
 
-The binary links `aws-lc` through `reqwest`, so it must be built against the glibc the
-target runs. For Debian 12 (LXC 100):
+Production images are built by `.github/workflows/docker.yml` in two phases:
+1. `build`: compiles `nodus-web-server` and the precompressed Trunk bundle inside
+   `rust:1.100.1-bookworm` with `Swatinem/rust-cache`, `RUSTFLAGS=-D warnings`,
+   `cargo fmt --all -- --check`, and host + `wasm32-unknown-unknown` `cargo clippy -- -D warnings`.
+   Checks out `sdk`, `nodus-backend`, and `server-sdk` so workspace formatting resolves cleanly.
+2. `image`: packages the runtime container from `Dockerfile.runtime` and publishes
+   `ghcr.io/nodus-social/nodus-web:main`.
 
-```sh
-docker run --rm \
-  -v /var/home/lux/Projects/MastodonReccom:/src:ro \
-  -v /var/home/lux/Projects/srv-build:/out \
-  -v nodus-cargo-cache:/usr/local/cargo/registry \
-  -e CFLAGS=-std=gnu11 -e AWS_LC_SYS_CFLAGS=-std=gnu11 \
-  rust:1-bookworm bash -lc 'export PATH=/usr/local/cargo/bin:$PATH && mkdir -p /build && \
-    cp -a /src/. /build/ && cd /build/web && cargo build --release -p nodus-web \
-      --no-default-features --features ssr --bin nodus-web-server && \
-    cp target/release/nodus-web-server /out'
-```
+Deploy `nodus-web` to CT 100 (`nodus-ssr.service`) by streaming `/usr/local/bin/nodus-web-server`
+(`root:root 0755`) and `/srv/nodus/` (`caddy:caddy`) out of the pulled image via stdout onto
+`hyper:/tmp/nodus-web-extract` (never extract onto CT 118's ~7.8 GB root filesystem),
+swapping atomically on CT 100, restarting `nodus-ssr.service`, verifying `active`, and
+pruning the pulled image on CT 118.
 
-`CFLAGS=-std=gnu11` is not optional on bookworm: gcc 12 compiles `aws-lc` in C23 mode and
-the object then references `__isoc23_sscanf`, which glibc 2.36 does not export
-(`rust-lld: error: undefined symbol: __isoc23_sscanf`).
-
-Then install the binary, the unit (`nodus-ssr.service`, `ProtectSystem=strict`,
-`ReadWritePaths=/var/lib/nodus`) and route the two entry points in `nodus.caddy` **ahead**
-of the static fallback:
+Route `/api/session` ahead of `/api/*` in Caddy so the API proxy does not claim it:
 
 ```caddyfile
 handle /api/session { reverse_proxy 127.0.0.1:8080 }  # before handle /api/*
 handle /home { reverse_proxy 127.0.0.1:8080 }
 handle / { reverse_proxy 127.0.0.1:8080 }
 ```
-
-`/api/session` must come before `/api/*` or the API proxy claims it. Every other route is
-still answered by `root * /srv/nodus` with `try_files {path} /index.html`, so client-side
-routes are unchanged.
 
 ## The host must be able to reach the instance
 
@@ -107,7 +130,5 @@ curl -s -o /dev/null -w '%{http_code}\n' https://mastodon.luxuride.eu/api/v1/ins
 
 ## What this does not do
 
-* No SSR for authenticated sub-routes yet (`/notifications`, `/settings/…`): the store
-  seeds them on the client, so they paint from cache without a spinner.
 * No server-side session renewal or refresh-token storage.
 * The share page `/s/<host>/<id>` belongs to the recommender backend, not this server.

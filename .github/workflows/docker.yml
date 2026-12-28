@@ -62,6 +62,13 @@ jobs:
           path: server-sdk
           persist-credentials: false
 
+      - name: checkout recommender
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: nodus-social/nodus-recommender
+          path: recommender
+          persist-credentials: false
+
       - name: pin active Rust toolchain and add wasm32 target
         run: |
           toolchain="$(rustup show active-toolchain | awk '{print $1}')"
