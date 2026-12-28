@@ -26,7 +26,7 @@ use super::quote::{QuoteCard, QuoteCardProps};
 
 mod permalink;
 mod poll;
-mod translate;
+pub mod translate;
 
 #[cfg(test)]
 mod tests;

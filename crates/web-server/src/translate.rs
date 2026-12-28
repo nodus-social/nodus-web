@@ -252,17 +252,35 @@ fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
 }
 
-/// Replaces `:shortcode:` custom emoji tokens with `<span translate="no">NDE{i}</span>`
-/// placeholders so LibreTranslate never translates, splits, or corrupts emoji shortcodes.
+/// Replaces `<a ...>...</a>` (links, mentions, hashtags), bare `@mentions`, `#hashtags`,
+/// and `:shortcode:` custom emoji tokens with `<span translate="no">NDE{i}Z</span>`
+/// placeholders so LibreTranslate never translates, splits, or corrupts semantic markup.
 fn protect_shortcodes(input: &str) -> (String, Vec<String>) {
     let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len());
-    let mut emojis = Vec::new();
+    let mut tokens = Vec::new();
     let mut i = 0;
     let mut in_tag = false;
     while i < bytes.len() {
         let b = bytes[i];
-        if b == b'<' {
+        if !in_tag && b == b'<' {
+            let rest = &input[i..];
+            let is_anchor = rest.len() >= 2
+                && rest.as_bytes()[1].eq_ignore_ascii_case(&b'a')
+                && rest
+                    .as_bytes()
+                    .get(2)
+                    .is_some_and(|c| c.is_ascii_whitespace() || *c == b'>');
+            if is_anchor {
+                if let Some(close_rel) = find_ascii_case_insensitive(rest, "</a>") {
+                    let end = i + close_rel + 4;
+                    let idx = tokens.len();
+                    tokens.push(input[i..end].to_owned());
+                    out.push_str(&format!("<span translate=\"no\">NDE{idx}Z</span>"));
+                    i = end;
+                    continue;
+                }
+            }
             in_tag = true;
             out.push('<');
             i += 1;
@@ -285,10 +303,31 @@ fn protect_shortcodes(input: &str) -> (String, Vec<String>) {
             }
             if end > start && end < bytes.len() && bytes[end] == b':' {
                 let token = &input[i..=end];
-                let idx = emojis.len();
-                emojis.push(token.to_owned());
+                let idx = tokens.len();
+                tokens.push(token.to_owned());
                 out.push_str(&format!("<span translate=\"no\">NDE{idx}Z</span>"));
                 i = end + 1;
+                continue;
+            }
+        }
+        if !in_tag
+            && matches!(b, b'@' | b'#')
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+        {
+            let start = i + 1;
+            let mut end = start;
+            while end < bytes.len()
+                && (bytes[end].is_ascii_alphanumeric()
+                    || matches!(bytes[end], b'_' | b'-' | b'.' | b'@'))
+            {
+                end += 1;
+            }
+            if end > start {
+                let token = &input[i..end];
+                let idx = tokens.len();
+                tokens.push(token.to_owned());
+                out.push_str(&format!("<span translate=\"no\">NDE{idx}Z</span>"));
+                i = end;
                 continue;
             }
         }
@@ -296,7 +335,17 @@ fn protect_shortcodes(input: &str) -> (String, Vec<String>) {
         out.push(ch);
         i += ch.len_utf8();
     }
-    (out, emojis)
+    (out, tokens)
+}
+
+fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() || n.len() > h.len() {
+        return None;
+    }
+    h.windows(n.len())
+        .position(|w| w.eq_ignore_ascii_case(n))
 }
 
 fn restore_shortcodes(input: &str, emojis: &[String]) -> String {

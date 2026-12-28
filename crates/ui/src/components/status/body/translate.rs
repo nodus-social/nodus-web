@@ -159,6 +159,59 @@ pub(super) fn request(
     }
 }
 
+/// A profile description with a `Translate` / `Show original` toggle.
+#[component]
+pub fn TranslatableBio(
+    raw: String,
+    emojis: Vec<nodus_client_core::model::CustomEmoji>,
+) -> impl IntoView {
+    let links = crate::links::hosts();
+    let (translated, set_translated) = signal(None::<Translation>);
+    let (translating, set_translating) = signal(false);
+    let (error, set_error) = signal(None::<String>);
+
+    let original_raw = StoredValue::new(raw.clone());
+    let html = StoredValue::new(move || {
+        if let Some(t) = translated.get() {
+            crate::html::prepared_with_hosts(&t.content, &emojis, &links)
+        } else {
+            crate::html::prepared_with_hosts(&raw, &emojis, &links)
+        }
+    });
+
+    let start = Callback::new(move |()| {
+        if translated.get_untracked().is_some() {
+            set_translated.set(None);
+            set_error.set(None);
+            return;
+        }
+        if translating.get_untracked() {
+            return;
+        }
+        let target = crate::translation::target_language().unwrap_or_else(|| "en".to_owned());
+        request(
+            target,
+            original_raw.get_value(),
+            None,
+            None,
+            set_translated,
+            set_translating,
+            set_error,
+        );
+    });
+
+    let can = Signal::derive(|| true);
+    view! {
+        <div class="flex flex-col gap-1">
+            <div
+                class="nodus-status-body whitespace-pre-line text-sm leading-relaxed"
+                inner_html=move || html.with_value(|f| f())
+            ></div>
+            {control(can, translating, translated, error, start)}
+        </div>
+    }
+}
+
 /// The one control that asks for a translation, drawn in both branches of a post.
 pub(super) fn control(
     can_translate: Signal<bool>,

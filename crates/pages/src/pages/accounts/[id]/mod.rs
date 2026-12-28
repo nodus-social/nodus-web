@@ -317,10 +317,10 @@ pub fn ProfilePage(
                     {has_bio
                         .then(|| {
                             view! {
-                                <div
-                                    class="nodus-status-body whitespace-pre-line text-sm leading-relaxed"
-                                    inner_html=bio
-                                ></div>
+                                <nodus_ui::components::status::body::translate::TranslatableBio
+                                    raw=account.note.clone()
+                                    emojis=account.emojis.clone()
+                                />
                             }
                         })}
                     {descriptive_chips}
