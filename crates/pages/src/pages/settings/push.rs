@@ -171,7 +171,7 @@ pub fn BrowserPushCard(
 
                 <Show when=move || working.get()>
                     <p class="text-xs opacity-60" role="status">
-                        {move || if subscribed.get() { "Turning off…" } else { "Turning on…" }}
+                        {move || if subscribed.get() { "Turning on…" } else { "Turning off…" }}
                     </p>
                 </Show>
 

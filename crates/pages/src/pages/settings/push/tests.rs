@@ -131,3 +131,30 @@ fn wire_names_are_the_ones_the_sender_filters_on() {
     assert_eq!(PushKind::Reblog.wire(), "reblog");
     assert_eq!(PushKind::Follow.wire(), "follow");
 }
+
+#[test]
+fn loading_label_matches_the_target_state() {
+    let render_working = |subscribed: bool| {
+        Owner::new().with(|| {
+            view! {
+                <BrowserPushCard
+                    supported=Signal::stored(true)
+                    keyed=Signal::stored(true)
+                    subscribed=Signal::stored(subscribed)
+                    upgrade_needed=Signal::stored(false)
+                    working=Signal::stored(true)
+                    alerts=Signal::stored(Vec::new())
+                    error=Signal::stored(None::<String>)
+                />
+            }
+            .to_html()
+        })
+    };
+    let turning_on = render_working(true);
+    assert!(turning_on.contains("Turning on…"), "{turning_on}");
+    assert!(!turning_on.contains("Turning off…"), "{turning_on}");
+
+    let turning_off = render_working(false);
+    assert!(turning_off.contains("Turning off…"), "{turning_off}");
+    assert!(!turning_off.contains("Turning on…"), "{turning_off}");
+}
