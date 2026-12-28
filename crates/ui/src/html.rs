@@ -560,7 +560,106 @@ pub fn prepared(content: &str, emojis: &[CustomEmoji]) -> String {
 pub fn prepared_with_hosts(content: &str, emojis: &[CustomEmoji], hosts: &LinkHosts) -> String {
     let sanitized = body_with_hosts(content, hosts);
     let linked = linkify_bare_urls(&sanitized);
-    with_emojis(&linked, emojis)
+    let with_mentions = linkify_bare_mentions(&linked);
+    with_emojis(&with_mentions, emojis)
+}
+
+/// Turns bare `@user@domain` mentions in text nodes into styled `<a class="mention" href="/@user@domain">`
+/// links, skipping text already inside `<a>`, `<code>`, or `<pre>`.
+fn linkify_bare_mentions(html: &str) -> String {
+    if !html.contains('@') {
+        return html.to_owned();
+    }
+    let mut out = String::with_capacity(html.len() + 32);
+    let mut skip_depth: usize = 0;
+    let mut rest = html;
+    while !rest.is_empty() {
+        if let Some(lt) = rest.find('<') {
+            let text = &rest[..lt];
+            if !text.is_empty() {
+                if skip_depth == 0 {
+                    linkify_mention_chunk(text, &mut out);
+                } else {
+                    out.push_str(text);
+                }
+            }
+            let after_lt = &rest[lt..];
+            let Some(gt) = after_lt.find('>') else {
+                out.push_str(after_lt);
+                break;
+            };
+            let tag = &after_lt[..=gt];
+            let inner = tag[1..gt].trim_start();
+            let is_close = inner.starts_with('/');
+            let name = inner
+                .trim_start_matches('/')
+                .split(|c: char| c.is_whitespace() || c == '/')
+                .next()
+                .unwrap_or("");
+            if name.eq_ignore_ascii_case("a")
+                || name.eq_ignore_ascii_case("code")
+                || name.eq_ignore_ascii_case("pre")
+            {
+                if is_close {
+                    skip_depth = skip_depth.saturating_sub(1);
+                } else if !tag.ends_with("/>") {
+                    skip_depth += 1;
+                }
+            }
+            out.push_str(tag);
+            rest = &after_lt[gt + 1..];
+        } else {
+            if skip_depth == 0 {
+                linkify_mention_chunk(rest, &mut out);
+            } else {
+                out.push_str(rest);
+            }
+            break;
+        }
+    }
+    out
+}
+
+fn linkify_mention_chunk(text: &str, out: &mut String) {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'@' && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric()) {
+            let user_start = i + 1;
+            let mut u = user_start;
+            while u < bytes.len()
+                && (bytes[u].is_ascii_alphanumeric() || matches!(bytes[u], b'_' | b'-' | b'.'))
+            {
+                u += 1;
+            }
+            if u > user_start && u < bytes.len() && bytes[u] == b'@' {
+                let host_start = u + 1;
+                let mut h = host_start;
+                while h < bytes.len()
+                    && (bytes[h].is_ascii_alphanumeric() || matches!(bytes[h], b'-' | b'.'))
+                {
+                    h += 1;
+                }
+                while h > host_start && bytes[h - 1] == b'.' {
+                    h -= 1;
+                }
+                let host = &text[host_start..h];
+                if host.contains('.') && host.len() >= 3 {
+                    let handle = &text[user_start..h];
+                    out.push_str("<a class=\"mention\" href=\"/@");
+                    out.push_str(handle);
+                    out.push_str("\">@");
+                    out.push_str(handle);
+                    out.push_str("</a>");
+                    i = h;
+                    continue;
+                }
+            }
+        }
+        let ch = text[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
 }
 
 /// Turns bare `https://` / `http://` URLs in text nodes into clickable `<a href>` links,

@@ -32,7 +32,10 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     // painted (including `before_verbs`/`after_verbs` and signed-in verb slots). Once
     // `ready` flips to `true` in the mount effect, `screens.draw(target)` takes over with
     // `live_card` (`crate::routes::status::StatusCard`).
-    let viewer_id = seed.profile.as_ref().map(|p| p.id.clone());
+    let viewer_id = seed
+        .signed_in
+        .then(|| crate::state::bridge::session_identity().map(|(_, id)| id))
+        .flatten();
     let hydrate_card: CardRenderer = Arc::new(move |status, gallery| {
         let initial = status.reblog.as_deref().unwrap_or(&status);
         let age = crate::routes::format::relative_time(&initial.created_at);
