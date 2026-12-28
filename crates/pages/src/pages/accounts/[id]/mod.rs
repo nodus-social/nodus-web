@@ -317,10 +317,10 @@ pub fn ProfilePage(
                     {has_bio
                         .then(|| {
                             view! {
-                                <p
-                                    class="whitespace-pre-line text-sm leading-relaxed"
+                                <div
+                                    class="nodus-status-body whitespace-pre-line text-sm leading-relaxed"
                                     inner_html=bio
-                                ></p>
+                                ></div>
                             }
                         })}
                     {descriptive_chips}

@@ -1391,9 +1391,7 @@ pub async fn image(Query(query): Query<ImageQuery>, headers: HeaderMap) -> Respo
     if !status.is_success() {
         return StatusCode::BAD_GATEWAY.into_response();
     }
-    let Some(content_type) = image_content_type(response.headers()) else {
-        return StatusCode::BAD_GATEWAY.into_response();
-    };
+    let header_content_type = image_content_type(response.headers());
     let body = match read_bounded(response, MAX_IMAGE_BYTES).await {
         Ok(bytes) => bytes,
         Err(BodyReadError::TooLarge) => {
@@ -1404,6 +1402,9 @@ pub async fn image(Query(query): Query<ImageQuery>, headers: HeaderMap) -> Respo
             tracing::warn!(%message, "image proxy body read failed");
             return StatusCode::BAD_GATEWAY.into_response();
         }
+    };
+    let Some(content_type) = header_content_type.or_else(|| sniff_image_content_type(&body)) else {
+        return StatusCode::BAD_GATEWAY.into_response();
     };
     (
         StatusCode::OK,
@@ -1419,6 +1420,24 @@ pub async fn image(Query(query): Query<ImageQuery>, headers: HeaderMap) -> Respo
         body,
     )
         .into_response()
+}
+
+/// Sniffs raster image magic bytes when an upstream CDN (such as Misskey's `.apng` emoji
+/// host) serves images as `application/octet-stream`.
+fn sniff_image_content_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Some("image/png");
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some("image/jpeg");
+    }
+    None
 }
 
 #[cfg(test)]
