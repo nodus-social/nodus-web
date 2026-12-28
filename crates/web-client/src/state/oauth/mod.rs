@@ -86,7 +86,13 @@ pub(crate) fn safe_return_to(path: &str) -> bool {
 /// instance refusing app registration, Web Crypto unavailable, or `sessionStorage`
 /// blocked. Nothing is stored and no navigation happens when this returns `Err`.
 pub async fn begin(host: &str) -> Result<(), String> {
-    begin_with(host, pending::Purpose::SignIn, "", "").await
+    begin_with(host, pending::Purpose::SignIn, "", "", None, None).await
+}
+
+/// Starts a sign-in flow that prompts for a different account on `host` without clearing
+/// the existing browser auth session.
+pub async fn begin_add_account(host: &str) -> Result<(), String> {
+    begin_with(host, pending::Purpose::SignIn, "", "", Some("login"), None).await
 }
 
 /// Starts the admin grant: same flow, wider scopes, different purpose.
@@ -101,7 +107,16 @@ pub async fn begin(host: &str) -> Result<(), String> {
     )
 )]
 pub async fn begin_admin(host: &str, account_id: &str, return_to: &str) -> Result<(), String> {
-    begin_with(host, pending::Purpose::Admin, account_id, return_to).await
+    let hint = active_login_hint();
+    begin_with(
+        host,
+        pending::Purpose::Admin,
+        account_id,
+        return_to,
+        None,
+        hint.as_deref(),
+    )
+    .await
 }
 
 /// Starts an upgrade that adds the standard scopes, including `push`, to the account already
@@ -115,7 +130,52 @@ pub async fn begin_admin(host: &str, account_id: &str, return_to: &str) -> Resul
 /// Same as [`begin`]: bad host input, no usable page origin, the instance refusing app
 /// registration, Web Crypto unavailable, or `sessionStorage` blocked.
 pub async fn begin_push_upgrade(host: &str, return_to: &str) -> Result<(), String> {
-    begin_with(host, pending::Purpose::PushUpgrade, "", return_to).await
+    let hint = active_login_hint();
+    begin_with(
+        host,
+        pending::Purpose::PushUpgrade,
+        "",
+        return_to,
+        None,
+        hint.as_deref(),
+    )
+    .await
+}
+
+/// Best-effort revocation of an OAuth bearer token on `host` without clearing the browser's
+/// `nodus_auth` session cookie.
+pub async fn revoke_token(host: &str, token: &str) {
+    if token.trim().is_empty() {
+        return;
+    }
+    let Ok(endpoint) = normalise_host(host) else {
+        return;
+    };
+    let url = endpoint.url("/oauth/revoke");
+    let body = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("token", token)
+        .finish();
+    if let Ok(request) = gloo_net::http::Request::post(&url)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(body)
+    {
+        let _ = request.send().await;
+    }
+}
+
+fn active_login_hint() -> Option<String> {
+    crate::state::bridge::with_sdk(|sdk| {
+        sdk.state().session.get().and_then(|session| {
+            let local = session
+                .acct
+                .trim()
+                .trim_start_matches('@')
+                .split('@')
+                .next()
+                .unwrap_or_default();
+            (!local.is_empty()).then(|| local.to_owned())
+        })
+    })
 }
 
 /// The shared body of all three flows.
@@ -124,6 +184,8 @@ async fn begin_with(
     purpose: pending::Purpose,
     account_id: &str,
     return_to: &str,
+    prompt: Option<&str>,
+    login_hint: Option<&str>,
 ) -> Result<(), String> {
     let scopes = scopes_for(purpose);
     let endpoint = normalise_host(host)?;
@@ -156,6 +218,8 @@ async fn begin_with(
         &challenge,
         &state,
         scopes,
+        prompt,
+        login_hint,
     )?;
     window()?
         .location()
@@ -290,6 +354,10 @@ pub struct Finished {
 }
 
 /// The authorization URL, with `redirect_uri` percent-encoded by the `url` crate.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "OAuth authorize parameters belong together for one URL builder"
+)]
 fn authorize_url(
     endpoint: &Endpoint,
     client_id: &str,
@@ -297,17 +365,28 @@ fn authorize_url(
     challenge: &str,
     state: &str,
     scopes: &str,
+    prompt: Option<&str>,
+    login_hint: Option<&str>,
 ) -> Result<String, String> {
     let mut url = Url::parse(&endpoint.url("/oauth/authorize"))
         .map_err(|error| format!("Could not build the authorization URL: {error}"))?;
-    url.query_pairs_mut()
-        .append_pair("client_id", client_id)
-        .append_pair("response_type", "code")
-        .append_pair("redirect_uri", redirect_uri)
-        .append_pair("scope", scopes)
-        .append_pair("code_challenge", challenge)
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("state", state);
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs
+            .append_pair("client_id", client_id)
+            .append_pair("response_type", "code")
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair("scope", scopes)
+            .append_pair("code_challenge", challenge)
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("state", state);
+        if let Some(prompt) = prompt.filter(|value| !value.trim().is_empty()) {
+            pairs.append_pair("prompt", prompt);
+        }
+        if let Some(login_hint) = login_hint.filter(|value| !value.trim().is_empty()) {
+            pairs.append_pair("login_hint", login_hint);
+        }
+    }
     Ok(url.into())
 }
 

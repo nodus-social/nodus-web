@@ -21,10 +21,18 @@ use crate::state::oauth;
 /// screen, so the address bar changes and nothing else appears to.
 #[component]
 pub fn SignIn(#[prop(optional)] note: Option<&'static str>) -> impl IntoView {
+    let local_host = crate::state::runtime::runtime()
+        .public_host()
+        .or_else(|| {
+            web_sys::window()
+                .and_then(|window| window.location().host().ok())
+                .filter(|host| !host.trim().is_empty())
+        });
     // One signal for the instance: both forms point at the same instance, and an
     // address typed into either field is what the other submits.
-    let host = RwSignal::new(String::new());
+    let host = RwSignal::new(local_host.clone().unwrap_or_default());
     let token = RwSignal::new(String::new());
+    let auth_user = RwSignal::new(None::<String>);
     let authorize_error = RwSignal::new(None::<String>);
     let token_error = RwSignal::new(None::<String>);
     let authorizing = RwSignal::new(false);
@@ -33,6 +41,52 @@ pub fn SignIn(#[prop(optional)] note: Option<&'static str>) -> impl IntoView {
     // can act on it.
     let startup_error = feed_ui().error;
     let alive = Alive::new();
+
+    if local_host.is_some() {
+        wasm_bindgen_futures::spawn_local(async move {
+            use wasm_bindgen::JsCast as _;
+            let Some(window) = web_sys::window() else {
+                return;
+            };
+            let init = web_sys::RequestInit::new();
+            init.set_method("GET");
+            init.set_credentials(web_sys::RequestCredentials::SameOrigin);
+            let Ok(request) = web_sys::Request::new_with_str_and_init("/auth/session", &init)
+            else {
+                return;
+            };
+            let Ok(response) =
+                wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&request)).await
+            else {
+                return;
+            };
+            let Ok(response) = response.dyn_into::<web_sys::Response>() else {
+                return;
+            };
+            if !response.ok() {
+                return;
+            }
+            let Ok(promise) = response.text() else {
+                return;
+            };
+            let Ok(text) = wasm_bindgen_futures::JsFuture::from(promise).await else {
+                return;
+            };
+            let Some(body) = text.as_string() else {
+                return;
+            };
+            #[derive(serde::Deserialize)]
+            struct AuthSession {
+                username: String,
+            }
+            if let Ok(session) = serde_json::from_str::<AuthSession>(&body) {
+                let username = session.username.trim().to_owned();
+                if !username.is_empty() {
+                    alive.if_alive(|| auth_user.set(Some(username)));
+                }
+            }
+        });
+    }
 
     let authorize = move |()| {
         if authorizing.get_untracked() {
@@ -46,6 +100,46 @@ pub fn SignIn(#[prop(optional)] note: Option<&'static str>) -> impl IntoView {
             // spinner deliberately stays on: putting the button back would invite a
             // second authorization request while the first is in flight.
             if let Err(message) = oauth::begin(&host).await {
+                alive.if_alive(|| {
+                    authorize_error.set(Some(message));
+                    authorizing.set(false);
+                });
+            }
+        });
+    };
+
+    let continue_target = local_host.clone();
+    let continue_auth = move |()| {
+        if authorizing.get_untracked() {
+            return;
+        }
+        let Some(target) = continue_target.clone() else {
+            return;
+        };
+        authorizing.set(true);
+        authorize_error.set(None);
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(message) = oauth::begin(&target).await {
+                alive.if_alive(|| {
+                    authorize_error.set(Some(message));
+                    authorizing.set(false);
+                });
+            }
+        });
+    };
+
+    let switch_target = local_host.clone();
+    let switch_auth = move |()| {
+        if authorizing.get_untracked() {
+            return;
+        }
+        let Some(target) = switch_target.clone() else {
+            return;
+        };
+        authorizing.set(true);
+        authorize_error.set(None);
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(message) = oauth::begin_add_account(&target).await {
                 alive.if_alive(|| {
                     authorize_error.set(Some(message));
                     authorizing.set(false);
@@ -84,6 +178,10 @@ pub fn SignIn(#[prop(optional)] note: Option<&'static str>) -> impl IntoView {
             on_token=Some(Callback::new(move |value: String| token.set(value)))
             on_authorize=Some(Callback::new(authorize))
             on_token_submit=Some(Callback::new(submit_token))
+            auth_user=Some(Signal::derive(move || auth_user.get()))
+            local_host=local_host
+            on_continue_auth=Some(Callback::new(continue_auth))
+            on_switch_auth=Some(Callback::new(switch_auth))
         />
     }
 }

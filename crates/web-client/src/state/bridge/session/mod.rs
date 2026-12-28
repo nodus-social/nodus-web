@@ -196,8 +196,14 @@ pub fn sign_out() {
     };
     // Clear the active account's session record and admin grant before `forget` switches
     // to any fallback account, otherwise `clear_session` would wipe the fallback's record.
+    let revoke_target = super::session_host().zip(super::session_token());
     super::forget_extensions();
     clear_session();
+    if let Some((host, token)) = revoke_target {
+        wasm_bindgen_futures::spawn_local(async move {
+            crate::state::oauth::revoke_token(&host, &token).await;
+        });
+    }
     // The account being signed out is the one on screen, and it is the only one this
     // gesture may forget: the others keep their tokens and their SDKs.
     if let Some(key) = super::active_key() {

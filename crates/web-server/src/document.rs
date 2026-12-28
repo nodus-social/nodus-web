@@ -1085,6 +1085,10 @@ pub fn shell_with_style(
                 on_token: None,
                 on_authorize: None,
                 on_token_submit: None,
+                auth_user: None,
+                local_host: None,
+                on_continue_auth: None,
+                on_switch_auth: None,
             })
             .to_html()
         });

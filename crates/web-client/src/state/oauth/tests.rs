@@ -50,9 +50,12 @@ fn authorize_url_carries_admin_scopes_for_admin_purpose() {
         "challenge",
         "state",
         scopes_for(Purpose::Admin),
+        None,
+        Some("alice"),
     )
     .unwrap();
     assert_eq!(query_scope(&url).as_deref(), Some(ADMIN_SCOPES));
+    assert_eq!(query_param(&url, "login_hint").as_deref(), Some("alice"));
 }
 
 #[test]
@@ -65,9 +68,12 @@ fn authorize_url_carries_the_push_scope_for_an_upgrade() {
         "challenge",
         "state",
         scopes_for(Purpose::PushUpgrade),
+        Some("login"),
+        None,
     )
     .unwrap();
     assert_eq!(query_scope(&url).as_deref(), Some(SCOPES));
+    assert_eq!(query_param(&url, "prompt").as_deref(), Some("login"));
 }
 
 #[test]
@@ -79,9 +85,13 @@ fn return_targets_stay_inside_the_app() {
 }
 
 fn query_scope(url: &str) -> Option<String> {
+    query_param(url, "scope")
+}
+
+fn query_param(url: &str, name: &str) -> Option<String> {
     let parsed = Url::parse(url).unwrap();
     parsed
         .query_pairs()
-        .find(|(key, _)| key == "scope")
+        .find(|(key, _)| key == name)
         .map(|(_, value)| value.into_owned())
 }

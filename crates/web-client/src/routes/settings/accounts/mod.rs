@@ -79,7 +79,14 @@ pub fn AccountsCard() -> impl IntoView {
                 set_busy.set(false);
                 return;
             }
-            if let Err(message) = oauth::begin(&target).await {
+            let same_host = bridge::session_host()
+                .is_some_and(|current| current.eq_ignore_ascii_case(&target));
+            let result = if same_host {
+                oauth::begin_add_account(&target).await
+            } else {
+                oauth::begin(&target).await
+            };
+            if let Err(message) = result {
                 set_error.set(Some(message));
                 set_busy.set(false);
             }

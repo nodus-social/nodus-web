@@ -26,6 +26,7 @@ pub fn SessionCard(
     #[prop(into)] host: Signal<String>,
     #[prop(into)] acct: Signal<String>,
     #[prop(optional_no_strip)] on_sign_out: Option<Callback<()>>,
+    #[prop(optional_no_strip)] manage_account_href: Option<Signal<Option<String>>>,
 ) -> impl IntoView {
     view! {
         <Panel title="Session">
@@ -35,7 +36,16 @@ pub fn SessionCard(
                 <dt class="opacity-60">"Account"</dt>
                 <dd class="truncate">{move || nodus_ui::display_handle(&acct.get())}</dd>
             </dl>
-            <div class="card-actions mt-2 justify-end">
+            <div class="card-actions mt-2 flex-wrap justify-end gap-2">
+                {manage_account_href.map(|href| {
+                    view! {
+                        <Show when=move || href.get().is_some()>
+                            <a class="btn btn-sm" href=move || href.get().unwrap_or_default()>
+                                "Manage account & security"
+                            </a>
+                        </Show>
+                    }
+                })}
                 <button
                     class="btn btn-ghost btn-sm"
                     disabled=on_sign_out.is_none()
