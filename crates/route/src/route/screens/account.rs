@@ -320,9 +320,6 @@ pub fn AccountScreen(
                         on_more=Callback::new(move |()| load_posts.run(cursor.get_untracked()))
                     />
                 </Show>
-                <Show when=move || pending.get()>
-                    <p class="text-xs opacity-60">"Loading older posts…"</p>
-                </Show>
             </Show>
             {auto_more.clone().map(|more| more())}
             <Show when=move || tab.get() == Tab::Followers>

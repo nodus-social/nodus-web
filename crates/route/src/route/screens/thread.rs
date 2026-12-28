@@ -289,12 +289,6 @@ pub fn ThreadScreen(
     let after: ChildrenFn = Arc::new(move || {
         let auto_more = auto_more.clone();
         view! {
-            <Show when=move || !ready.get() && error.get().is_none()>
-                <p class="flex items-center gap-2 text-xs opacity-60" role="status">
-                    <span class="loading loading-spinner loading-xs"></span>
-                    "Loading replies…"
-                </p>
-            </Show>
             <Show when=move || next.get().is_some()>
                 <button
                     class="btn btn-ghost btn-sm w-full"
@@ -305,9 +299,6 @@ pub fn ThreadScreen(
                 </button>
             </Show>
             {auto_more.clone().map(|more| more())}
-            <Show when=move || pending.get()>
-                <p class="text-xs opacity-60">"Loading older replies…"</p>
-            </Show>
             <Show when=move || error.get().is_some()>
                 <crate::Note class="text-error text-xs">
                     {move || nodus_ui::capabilities::explain(error.get())}
@@ -347,15 +338,7 @@ pub fn ThreadScreen(
                 view! {
                     <crate::Screen>
                         <h1 class="text-lg font-semibold">"Thread"</h1>
-                        <Show
-                            when=move || error.get().is_some()
-                            fallback=|| view! {
-                                <p class="flex items-center gap-2 text-sm opacity-70" role="status">
-                                    <span class="loading loading-spinner loading-xs"></span>
-                                    "Loading thread…"
-                                </p>
-                            }
-                        >
+                        <Show when=move || error.get().is_some()>
                             <crate::Note class="text-error text-xs">
                                 {move || nodus_ui::capabilities::explain(error.get())}
                             </crate::Note>

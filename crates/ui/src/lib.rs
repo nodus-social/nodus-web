@@ -16,6 +16,7 @@ pub mod links;
 pub mod mfm;
 pub mod picture;
 pub mod script;
+pub mod sensitive;
 pub mod session_style;
 pub mod translation;
 

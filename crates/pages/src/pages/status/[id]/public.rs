@@ -95,15 +95,12 @@ pub fn PublicThreadPage(
     /// How old a status is, in words, from the caller's clock.
     age_of: Callback<String, String>,
 ) -> impl IntoView {
+    let _ = loading;
     view! {
         <article class="flex flex-col gap-3">
             <p class="text-xs opacity-60">
                 {format!("Reading {host} without signing in. Public posts only.")}
             </p>
-
-            <Show when=move || loading.get()>
-                <p class="text-sm opacity-60">"Loading the post…"</p>
-            </Show>
 
             <Show when=move || error.get().is_some()>
                 <div class="alert alert-warning text-sm">

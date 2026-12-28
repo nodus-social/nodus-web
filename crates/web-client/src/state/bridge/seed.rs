@@ -28,8 +28,8 @@ thread_local! {
     /// which runs later — so the parsed page waits here rather than panicking.
     static PENDING: std::cell::RefCell<Option<Island>> = const { std::cell::RefCell::new(None) };
 
-    /// Thread context painted into a `/status/{id}` island, keyed by the focal status id.
-    static THREAD_CONTEXT: std::cell::RefCell<Option<(String, Context)>> =
+    /// Thread context painted into a `/status/{id}` island, keyed by focal and route ids.
+    static THREAD_CONTEXT: std::cell::RefCell<Option<(String, Option<String>, Context)>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -68,6 +68,15 @@ struct Island {
     /// The first older-replies cursor a thread island carried (`context.next`).
     #[serde(default)]
     context_next: Option<String>,
+    /// Source host for remote thread or `public_account` islands.
+    #[serde(default)]
+    host: Option<String>,
+    /// Route status id when a remote thread's URL id differs from `status.id`.
+    #[serde(default)]
+    route_id: Option<String>,
+    /// Route handle or id segment for `public_account` islands.
+    #[serde(default)]
+    segment: Option<String>,
 }
 
 /// The page the island carries, when it is one of the lists a screen reads from the store.
@@ -155,7 +164,7 @@ pub fn install() {
         !island.statuses.is_empty() && timeline_for(&island.which).is_some()
     } else if island.kind == "thread" {
         island.status.is_some()
-    } else if island.kind == "account" {
+    } else if island.kind == "account" || island.kind == "public_account" {
         island.account.is_some()
     } else {
         page_of(&island).is_some()
@@ -199,8 +208,8 @@ pub fn thread_context(id: &str) -> Option<Context> {
     THREAD_CONTEXT.with(|slot| {
         slot.borrow()
             .as_ref()
-            .filter(|(focal, _)| focal == id)
-            .map(|(_, context)| context.clone())
+            .filter(|(focal, route_id, _)| focal == id || route_id.as_deref() == Some(id))
+            .map(|(_, _, context)| context.clone())
     })
 }
 
@@ -307,7 +316,15 @@ pub fn painted_status(id: &str) -> Option<Status> {
         let mut found = island
             .status
             .as_ref()
-            .and_then(find_in)
+            .filter(|root| island.route_id.as_deref() == Some(trimmed) || find_in(root).is_some())
+            .cloned()
+            .and_then(|root| {
+                if island.route_id.as_deref() == Some(trimmed) {
+                    Some(root)
+                } else {
+                    find_in(&root)
+                }
+            })
             .or_else(|| island.statuses.iter().find_map(find_in))
             .or_else(|| {
                 island.context.as_ref().and_then(|ctx| {
@@ -404,14 +421,48 @@ fn adopt(mut island: Island) {
                 nodus_ui::html::sanitize_status(descendant);
             }
             let id = status.id.clone();
+            let route_id = island.route_id.take();
+            if let Some(host) = island.host.as_deref() {
+                crate::state::runtime::seed_public_status(host, route_id.as_deref(), &status);
+                for s in context.ancestors.iter().chain(context.descendants.iter()) {
+                    crate::state::runtime::seed_public_status(host, None, s);
+                }
+            }
             let mut statuses =
                 Vec::with_capacity(1 + context.ancestors.len() + context.descendants.len());
             statuses.extend(context.ancestors.iter().cloned());
             statuses.push(status);
             statuses.extend(context.descendants.iter().cloned());
-            THREAD_CONTEXT.with(|slot| *slot.borrow_mut() = Some((id.clone(), context)));
+            THREAD_CONTEXT.with(|slot| *slot.borrow_mut() = Some((id.clone(), route_id, context)));
             super::dynamic::remember_thread_meta(&ThreadTarget::Session(id), thread_meta);
             with_sdk(|sdk| sdk.dispatch(Command::StatusesUpserted { statuses }));
+        }
+        return;
+    }
+    if island.kind == "public_account" {
+        if let Some(mut account) = island.account.take() {
+            nodus_ui::html::sanitize_account(&mut account);
+            let host = island.host.unwrap_or_default();
+            let segment = island.segment.unwrap_or_else(|| account.id.clone());
+            for status in &mut island.statuses {
+                nodus_ui::html::sanitize_status(status);
+            }
+            crate::state::runtime::seed_public_account(
+                &host,
+                &segment,
+                account.clone(),
+                island.statuses.clone(),
+            );
+            with_sdk(|sdk| {
+                sdk.dispatch(Command::AccountsUpserted {
+                    accounts: vec![account],
+                });
+                if !island.statuses.is_empty() {
+                    sdk.dispatch(Command::StatusesUpserted {
+                        statuses: island.statuses,
+                    });
+                }
+            });
         }
         return;
     }

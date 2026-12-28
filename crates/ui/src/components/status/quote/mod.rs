@@ -64,11 +64,16 @@ pub fn QuoteCard(
     let items = Signal::derive(move || attachments.clone());
     let media_sensitive = has_sensitive_media(&quote);
     let veil_label = StoredValue::new(attachments_label(&quote));
-    let (revealed, set_revealed) = signal(revealed_init);
+    let quote_id = StoredValue::new(quote.id.clone());
+    let (revealed, set_revealed) =
+        signal(revealed_init || crate::sensitive::is_revealed(&quote.id));
     // A quoted status's own warning gates its media the same way a status body does,
     // with the same cover and the same saved preference.
     let hidden = move || media_sensitive && !revealed.get();
-    let reveal_media = Callback::new(move |()| set_revealed.set(true));
+    let reveal_media = Callback::new(move |()| {
+        crate::sensitive::reveal(&quote_id.get_value());
+        set_revealed.set(true);
+    });
     let preview_card = quote.card.clone();
     let show_reactions = quote
         .reactions

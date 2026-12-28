@@ -106,6 +106,127 @@ fn cache_public_status_bounded(host: &str, status: &Status, depth: u8) {
     }
 }
 
+pub(crate) fn seed_public_status(host: &str, alias_id: Option<&str>, status: &Status) {
+    cache_public_status(host, status);
+    if let Some(alias) = alias_id.map(str::trim).filter(|s| !s.is_empty()) {
+        PUBLIC_STATUS.with(|cache| {
+            cache.borrow_mut().insert(alias.to_owned(), status.clone());
+        });
+    }
+}
+
+pub(crate) fn seed_public_account(
+    host: &str,
+    segment: &str,
+    account: Account,
+    statuses: Vec<Status>,
+) {
+    if !host.trim().is_empty() {
+        cache_public_account(host, &account);
+        for s in &statuses {
+            cache_public_status(host, s);
+        }
+        PUBLIC_ACCOUNT.with(|cache| {
+            let mut map = cache.borrow_mut();
+            let entry = map
+                .entry((host.to_owned(), segment.to_owned()))
+                .or_default();
+            entry.account = Some(account.clone());
+            entry.statuses = Some(statuses.clone());
+            let by_id = map
+                .entry((host.to_owned(), account.id.clone()))
+                .or_default();
+            by_id.account = Some(account);
+            by_id.statuses = Some(statuses);
+        });
+    }
+}
+
+pub(crate) fn cache_status_for_nav(host: Option<&str>, alias_id: &str, status: &Status) {
+    let host = host.unwrap_or_default().trim();
+    if !host.is_empty() {
+        seed_public_status(host, Some(alias_id), status);
+    } else {
+        PUBLIC_STATUS.with(|cache| {
+            let mut map = cache.borrow_mut();
+            map.insert(status.id.clone(), status.clone());
+            if !alias_id.trim().is_empty() {
+                map.insert(alias_id.trim().to_owned(), status.clone());
+            }
+        });
+    }
+}
+
+pub(crate) fn cache_account_for_nav(host: &str, segment: &str, account: &Account) {
+    if !host.trim().is_empty() {
+        cache_public_account(host, account);
+        PUBLIC_ACCOUNT.with(|cache| {
+            let mut map = cache.borrow_mut();
+            map.entry((host.to_owned(), segment.to_owned()))
+                .or_default()
+                .account = Some(account.clone());
+        });
+    }
+}
+
+pub(crate) fn cache_feed_posts(items: &[PostItem]) {
+    for item in items {
+        let converted = nodus_pages::pages::feed::posts::status_of(item, item.text.clone());
+        PUBLIC_STATUS.with(|cache| {
+            let mut map = cache.borrow_mut();
+            if !item.status_id.trim().is_empty() {
+                map.entry(item.status_id.clone())
+                    .or_insert_with(|| converted.clone());
+            }
+            if !item.status_remote_id.trim().is_empty() {
+                map.entry(item.status_remote_id.clone())
+                    .or_insert_with(|| converted.clone());
+            }
+        });
+        let host = item.instance_host.trim().to_ascii_lowercase();
+        if !host.is_empty() {
+            let acct_norm = converted
+                .account
+                .acct
+                .trim()
+                .trim_start_matches('@')
+                .to_ascii_lowercase();
+            let (name, acct_host) = match acct_norm.split_once('@') {
+                Some((n, h)) if !h.is_empty() => (n.to_owned(), h.to_owned()),
+                _ => (acct_norm.clone(), host.clone()),
+            };
+            PUBLIC_ACCOUNT.with(|cache| {
+                let mut map = cache.borrow_mut();
+                let entry = map.entry((acct_host, name)).or_default();
+                if entry.account.is_none() {
+                    entry.account = Some(converted.account.clone());
+                }
+            });
+        }
+    }
+}
+
+fn find_feed_status(id: &str) -> Option<Status> {
+    let trimmed = id.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let suffix = format!("/{trimmed}");
+    with_sdk(|sdk| {
+        sdk.state()
+            .posts
+            .get()
+            .items
+            .iter()
+            .find(|item| {
+                item.status_id == trimmed
+                    || item.status_remote_id == trimmed
+                    || item.url.trim_end_matches('/').ends_with(&suffix)
+            })
+            .map(|item| nodus_pages::pages::feed::posts::status_of(item, item.text.clone()))
+    })
+}
+
 fn find_public_status(id: &str) -> Option<Status> {
     let trimmed = id.trim().trim_end_matches('/');
     if trimmed.is_empty() {
@@ -986,12 +1107,14 @@ impl Runtime for ClientRuntime {
         crate::state::bridge::seed::painted_status(id)
             .or_else(|| with_sdk(|sdk| sdk.read_status(id)))
             .or_else(|| find_public_status(id))
+            .or_else(|| find_feed_status(id))
     }
 
     fn public_status(&self, _host: &str, id: &str) -> Option<Status> {
         find_public_status(id)
             .or_else(|| crate::state::bridge::seed::painted_status(id))
             .or_else(|| with_sdk(|sdk| sdk.read_status(id)))
+            .or_else(|| find_feed_status(id))
     }
 
     fn context(&self, id: &str) -> Option<Context> {

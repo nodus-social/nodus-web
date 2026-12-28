@@ -26,9 +26,13 @@ type LinkHandler = wasm_bindgen::closure::Closure<dyn FnMut(web_sys::MouseEvent)
 
 pub use nodus_ui::links::REPLY_HASH;
 
+mod prefetch;
+
 thread_local! {
     /// The current route; created on first read from the address bar.
     static ROUTE: RefCell<Option<RwSignal<Route>>> = const { RefCell::new(None) };
+    /// Sequence counter cancelling stale in-flight navigation prefetches.
+    static NAV_SEQ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// Counts Reply actions so a composer already on screen can act again even when the
     /// route and address bar did not change.
     static REPLY_INTENT: RefCell<Option<RwSignal<u64>>> = const { RefCell::new(None) };
@@ -57,6 +61,7 @@ pub fn install() {
             return;
         }
         *slot = Some(window_event_listener_untyped("popstate", |_| {
+            NAV_SEQ.with(|seq| seq.set(seq.get().wrapping_add(1)));
             route().set(Route::from_path(&current_pathname()));
             if location_hash_is(REPLY_HASH) {
                 reply_intent().update(|count| *count += 1);
@@ -229,12 +234,8 @@ fn reply_intent() -> RwSignal<u64> {
     REPLY_INTENT.with_borrow_mut(|slot| *slot.get_or_insert_with(|| RwSignal::new(0)))
 }
 
-fn navigate_to(to: Route, url: &str) {
+fn commit_navigate(to: Route, url: &str) {
     let current = route();
-    let unchanged = current.get_untracked() == to && current_url().is_some_and(|here| here == url);
-    if unchanged {
-        return;
-    }
     if let Some(window) = web_sys::window() {
         if let Ok(history) = window.history() {
             let _ = history.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(url));
@@ -246,6 +247,30 @@ fn navigate_to(to: Route, url: &str) {
     current.set(to);
     crate::ui::toast::dismiss();
     crate::state::epoch::bump();
+}
+
+fn navigate_to(to: Route, url: &str) {
+    let current = route();
+    let unchanged = current.get_untracked() == to && current_url().is_some_and(|here| here == url);
+    if unchanged {
+        return;
+    }
+    let seq = NAV_SEQ.with(|cell| {
+        let next = cell.get().wrapping_add(1);
+        cell.set(next);
+        next
+    });
+    if prefetch::is_core_ready(&to) {
+        commit_navigate(to, url);
+        return;
+    }
+    let url = url.to_owned();
+    leptos::task::spawn_local(async move {
+        prefetch::prefetch_core(&to).await;
+        if NAV_SEQ.with(std::cell::Cell::get) == seq {
+            commit_navigate(to, &url);
+        }
+    });
 }
 
 fn current_url() -> Option<String> {

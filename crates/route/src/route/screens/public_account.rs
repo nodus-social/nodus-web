@@ -385,9 +385,6 @@ pub fn PublicAccountScreen(
                             "Load older posts"
                         </button>
                         {sentinel.clone().map(|more| more())}
-                        <Show when=move || pending.get()>
-                            <p class="text-xs opacity-60">"Loading older posts…"</p>
-                        </Show>
                         <Show when=move || error.get().is_some()>
                             <crate::Note class="text-error text-xs">
                                 {move || nodus_ui::capabilities::explain(error.get())}
@@ -403,18 +400,7 @@ pub fn PublicAccountScreen(
                         following.get()
                     };
                     let Some(shown) = list else {
-                        let msg = if is_followers {
-                            "Loading followers…"
-                        } else {
-                            "Loading following…"
-                        };
-                        return view! {
-                            <p class="flex items-center gap-2 text-sm opacity-70" role="status">
-                                <span class="loading loading-spinner loading-xs"></span>
-                                {msg}
-                            </p>
-                        }
-                        .into_any();
+                        return ().into_any();
                     };
                     if shown.is_empty() {
                         let expected = account.get().map_or(0, |a| {

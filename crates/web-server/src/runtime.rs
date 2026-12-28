@@ -278,8 +278,20 @@ impl Runtime for StaticRuntime {
         self.statuses_by_id.get(id).cloned()
     }
 
+    fn public_status(&self, _host: &str, id: &str) -> Option<Status> {
+        self.status(id).or_else(|| {
+            (self.statuses_by_id.len() == 1)
+                .then(|| self.statuses_by_id.values().next().cloned())
+                .flatten()
+        })
+    }
+
     fn context(&self, id: &str) -> Option<Context> {
-        self.contexts.get(id).cloned()
+        self.contexts.get(id).cloned().or_else(|| {
+            (self.contexts.len() == 1)
+                .then(|| self.contexts.values().next().cloned())
+                .flatten()
+        })
     }
 
     fn account(&self, id: &str) -> Option<Account> {
@@ -338,7 +350,11 @@ impl Runtime for StaticRuntime {
     }
 
     fn public_account(&self, _host: &str, id: &str) -> Option<Account> {
-        self.accounts.get(id).cloned()
+        self.accounts.get(id).cloned().or_else(|| {
+            (self.accounts.len() == 1)
+                .then(|| self.accounts.values().next().cloned())
+                .flatten()
+        })
     }
 
     fn public_account_statuses(&self, _host: &str, _id: &str) -> Vec<Status> {

@@ -279,7 +279,7 @@ impl Drop for Claim {
 /// Waits for `future`, or for `limit`, whichever comes first.
 ///
 /// `None` means the instance did not answer in time; the caller treats that as "no".
-pub(super) async fn patience<F: std::future::Future>(
+pub(crate) async fn patience<F: std::future::Future>(
     future: F,
     limit: std::time::Duration,
 ) -> Option<F::Output> {
@@ -366,7 +366,7 @@ pub use feed::{follow_item, not_interested, reload_feed, unfollow_item};
 pub use impressions::{
     begin as begin_impression, finish as finish_impression, install as install_impression_flush,
 };
-pub use posts::{load_posts_once, posts_ui, reload_posts};
+pub use posts::{ensure_posts_loaded, load_posts_once, posts_ui, reload_posts};
 pub use runtime::start as start_background_tick;
 pub use session::{
     authorize_sync, load_sync_consent, set_sync, sign_in, sign_in_same_account, sign_out,

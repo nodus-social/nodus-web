@@ -254,6 +254,39 @@ pub fn ensure_loaded() {
     reload();
 }
 
+/// Fetches the first page of notifications if not already loaded, awaiting completion.
+pub(crate) async fn ensure_loaded_async() {
+    if loaded_signal().get_untracked() || loading_signal().get_untracked() {
+        return;
+    }
+    let started = generation();
+    loading_signal().set(true);
+    error_signal().set(None);
+    if generation() != started {
+        return;
+    }
+    let answer = fetch(None).await;
+    if generation() != started {
+        return;
+    }
+    match answer {
+        Ok(Some(page)) => {
+            available_signal().set(Some(true));
+            items_signal().set(page.notices);
+            cursor_signal().set(page.cursor);
+            loaded_signal().set(true);
+        }
+        Ok(None) => {
+            available_signal().set(Some(false));
+            items_signal().set(Vec::new());
+            cursor_signal().set(None);
+            loaded_signal().set(true);
+        }
+        Err(message) => error_signal().set(Some(message)),
+    }
+    loading_signal().set(false);
+}
+
 /// Re-reads the newest page, keeping the rows already shown until the new ones arrive.
 pub fn reload() {
     if loading_signal().get_untracked() {

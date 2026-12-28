@@ -55,6 +55,13 @@ jobs:
           path: nodus-backend
           persist-credentials: false
 
+      - name: checkout server-sdk
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: nodus-social/nodus-server-sdk
+          path: server-sdk
+          persist-credentials: false
+
       - name: pin active Rust toolchain and add wasm32 target
         run: |
           toolchain="$(rustup show active-toolchain | awk '{print $1}')"

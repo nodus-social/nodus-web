@@ -1088,6 +1088,84 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
             None
         }
     };
+    let painted = match painted {
+        Some(html) => Some(html),
+        None => match Route::from_path(path) {
+            Route::Thread { host, id }
+                if !host.is_empty() && validate::host_valid(&host) && validate::id_valid(&id) =>
+            {
+                let pair = match read_thread_direct(&host, &id).await {
+                    Some(pair) => Some(pair),
+                    None => relayed_thread(&app, &host, &id).await,
+                };
+                pair.map(|(status, context)| {
+                    pages::render_signed_in_remote_thread(
+                        &assets,
+                        &reader,
+                        staff,
+                        &host,
+                        &id,
+                        &status,
+                        &context,
+                        Some(&style),
+                    )
+                })
+            }
+            Route::Account(rest) => {
+                if let Some((host, segment)) = rest.split_once('/')
+                    && validate::host_valid(host)
+                    && validate::id_valid(segment)
+                {
+                    let triple = match read_account_direct(host, segment).await {
+                        Some(triple) => Some(triple),
+                        None => relayed_account(&app, host, segment).await,
+                    };
+                    triple.map(|(_resolved_id, account, statuses)| {
+                        pages::render_signed_in_remote_account(
+                            &assets,
+                            &reader,
+                            staff,
+                            host,
+                            segment,
+                            nodus_web::shared::router::ProfileTab::Posts,
+                            &account,
+                            &statuses,
+                            Some(&style),
+                        )
+                    })
+                } else {
+                    None
+                }
+            }
+            Route::AccountTab { id: rest, tab } => {
+                if let Some((host, segment)) = rest.split_once('/')
+                    && validate::host_valid(host)
+                    && validate::id_valid(segment)
+                {
+                    let triple = match read_account_direct(host, segment).await {
+                        Some(triple) => Some(triple),
+                        None => relayed_account(&app, host, segment).await,
+                    };
+                    triple.map(|(_resolved_id, account, statuses)| {
+                        pages::render_signed_in_remote_account(
+                            &assets,
+                            &reader,
+                            staff,
+                            host,
+                            segment,
+                            tab,
+                            &account,
+                            &statuses,
+                            Some(&style),
+                        )
+                    })
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        },
+    };
     match painted {
         Some(html) => Html(html).into_response(),
         None => Html(document::shell_with_style(

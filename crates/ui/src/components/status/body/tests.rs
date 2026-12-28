@@ -136,6 +136,30 @@ fn a_sensitive_status_gates_media_until_revealed() {
 }
 
 #[test]
+fn a_revealed_status_stays_unblurred_across_remounts() {
+    let mut status = sample_status("<p>media</p>", Vec::new());
+    status.id = "persist-reveal-body-test".to_owned();
+    status.sensitive = true;
+    status.media_attachments = vec![attachment("m1", true)];
+
+    crate::sensitive::hide(&status.id);
+    let initial = painted_with_reveal(status.clone(), "en", false);
+    assert!(initial.contains("filter: blur(18px)"), "{initial}");
+
+    crate::sensitive::reveal(&status.id);
+    let remounted = painted_with_reveal(status.clone(), "en", false);
+    assert!(!remounted.contains("Sensitive content"), "{remounted}");
+    assert!(!remounted.contains("filter: blur(18px)"), "{remounted}");
+
+    crate::sensitive::hide(&status.id);
+    let hidden_again = painted_with_reveal(status, "en", false);
+    assert!(
+        hidden_again.contains("filter: blur(18px)"),
+        "{hidden_again}"
+    );
+}
+
+#[test]
 fn a_sensitive_attachment_gates_media_even_when_the_status_is_not_flagged() {
     let mut status = sample_status("<p>media</p>", Vec::new());
     status.media_attachments = vec![attachment("m1", true), attachment("m2", false)];

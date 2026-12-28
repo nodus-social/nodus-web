@@ -26,6 +26,5 @@ pub fn ComposeLoading(#[prop(into)] error: Signal<Option<String>>) -> impl IntoV
         <Show when=move || error.get().is_some()>
             <p class="text-error text-xs">{move || error.get().unwrap_or_default()}</p>
         </Show>
-        <p class="text-sm opacity-60">"Loading the status…"</p>
     }
 }

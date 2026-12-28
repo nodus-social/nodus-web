@@ -66,6 +66,7 @@ pub fn reload_posts(cursor: Option<String>) {
             Ok(feed) => {
                 ui.error.set(None);
                 impressions::set_feed(&feed.feed_id);
+                crate::state::runtime::cache_feed_posts(&feed.items);
             }
             Err(error) => ui.error.set(Some(error.to_string())),
         }
@@ -82,4 +83,29 @@ pub fn load_posts_once() {
     if !already {
         reload_posts(None);
     }
+}
+
+/// Loads the first page of recommended posts if not already held, awaiting completion.
+pub async fn ensure_posts_loaded() {
+    let Some(sdk) = handle() else {
+        return;
+    };
+    if !sdk.state().posts.get().items.is_empty() {
+        return;
+    }
+    let ui = posts_ui();
+    if ui.refreshing.get_untracked() {
+        return;
+    }
+    ui.refreshing.set(true);
+    ui.error.set(None);
+    match sdk.load_posts(None).await {
+        Ok(feed) => {
+            ui.error.set(None);
+            impressions::set_feed(&feed.feed_id);
+            crate::state::runtime::cache_feed_posts(&feed.items);
+        }
+        Err(error) => ui.error.set(Some(error.to_string())),
+    }
+    ui.refreshing.set(false);
 }

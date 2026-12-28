@@ -1025,11 +1025,38 @@ pub fn page_of_public_meta_preloads(
     meta: Option<&SocialMeta>,
     image_preloads: &[String],
 ) -> String {
+    page_of_public_meta_preloads_island(
+        assets,
+        path,
+        title,
+        inner,
+        noindex,
+        meta,
+        image_preloads,
+        None,
+    )
+}
+
+/// A public page with social metadata, image preloads, and an optional `#nodus-page` island.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "public page rendering takes document facts, social metadata, preloads, and seed island"
+)]
+pub fn page_of_public_meta_preloads_island(
+    assets: &Assets,
+    path: &str,
+    title: &str,
+    inner: &str,
+    noindex: bool,
+    meta: Option<&SocialMeta>,
+    image_preloads: &[String],
+    island: Option<String>,
+) -> String {
     page_marked(
         assets,
         title,
         &chrome(false, false, path, inner),
-        None,
+        island.as_deref(),
         None,
         noindex,
         None,

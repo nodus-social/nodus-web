@@ -74,7 +74,8 @@ pub fn PostCard(
 /// The recommendation carries its author, body, time and counts but not the status's media,
 /// poll or emoji, so those fields stay empty; the card is the timeline's card, not a second
 /// layout that would drift from it.
-fn status_of(item: &PostItem, body: String) -> Status {
+#[must_use]
+pub fn status_of(item: &PostItem, body: String) -> Status {
     Status {
         id: item.status_id.clone(),
         created_at: item.published_at.clone(),

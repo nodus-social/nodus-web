@@ -198,7 +198,7 @@ fn a_pending_thread_with_more_replies_offers_the_older_page() {
     });
 
     assert!(html.contains("Load older replies"), "{html}");
-    assert!(html.contains("Loading older replies…"), "{html}");
+    assert!(!html.contains("Loading older replies…"), "{html}");
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn a_cached_status_renders_immediately_before_context_arrives() {
 
     assert!(html.contains("Root post"), "{html}");
     assert!(!html.contains("Loading thread…"), "{html}");
-    assert!(html.contains("Loading replies…"), "{html}");
+    assert!(!html.contains("Loading replies…"), "{html}");
 }
 
 #[test]

@@ -327,6 +327,134 @@ fn render_thread_for_reader(
     )
 }
 
+/// A remote thread rendered inside the signed-in shell so navigation never flashes empty chrome.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "remote thread SSR takes request facts, target route, fetched status/context, and style"
+)]
+pub(crate) fn render_signed_in_remote_thread(
+    assets: &document::Assets,
+    reader: &document::Reader,
+    staff: bool,
+    host: &str,
+    route_id: &str,
+    status: &nodus_client_core::model::Status,
+    context: &nodus_client_core::model::Context,
+    style: Option<&SessionStyle>,
+) -> String {
+    let mut status = status.clone();
+    let mut context = context.clone();
+    nodus_ui::html::sanitize_status(&mut status);
+    for ancestor in &mut context.ancestors {
+        nodus_ui::html::sanitize_status(ancestor);
+    }
+    for descendant in &mut context.descendants {
+        nodus_ui::html::sanitize_status(descendant);
+    }
+    let web_host = document::instance_host();
+    let hosts = document::link_hosts_for(web_host.as_deref(), Some(reader), Some(host));
+    let path = hosts.status_path(&status.account.acct, route_id, status.url.as_deref());
+    let island = serde_json::json!({
+        "kind": "thread",
+        "host": host,
+        "route_id": route_id,
+        "status": &status,
+        "context": &context,
+    });
+    let reader_owned = reader.clone();
+    let runtime = StaticRuntime::thread_for(&reader_owned, status, context);
+    let inner = painted_shell(&reader_owned, || {
+        nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
+            runtime,
+            route: Route::Thread {
+                host: host.to_owned(),
+                id: route_id.to_owned(),
+            },
+            card: card(),
+            header: None,
+            banner: None,
+        })
+    });
+    document::page_of_with_style(
+        assets,
+        &reader_owned,
+        staff,
+        &path,
+        "Thread",
+        &inner,
+        Some(island.to_string()),
+        style,
+    )
+}
+
+/// A remote profile rendered inside the signed-in shell with a `public_account` island.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "remote profile SSR takes request facts, target route, fetched account/statuses, and style"
+)]
+pub(crate) fn render_signed_in_remote_account(
+    assets: &document::Assets,
+    reader: &document::Reader,
+    staff: bool,
+    host: &str,
+    segment: &str,
+    tab: nodus_web::shared::router::ProfileTab,
+    account: &nodus_client_core::model::Account,
+    statuses: &[nodus_client_core::model::Status],
+    style: Option<&SessionStyle>,
+) -> String {
+    let mut account = account.clone();
+    nodus_ui::html::sanitize_account(&mut account);
+    let statuses: Vec<_> = statuses
+        .iter()
+        .cloned()
+        .map(|mut status| {
+            nodus_ui::html::sanitize_status(&mut status);
+            status
+        })
+        .collect();
+    let path = format!("/accounts/{host}/{segment}{}", tab.suffix());
+    let title = format!("{} · {}", account.acct, reader.acct);
+    let route = if tab == nodus_web::shared::router::ProfileTab::Posts {
+        Route::Account(format!("{host}/{segment}"))
+    } else {
+        Route::AccountTab {
+            id: format!("{host}/{segment}"),
+            tab,
+        }
+    };
+    let island = serde_json::json!({
+        "kind": "public_account",
+        "host": host,
+        "segment": segment,
+        "account": &account,
+        "statuses": &statuses,
+    });
+    let image_preloads = profile_image_preloads(&account);
+    let reader_owned = reader.clone();
+    let runtime = StaticRuntime::profile_for(&reader_owned, account, None, statuses, None);
+    let inner = painted_shell(&reader_owned, || {
+        nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
+            runtime,
+            route,
+            card: card(),
+            header: None,
+            banner: None,
+        })
+    });
+    document::page_of_with_style_preloads(
+        assets,
+        &reader_owned,
+        staff,
+        &path,
+        &title,
+        &inner,
+        Some(island.to_string()),
+        style,
+        &image_preloads,
+    )
+}
+
 /// `/lists`, painted from the shared shell tree.
 ///
 /// Split out of [`read_page_with_style`] so a render test can pin the document this route
@@ -1494,6 +1622,13 @@ pub(crate) fn render_public_thread_with_options(
         kind: "article",
         discord_component,
     };
+    let island = serde_json::json!({
+        "kind": "thread",
+        "host": host,
+        "route_id": id,
+        "status": &status,
+        "context": &context,
+    });
     let inner = painted_with_web_host(web_host, Some(host), || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime: StaticRuntime::thread(status, context),
@@ -1506,13 +1641,15 @@ pub(crate) fn render_public_thread_with_options(
             banner: None,
         })
     });
-    document::page_of_public_meta(
+    document::page_of_public_meta_preloads_island(
         assets,
         &path,
         &meta.title.clone().unwrap_or_else(|| "Post".to_owned()),
         &inner,
         false,
         Some(&meta),
+        &[],
+        Some(island.to_string()),
     )
 }
 
@@ -1709,6 +1846,13 @@ pub(crate) fn render_public_account_with_web_tab(
             tab,
         }
     };
+    let island = serde_json::json!({
+        "kind": "public_account",
+        "host": host,
+        "segment": id,
+        "account": &account,
+        "statuses": &statuses,
+    });
     let inner = painted_with_web_host(web_host, Some(host), || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime: StaticRuntime::profile(account.clone(), None, statuses, None),
@@ -1746,7 +1890,7 @@ pub(crate) fn render_public_account_with_web_tab(
         discord_component: None,
     };
     let image_preloads = profile_image_preloads(&account);
-    document::page_of_public_meta_preloads(
+    document::page_of_public_meta_preloads_island(
         assets,
         &path,
         &display,
@@ -1754,6 +1898,7 @@ pub(crate) fn render_public_account_with_web_tab(
         noindex,
         Some(&meta),
         &image_preloads,
+        Some(island.to_string()),
     )
 }
 
@@ -2886,15 +3031,79 @@ mod painting {
     }
 
     #[test]
-    fn a_public_profile_paints_no_island_and_no_relationship() {
+    fn a_public_profile_paints_a_public_account_island_without_relationship() {
         let alice = test_account("1", "Alice Example", "Writer of things");
         let first = test_status("10", "First post body", &alice);
         let html =
             super::render_public_account(&test_assets(), "pages.example", "1", alice, vec![first]);
 
-        assert!(!html.contains("nodus-page"), "{html}");
-        assert!(!html.contains("\"relationship\""), "{html}");
+        let (_, after) = html
+            .split_once("<script id=\"nodus-page\" type=\"application/json\">")
+            .expect("public profile must include #nodus-page island");
+        let (island, _) = after
+            .split_once("</script>")
+            .expect("public profile closes its island");
+        let parsed: serde_json::Value =
+            serde_json::from_str(island).expect("public profile island is valid JSON");
+        assert_eq!(parsed["kind"], "public_account");
+        assert_eq!(parsed["host"], "pages.example");
+        assert_eq!(parsed["segment"], "1");
+        assert!(parsed.get("relationship").is_none(), "{island}");
         assert!(html.contains("First post body"), "{html}");
+    }
+
+    #[test]
+    fn public_and_signed_in_remote_threads_emit_thread_islands_without_loading_banner() {
+        let alice = test_account("1", "Alice Example", "Writer of things");
+        let focal = test_status("10", "Remote focal body", &alice);
+        let ctx = nodus_client_core::model::Context {
+            ancestors: Vec::new(),
+            descendants: Vec::new(),
+        };
+        let pub_html = super::render_public_thread(
+            &test_assets(),
+            "remote.example",
+            "route-10",
+            focal.clone(),
+            ctx.clone(),
+        );
+        let (_, after) = pub_html
+            .split_once("<script id=\"nodus-page\" type=\"application/json\">")
+            .expect("public thread must include #nodus-page island");
+        let (island, _) = after
+            .split_once("</script>")
+            .expect("public thread closes its island");
+        let parsed: serde_json::Value =
+            serde_json::from_str(island).expect("public thread island is valid JSON");
+        assert_eq!(parsed["kind"], "thread");
+        assert_eq!(parsed["host"], "remote.example");
+        assert_eq!(parsed["route_id"], "route-10");
+        assert!(pub_html.contains("Remote focal body"), "{pub_html}");
+        assert!(!pub_html.contains("Loading thread…"), "{pub_html}");
+
+        let signed_html = super::render_signed_in_remote_thread(
+            &test_assets(),
+            &reader("ada@home.example"),
+            false,
+            "remote.example",
+            "route-10",
+            &focal,
+            &ctx,
+            None,
+        );
+        let (_, after) = signed_html
+            .split_once("<script id=\"nodus-page\" type=\"application/json\">")
+            .expect("signed-in remote thread must include #nodus-page island");
+        let (island, _) = after
+            .split_once("</script>")
+            .expect("signed-in remote thread closes its island");
+        let parsed: serde_json::Value =
+            serde_json::from_str(island).expect("signed-in remote thread island is valid JSON");
+        assert_eq!(parsed["kind"], "thread");
+        assert_eq!(parsed["host"], "remote.example");
+        assert_eq!(parsed["route_id"], "route-10");
+        assert!(signed_html.contains("Remote focal body"), "{signed_html}");
+        assert!(!signed_html.contains("Loading thread…"), "{signed_html}");
     }
 
     #[test]

@@ -264,7 +264,7 @@ fn a_visitor_profile_with_pending_meta_pages_by_its_link_cursor() {
     });
 
     assert!(html.contains(r#"data-auto-more="asking""#), "{html}");
-    assert!(html.contains("Loading older posts…"), "{html}");
+    assert!(!html.contains("Loading older posts…"), "{html}");
 }
 
 #[test]

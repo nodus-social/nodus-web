@@ -72,7 +72,8 @@ pub fn StatusBody(
 ) -> impl IntoView {
     // Per status, not global: a reader who opens one post's warning has not consented to the
     // next one, and the flag is a claim about this attachment set only.
-    let (revealed, set_revealed) = signal(revealed_init);
+    let (revealed, set_revealed) =
+        signal(revealed_init || crate::sensitive::is_revealed(&status.id));
     let (translated, set_translated) = signal(Option::<Translation>::None);
     let (translating, set_translating) = signal(false);
     let (translation_error, set_translation_error) = signal(Option::<String>::None);
@@ -201,7 +202,10 @@ pub fn StatusBody(
     // quote, so a payload that names another quote cannot recurse through the page.
     let quote = StoredValue::new(status.quote.as_deref().cloned());
     let veil_label = StoredValue::new(attachments_label(&status));
-    let reveal_media = Callback::new(move |()| set_revealed.set(true));
+    let reveal_media = Callback::new(move |()| {
+        crate::sensitive::reveal(&post_id.get_value());
+        set_revealed.set(true);
+    });
     let poll = StoredValue::new(status.poll.clone());
     let preview_card = status.card.clone();
 
@@ -213,7 +217,15 @@ pub fn StatusBody(
                     <button
                         type="button"
                         class="btn btn-ghost btn-sm"
-                        on:click=move |_| set_revealed.update(|revealed| *revealed = !*revealed)
+                        on:click=move |_| {
+                            let next = !revealed.get_untracked();
+                            if next {
+                                crate::sensitive::reveal(&post_id.get_value());
+                            } else {
+                                crate::sensitive::hide(&post_id.get_value());
+                            }
+                            set_revealed.set(next);
+                        }
                     >
                         {move || if revealed.get() { "Hide content" } else { "Show content" }}
                     </button>

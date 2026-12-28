@@ -286,9 +286,9 @@ impl Runtime for PendingAccountRuntime {
 }
 
 #[test]
-fn a_pending_profile_says_older_posts_are_still_loading() {
+fn a_pending_profile_omits_passive_loading_text() {
     let html = render_with(Arc::new(PendingAccountRuntime));
-    assert!(html.contains("Loading older posts…"), "{html}");
+    assert!(!html.contains("Loading older posts…"), "{html}");
 }
 
 #[test]
