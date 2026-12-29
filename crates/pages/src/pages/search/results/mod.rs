@@ -91,7 +91,7 @@ pub fn Results(
     card: Option<Callback<Status, AnyView>>,
 ) -> impl IntoView {
     let direct_profile = Signal::derive(move || {
-        let text = query.map(|q| q.get()).unwrap_or_default();
+        let text = query?.get();
         let (label, href) = direct_profile_target(&text)?;
         let wanted = label.trim_start_matches('@');
         let already_present = accounts.get().iter().any(|account| {
