@@ -55,6 +55,7 @@ fn sample_status(content: &str, emojis: Vec<CustomEmoji>) -> Status {
         reblog: None,
         quote: None,
         in_reply_to_id: None,
+        group_id: None,
         emojis,
         url: None,
         sensitive: false,

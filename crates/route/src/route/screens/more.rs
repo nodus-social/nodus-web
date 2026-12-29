@@ -19,6 +19,7 @@ fn groups() -> Vec<SheetGroup> {
                 ),
                 BarTab::new("Scheduled", Icon::Clock, Route::Scheduled.path()),
                 BarTab::new("Lists", Icon::List, Route::Lists.path()),
+                BarTab::new("Groups", Icon::Users, Route::Groups.path()),
             ],
         },
         SheetGroup {

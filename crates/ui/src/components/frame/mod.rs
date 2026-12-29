@@ -306,6 +306,8 @@ fn mobile_subview_label(path: &str) -> Option<&'static str> {
         Some("Thread / Profile")
     } else if path.starts_with("/lists") {
         Some("Lists")
+    } else if path.starts_with("/groups") {
+        Some("Groups")
     } else if path.starts_with("/libraries") {
         Some("Libraries")
     } else if path.starts_with("/saved") {

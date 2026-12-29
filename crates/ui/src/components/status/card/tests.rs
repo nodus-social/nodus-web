@@ -70,6 +70,7 @@ fn status_with(content: &str, media: Vec<MediaAttachment>) -> Status {
         reblog: None,
         quote: None,
         in_reply_to_id: None,
+        group_id: None,
         emojis: Vec::new(),
         url: None,
         sensitive: false,

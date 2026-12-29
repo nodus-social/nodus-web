@@ -364,6 +364,8 @@ pub struct NewStatus {
     pub place: Option<Place>,
     /// Event metadata to attach, when the post plans one.
     pub event: Option<EventDraft>,
+    /// Group to post into, when the post belongs to one.
+    pub group_id: Option<String>,
 }
 
 impl NewStatus {
@@ -380,6 +382,7 @@ impl NewStatus {
             language: None,
             place: None,
             event: None,
+            group_id: None,
         }
     }
 
@@ -407,6 +410,7 @@ impl NewStatus {
             language: self.language.clone(),
             place: self.place.clone(),
             event: self.event.clone(),
+            group_id: self.group_id.clone(),
         }
     }
 }

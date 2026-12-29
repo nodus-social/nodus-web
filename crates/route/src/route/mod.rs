@@ -897,6 +897,19 @@ pub fn RouteView(
             <ListsScreen runtime card picked=Some(id)/>
         }
         .into_any(),
+        Route::Groups | Route::Group(_) => view! {
+            <crate::Screen>
+                <crate::PageHeader
+                    title="Groups"
+                    description="Public and private groups with members, posts and channels"
+                />
+                <crate::Note>
+                    "Groups are read with your session, which this render does not have. 
+                     Open this address in the app to browse groups."
+                </crate::Note>
+            </crate::Screen>
+        }
+        .into_any(),
         Route::More => {
             let path = runtime.last_path().unwrap_or_else(|| route.path());
             let navigate = Some(Callback::new(move |path: String| runtime.navigate(path)));
@@ -1287,6 +1300,7 @@ mod tests {
             reblog: None,
             quote: None,
             in_reply_to_id: None,
+            group_id: None,
             emojis: Vec::new(),
             url: None,
             sensitive: false,

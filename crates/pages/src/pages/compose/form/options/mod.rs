@@ -47,6 +47,9 @@ pub fn ComposerOptions(
     /// The language picker, whose list is the instance's to answer.
     #[prop(optional)]
     language: Option<ChildrenFn>,
+    /// The group picker, whose list is the instance's to answer.
+    #[prop(optional)]
+    group: Option<ChildrenFn>,
 ) -> impl IntoView {
     view! {
         <div class="flex flex-wrap items-center gap-2">
@@ -75,6 +78,7 @@ pub fn ComposerOptions(
             </select>
 
             {language.map(|language| language())}
+            {group.map(|group| group())}
 
             <button
                 type="button"

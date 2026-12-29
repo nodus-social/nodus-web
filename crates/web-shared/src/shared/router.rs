@@ -104,6 +104,10 @@ pub enum Route {
     /// One of those lists, open. The list is in the address so a roster or a timeline can
     /// be linked, reloaded and returned to.
     List(String),
+    /// Public and private groups with members, posts and channels.
+    Groups,
+    /// One group, open with its members, posts and channels.
+    Group(String),
     /// The phone's door to everything the bottom bar does not hold.
     More,
     /// Writing a new status.
@@ -257,6 +261,8 @@ impl Route {
             Self::Scheduled => "/scheduled".to_owned(),
             Self::Lists => "/lists".to_owned(),
             Self::List(id) => format!("/lists/{id}"),
+            Self::Groups => "/groups".to_owned(),
+            Self::Group(id) => format!("/groups/{id}"),
             Self::Libraries => "/libraries".to_owned(),
             Self::Library(id) => format!("/libraries/{id}"),
             Self::More => "/more".to_owned(),
@@ -351,6 +357,11 @@ impl Route {
                 return Self::List(id.to_owned());
             }
         }
+        if let Some(id) = trimmed.strip_prefix("/groups/") {
+            if !id.is_empty() {
+                return Self::Group(id.to_owned());
+            }
+        }
         if let Some(id) = trimmed.strip_prefix("/libraries/") {
             if !id.is_empty() {
                 return Self::Library(id.to_owned());
@@ -412,6 +423,7 @@ impl Route {
             "/saved" => Self::Saved(SHELF_DEFAULT.to_owned()),
             "/scheduled" => Self::Scheduled,
             "/lists" => Self::Lists,
+            "/groups" => Self::Groups,
             "/libraries" => Self::Libraries,
             "/more" => Self::More,
             "/compose" => Self::Compose,

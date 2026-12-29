@@ -54,6 +54,7 @@ fn status(id: &str, author: &str, parent: Option<&str>) -> Status {
         reblog: None,
         quote: None,
         in_reply_to_id: parent.map(ToOwned::to_owned),
+        group_id: None,
         emojis: Vec::new(),
         url: None,
         sensitive: false,

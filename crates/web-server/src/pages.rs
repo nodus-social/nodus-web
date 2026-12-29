@@ -2874,6 +2874,7 @@ mod painting {
             reblog: None,
             quote: None,
             in_reply_to_id: None,
+            group_id: None,
             emojis: vec![nodus_client_core::model::CustomEmoji {
                 shortcode: "wave".to_owned(),
                 url: "https://cdn.test/wave.png".to_owned(),
@@ -3006,6 +3007,7 @@ mod painting {
             reblog: None,
             quote: None,
             in_reply_to_id: None,
+            group_id: None,
             emojis: Vec::new(),
             url: None,
             sensitive: false,
@@ -4158,6 +4160,7 @@ mod painting {
             reblog: None,
             quote: None,
             in_reply_to_id: None,
+            group_id: None,
             emojis: Vec::new(),
             url: None,
             sensitive: false,

@@ -76,6 +76,7 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
     let (visibility, set_visibility) = signal(start.visibility);
     let (spoiler, set_spoiler) = signal(start.spoiler);
     let (language, set_language) = signal(start.language); // empty: let the instance guess
+    let (group_id, set_group_id) = signal(None::<String>);
     let (warning_open, set_warning_open) = signal(start.warning_open);
     let (sensitive, set_sensitive) = signal(start.sensitive);
     // Stored rather than captured: the submit handler and the button label both read it,
@@ -128,6 +129,7 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
             sensitive.get_untracked(),
             language.get_untracked(),
             reply_to.clone(),
+            group_id.get_untracked(),
         );
         let editing = editing.get_value();
         let parts = if editing.is_some() || !thread {
@@ -221,6 +223,8 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
                 set_spoiler=set_spoiler
                 language=language
                 set_language=set_language
+                group=group_id
+                set_group=set_group_id
             />
 
             <Attachments media=media set_error=set_error/>
@@ -261,6 +265,10 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
 ///
 /// A function rather than an inline block so the component stays inside clippy's line
 /// budget: the composer's layout is long enough on its own, and this part is pure data.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a wire draft names each field the API accepts, one argument per field"
+)]
 fn wire_status(
     text: String,
     visibility: nodus_client_core::model::Visibility,
@@ -269,9 +277,11 @@ fn wire_status(
     sensitive: bool,
     language: String,
     reply_to: Option<String>,
+    group_id: Option<String>,
 ) -> NewStatus {
     let mut status = NewStatus::text(text, visibility);
     status.reply_to = reply_to;
+    status.group_id = group_id;
     status.media_ids = media.into_iter().map(|attachment| attachment.id).collect();
     status.spoiler_text = spoiler_text;
     status.sensitive = sensitive;

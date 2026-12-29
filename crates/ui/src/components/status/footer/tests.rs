@@ -63,6 +63,7 @@ fn status_with_reactions(reactions: Vec<ReactionCount>) -> Status {
         reblog: None,
         quote: None,
         in_reply_to_id: None,
+        group_id: None,
         emojis: Vec::new(),
         url: None,
         sensitive: false,

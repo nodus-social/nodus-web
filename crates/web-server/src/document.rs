@@ -1784,6 +1784,7 @@ mod tests {
             reblog: None,
             quote: None,
             in_reply_to_id: None,
+            group_id: None,
             emojis: vec![CustomEmoji {
                 shortcode: "wave".to_owned(),
                 url: "https://cdn.test/wave.png".to_owned(),
@@ -1966,6 +1967,7 @@ mod tests {
             created_at: "2026-01-01T00:00:00Z".to_owned(),
             content: content.to_owned(),
             visibility: Visibility::Public,
+            group_id: None,
             account: Account {
                 id: "9".to_owned(),
                 acct: acct.to_owned(),

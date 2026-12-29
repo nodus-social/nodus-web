@@ -28,7 +28,7 @@ pub fn icon_of(label: &str) -> Icon {
     match label {
         "Home" => Icon::Home,
         "Feed" => Icon::Sparkle,
-        "Local" | "People" => Icon::Users,
+        "Local" | "People" | "Groups" => Icon::Users,
         "Federated" => Icon::Globe,
         "Messages" => Icon::Mail,
         "Notifications" => Icon::Bell,
@@ -177,6 +177,11 @@ pub fn rail() -> Vec<Group> {
                     label: "Notifications",
                     href: "/notifications",
                     hint: "Mentions, boosts, favourites and follow requests",
+                },
+                Destination {
+                    label: "Groups",
+                    href: "/groups",
+                    hint: "Public and private groups with members and channels",
                 },
             ],
         },

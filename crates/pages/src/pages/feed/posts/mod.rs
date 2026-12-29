@@ -123,6 +123,7 @@ pub fn status_of(item: &PostItem, body: String) -> Status {
         reblog: None,
         quote: None,
         in_reply_to_id: None,
+        group_id: None,
         emojis: item.emojis.iter().map(emoji_of).collect(),
         url: (!item.url.trim().is_empty()).then(|| item.url.clone()),
         sensitive: item.sensitive,

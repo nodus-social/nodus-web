@@ -8,7 +8,8 @@
 use std::sync::Arc;
 
 use leptos::prelude::*;
-use nodus_client_core::model::Visibility;
+use leptos::task::spawn_local;
+use nodus_client_core::model::{GroupDto, Visibility};
 use nodus_pages::pages::compose::form::options::{
     ComposerOptions as OptionsRow, ComposerOptionsProps as OptionsRowProps,
 };
@@ -26,12 +27,52 @@ pub fn ComposerOptions(
     set_spoiler: WriteSignal<String>,
     language: ReadSignal<String>,
     set_language: WriteSignal<String>,
+    group: ReadSignal<Option<String>>,
+    set_group: WriteSignal<Option<String>>,
 ) -> impl IntoView {
+    let (groups, set_groups) = signal(Vec::<GroupDto>::new());
+    Effect::new(move |_| {
+        spawn_local(async move {
+            if let Ok(found) = crate::state::bridge::groups::list().await {
+                set_groups.set(found);
+            }
+        });
+    });
     // A slot rather than a child: the row places the picker between the visibility select and
     // the warning toggle, so it cannot be the trailing `children` block.
     let picker = Arc::new(move || {
         view! { <crate::ui::language::LanguagePicker language=language set_language=set_language/> }
             .into_any()
+    }) as ChildrenFn;
+
+    let group_picker = Arc::new(move || {
+        view! {
+            <select
+                class="select select-bordered select-sm"
+                aria-label="Post to group"
+                on:change=move |event| {
+                    let picked = event_target_value(&event);
+                    set_group.set((!picked.is_empty()).then_some(picked));
+                }
+            >
+                <option value="" selected=move || group.get().is_none()>"No group"</option>
+                <For each=move || groups.get() key=|group| group.id.clone() let:entry>
+                    {
+                        let id = StoredValue::new(entry.id.clone());
+                        let name = entry.name.clone();
+                        view! {
+                            <option
+                                value=entry.id.clone()
+                                selected=move || group.get().as_deref() == Some(id.get_value().as_str())
+                            >
+                                {name}
+                            </option>
+                        }
+                    }
+                </For>
+            </select>
+        }
+        .into_any()
     }) as ChildrenFn;
 
     // The props struct is filled directly because view syntax can hand a component a slot but
@@ -50,5 +91,6 @@ pub fn ComposerOptions(
         on_sensitive: Some(Callback::new(move |flag: bool| set_sensitive.set(flag))),
         on_spoiler: Some(Callback::new(move |text: String| set_spoiler.set(text))),
         language: Some(picker),
+        group: Some(group_picker),
     })
 }

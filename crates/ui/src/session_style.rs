@@ -893,6 +893,7 @@ pub fn default_nav_items() -> Vec<NavItemConfig> {
         ("saved", "Saved", "/saved/favourites"),
         ("scheduled", "Scheduled", "/scheduled"),
         ("lists", "Lists", "/lists"),
+        ("groups", "Groups", "/groups"),
         ("libraries", "Libraries", "/libraries"),
         ("settings", "Settings", "/settings/account"),
     ]
@@ -911,7 +912,7 @@ pub fn default_nav_items() -> Vec<NavItemConfig> {
 /// Which starter category a default destination belongs to.
 fn default_rail_for(id: &str) -> &'static str {
     match id {
-        "home" | "messages" | "notifications" => "read",
+        "home" | "messages" | "notifications" | "groups" => "read",
         "search" | "people" | "saved" => "find",
         _ => "library",
     }
@@ -2193,7 +2194,7 @@ mod hidden_tests {
                 .iter()
                 .map(|item| item.label.as_str())
                 .collect::<Vec<_>>(),
-            vec!["Home", "Messages", "Notifications"]
+            vec!["Home", "Messages", "Notifications", "Groups"]
         );
 
         // A card that empties out stays addressable while editing.
@@ -2680,7 +2681,7 @@ mod tests {
             .into_iter()
             .map(|item| item.id.as_str())
             .collect();
-        assert_eq!(read, vec!["messages", "home", "notifications"]);
+        assert_eq!(read, vec!["messages", "home", "notifications", "groups"]);
     }
 
     #[test]
@@ -2693,7 +2694,7 @@ mod tests {
             .into_iter()
             .map(|item| item.id.as_str())
             .collect();
-        assert_eq!(read, vec!["notifications", "home", "messages"]);
+        assert_eq!(read, vec!["notifications", "home", "messages", "groups"]);
     }
 
     #[test]

@@ -209,6 +209,13 @@ impl Screens {
             Route::Library(id) => {
                 view! { <crate::routes::libraries::LibraryScreen id=id/> }.into_any()
             }
+            // Groups are read and written with a session: the list, its members, its posts
+            // and its channels all live under the signed-in account's token.
+            Route::Groups | Route::Group(_) if !signed_in_now => {
+                view! { <SignIn note="Sign in to open groups."/> }.into_any()
+            }
+            Route::Groups => view! { <crate::routes::groups::GroupsScreen/> }.into_any(),
+            Route::Group(id) => view! { <crate::routes::groups::GroupScreen id=id/> }.into_any(),
             // The console itself is drawn by `RouteView`, which knows each section; only a
             // signed-out visitor is sent to sign in.
             Route::Admin(_) | Route::Moderation(_) if !signed_in_now => {

@@ -38,6 +38,7 @@ pub mod accounts;
 pub mod actions;
 pub mod capabilities;
 pub(crate) mod custom_emojis;
+pub mod groups;
 pub mod media;
 pub mod migration;
 pub mod misskey;

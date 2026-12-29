@@ -8,6 +8,7 @@ pub mod compose;
 pub mod feed;
 pub mod filtering;
 pub mod format;
+pub mod groups;
 pub mod home;
 pub mod libraries;
 #[cfg(feature = "admin")]
