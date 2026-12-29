@@ -5,8 +5,8 @@ use nodus_client_core::model::{
     GroupChannel, GroupChannelMessage, GroupDto, GroupMember, GroupRole, GroupVisibility, Status,
 };
 
-use super::{ROLES, role_from_wire, role_label, stop_submit, visibility_label};
-use crate::{PageHeader, Screen, display_handle, display_name};
+use super::{ASSIGNABLE_ROLES, role_from_wire, role_label, stop_submit, visibility_label};
+use crate::{PageHeader, Screen, StatusCardSkeletonList, display_handle, display_name};
 
 /// The group post composer and the line under it.
 #[derive(Clone)]
@@ -31,7 +31,6 @@ pub struct GroupMembersState {
     pub on_add: Callback<()>,
     pub on_update_role: Callback<(String, GroupRole)>,
     pub on_remove: Callback<String>,
-    pub on_membership: Callback<bool>,
 }
 
 impl std::fmt::Debug for GroupPostState {
@@ -58,6 +57,8 @@ pub struct GroupChannelsState {
     pub channels: Signal<Vec<GroupChannel>>,
     pub active: Signal<Option<String>>,
     pub messages: Signal<Vec<GroupChannelMessage>>,
+    pub messages_more: Signal<bool>,
+    pub messages_busy: Signal<bool>,
     pub name: Signal<String>,
     pub description: Signal<String>,
     pub message: Signal<String>,
@@ -70,6 +71,7 @@ pub struct GroupChannelsState {
     pub on_create: Callback<()>,
     pub on_delete: Callback<String>,
     pub on_send: Callback<()>,
+    pub on_more_messages: Callback<()>,
 }
 
 /// One group, open.
@@ -84,18 +86,35 @@ pub fn GroupDetailPage(
     error: Signal<Option<String>>,
     statuses: Signal<Vec<Status>>,
     statuses_more: Signal<bool>,
+    statuses_busy: Signal<bool>,
     status_card: Callback<Status, AnyView>,
     on_more_statuses: Callback<()>,
+    on_membership: Callback<bool>,
     post: GroupPostState,
     members: GroupMembersState,
     channels: GroupChannelsState,
 ) -> impl IntoView {
-    let can_manage = Signal::derive(move || {
+    let viewer_role = Memo::new(move |_| group.get().and_then(|item| item.viewer_role));
+    let is_member = Memo::new(move |_| viewer_role.get().is_some());
+    let is_owner = Memo::new(move |_| viewer_role.get() == Some(GroupRole::Owner));
+    let can_manage =
+        Memo::new(move |_| matches!(viewer_role.get(), Some(GroupRole::Owner | GroupRole::Admin)));
+    let name = Memo::new(move |_| group.get().map_or_else(String::new, |item| item.name));
+    let slug = Memo::new(move |_| group.get().map_or_else(String::new, |item| item.slug));
+    let description = Memo::new(move |_| {
         group
             .get()
-            .and_then(|group| group.viewer_role)
-            .is_some_and(|role| matches!(role, GroupRole::Owner | GroupRole::Admin))
+            .map_or_else(String::new, |item| item.description)
     });
+    let visibility = Memo::new(move |_| {
+        group
+            .get()
+            .map_or(GroupVisibility::Public, |item| item.visibility)
+    });
+    let member_count = Memo::new(move |_| group.get().map_or(0, |item| item.member_count));
+    let members_busy = members.busy;
+
+    let body = StoredValue::new((post, members, channels));
 
     view! {
         <Screen>
@@ -106,76 +125,109 @@ pub fn GroupDetailPage(
                     }
                 })
             }}
-            {move || {
-                if let Some(group) = group.get() {
-                    let visibility = group.visibility;
-                    let viewer_role = group.viewer_role;
-                    let name = group.name.clone();
-                    let slug = group.slug.clone();
-                    let description = group.description.clone();
-                    let member_count = group.member_count;
+            <Show
+                when=move || group.get().is_some()
+                fallback=move || {
+                    view! {
+                        <Show
+                            when=move || loading.get()
+                            fallback=|| {
+                                view! { <PageHeader title="Group" description="This group is not available"/> }
+                            }
+                        >
+                            <div class="flex flex-col gap-3" aria-hidden="true" data-skeleton="group-detail">
+                                <div class="flex flex-col gap-2">
+                                    <div class="flex items-center gap-2">
+                                        <div class="h-6 w-48 animate-pulse rounded bg-base-300/70"></div>
+                                        <div class="h-5 w-16 animate-pulse rounded bg-base-300/50"></div>
+                                    </div>
+                                    <div class="h-3.5 w-36 animate-pulse rounded bg-base-300/50"></div>
+                                    <div class="h-4 w-2/3 animate-pulse rounded bg-base-300/60"></div>
+                                </div>
+                                <StatusCardSkeletonList count=2/>
+                            </div>
+                        </Show>
+                    }
+                }
+            >
+                {move || {
+                    let (post, members, channels) = body.get_value();
                     view! {
                         <GroupHeader
-                            name=name
-                            slug=slug
-                            description=description
-                            visibility=visibility
-                            member_count=member_count
-                            viewer_role=viewer_role
-                            on_membership=members.on_membership
+                            name=name.into()
+                            slug=slug.into()
+                            description=description.into()
+                            visibility=visibility.into()
+                            member_count=member_count.into()
+                            viewer_role=viewer_role.into()
+                            busy=members_busy
+                            on_membership=on_membership
                         />
                         <GroupPostsPanel
+                            visibility=visibility.into()
+                            is_member=is_member.into()
                             statuses=statuses
                             more=statuses_more
+                            statuses_busy=statuses_busy
                             card=status_card
                             on_more=on_more_statuses
-                            post=post.clone()
+                            post=post
                         />
-                        <GroupMembersPanel can_manage=can_manage members=members.clone()/>
-                        <GroupChannelsPanel can_manage=can_manage channels=channels.clone()/>
+                        <GroupMembersPanel
+                            is_owner=is_owner.into()
+                            can_manage=can_manage.into()
+                            members=members
+                        />
+                        <GroupChannelsPanel
+                            is_member=is_member.into()
+                            can_manage=can_manage.into()
+                            channels=channels
+                        />
                     }
-                    .into_any()
-                } else {
-                    let note = if loading.get() {
-                        "Opening this group"
-                    } else {
-                        "This group is not available"
-                    };
-                    view! { <PageHeader title="Group" description=note/> }.into_any()
-                }
-            }}
+                }}
+            </Show>
         </Screen>
     }
 }
 
 /// The group's name, description, visibility, role and join/leave control.
 #[component]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "reactive header fields stay independent so updates do not remount sibling panels"
+)]
 fn GroupHeader(
-    name: String,
-    slug: String,
-    description: String,
-    visibility: GroupVisibility,
-    member_count: u64,
-    viewer_role: Option<GroupRole>,
+    name: Signal<String>,
+    slug: Signal<String>,
+    description: Signal<String>,
+    visibility: Signal<GroupVisibility>,
+    member_count: Signal<u64>,
+    viewer_role: Signal<Option<GroupRole>>,
+    busy: Signal<bool>,
     on_membership: Callback<bool>,
 ) -> impl IntoView {
-    let handle = format!("@{slug}");
-    let count = format!("{member_count} members");
     view! {
         <header class="flex flex-col gap-1">
             <div class="flex flex-wrap items-center gap-2">
-                <h1 class="text-lg font-semibold">{name}</h1>
-                <span class="badge badge-outline">{visibility_label(visibility)}</span>
-                {viewer_role.map(|role| view! { <span class="badge badge-ghost">{role_label(role)}</span> })}
+                <h1 class="text-lg font-semibold">{move || name.get()}</h1>
+                <span class="badge badge-outline">{move || visibility_label(visibility.get())}</span>
+                {move || {
+                    viewer_role
+                        .get()
+                        .map(|role| view! { <span class="badge badge-ghost">{role_label(role)}</span> })
+                }}
             </div>
-            <p class="text-xs opacity-60">{format!("{handle} · {count}")}</p>
-            <p class="text-sm">{description}</p>
+            <p class="text-xs opacity-60">
+                {move || format!("@{} · {} members", slug.get(), member_count.get())}
+            </p>
+            <p class="text-sm">{move || description.get()}</p>
             <div class="flex flex-wrap gap-2">
-                {match viewer_role {
+                {move || match viewer_role.get() {
                     None => view! {
                         <button
                             type="button"
                             class="btn btn-secondary btn-sm"
+                            disabled=move || busy.get()
                             on:click=move |_| on_membership.run(true)
                         >
                             "Join group"
@@ -187,6 +239,7 @@ fn GroupHeader(
                         <button
                             type="button"
                             class="btn btn-ghost btn-sm"
+                            disabled=move || busy.get()
                             on:click=move |_| on_membership.run(false)
                         >
                             "Leave group"
@@ -201,9 +254,16 @@ fn GroupHeader(
 
 /// The group's post composer and its timeline.
 #[component]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "composer busy and paging busy are separate so paging does not lock composing"
+)]
 fn GroupPostsPanel(
+    visibility: Signal<GroupVisibility>,
+    is_member: Signal<bool>,
     statuses: Signal<Vec<Status>>,
     more: Signal<bool>,
+    statuses_busy: Signal<bool>,
     card: Callback<Status, AnyView>,
     on_more: Callback<()>,
     post: GroupPostState,
@@ -220,30 +280,43 @@ fn GroupPostsPanel(
         <section class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-100 p-3">
             <h2 class="text-sm font-semibold">"Posts"</h2>
             <p class="text-xs opacity-60">
-                "Posts in a group use private visibility: only members can see them."
+                {move || {
+                    if visibility.get() == GroupVisibility::Private {
+                        "Posts in this private group use private visibility: only members can see them."
+                    } else {
+                        "Posts in this public group use public visibility."
+                    }
+                }}
             </p>
-            <form
-                class="flex flex-col gap-2"
-                on:submit=move |event| {
-                    stop_submit(&event);
-                    on_post.run(());
+            <Show
+                when=move || is_member.get()
+                fallback=|| {
+                    view! { <p class="text-xs opacity-60">"Join this group to post."</p> }
                 }
             >
-                <textarea
-                    class="textarea textarea-bordered textarea-sm w-full"
-                    aria-label="Write a group post"
-                    placeholder="Write a post for this group"
-                    prop:value=move || body.get()
-                    on:input=move |event| on_body.run(event_target_value(&event))
-                ></textarea>
-                <button
-                    type="submit"
-                    class="btn btn-secondary btn-sm w-fit"
-                    disabled=move || busy.get() || body.get().trim().is_empty()
+                <form
+                    class="flex flex-col gap-2"
+                    on:submit=move |event| {
+                        stop_submit(&event);
+                        on_post.run(());
+                    }
                 >
-                    "Post to group"
-                </button>
-            </form>
+                    <textarea
+                        class="textarea textarea-bordered textarea-sm w-full"
+                        aria-label="Write a group post"
+                        placeholder="Write a post for this group"
+                        prop:value=move || body.get()
+                        on:input=move |event| on_body.run(event_target_value(&event))
+                    ></textarea>
+                    <button
+                        type="submit"
+                        class="btn btn-secondary btn-sm w-fit"
+                        disabled=move || busy.get() || body.get().trim().is_empty()
+                    >
+                        "Post to group"
+                    </button>
+                </form>
+            </Show>
             <Show when=move || error.get().is_some()>
                 <p class="text-error text-xs" role="alert">{move || error.get().unwrap_or_default()}</p>
             </Show>
@@ -259,7 +332,7 @@ fn GroupPostsPanel(
                 <button
                     type="button"
                     class="btn btn-ghost btn-sm w-fit"
-                    disabled=move || busy.get()
+                    disabled=move || statuses_busy.get()
                     on:click=move |_| on_more.run(())
                 >
                     "Load older posts"
@@ -271,7 +344,11 @@ fn GroupPostsPanel(
 
 /// The members roster, with role and membership controls for owners and admins.
 #[component]
-fn GroupMembersPanel(can_manage: Signal<bool>, members: GroupMembersState) -> impl IntoView {
+fn GroupMembersPanel(
+    is_owner: Signal<bool>,
+    can_manage: Signal<bool>,
+    members: GroupMembersState,
+) -> impl IntoView {
     let GroupMembersState {
         members,
         busy,
@@ -283,9 +360,7 @@ fn GroupMembersPanel(can_manage: Signal<bool>, members: GroupMembersState) -> im
         on_add,
         on_update_role,
         on_remove,
-        on_membership,
     } = members;
-    let _ = on_membership;
 
     view! {
         <section class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-100 p-3">
@@ -297,38 +372,73 @@ fn GroupMembersPanel(can_manage: Signal<bool>, members: GroupMembersState) -> im
                 <For each=move || members.get() key=|member| member.account.id.clone() let:member>
                     {
                         let account_id = StoredValue::new(member.account.id.clone());
+                        let role_id = StoredValue::new(member.account.id.clone());
                         let select_id = StoredValue::new(member.account.id.clone());
                         let remove_id = StoredValue::new(member.account.id.clone());
-                        let role_now = member.role;
+                        let initial_role = member.role;
+                        // Derive directly from `members` (not `Memo`) so a rejected write that
+                        // touches `members` snaps the <select> back to the server's role.
+                        let current_role = Signal::derive(move || {
+                            let id = role_id.get_value();
+                            members
+                                .get()
+                                .into_iter()
+                                .find(|entry| entry.account.id == id)
+                                .map_or(initial_role, |entry| entry.role)
+                        });
+                        let is_owner_row = move || current_role.get() == GroupRole::Owner;
+                        let can_edit_role = move || is_owner.get() && !is_owner_row();
+                        let can_remove = move || {
+                            let target = current_role.get();
+                            (is_owner.get() && target != GroupRole::Owner)
+                                || (can_manage.get() && target == GroupRole::Member)
+                        };
                         let name = display_name(&member.account.display_name, &member.account.acct);
                         let handle = display_handle(&member.account.acct);
                         view! {
-                            <li class="flex flex-wrap items-center gap-2 text-sm" data-member-id=move || account_id.get_value()>
+                            <li
+                                class="flex flex-wrap items-center gap-2 text-sm"
+                                data-member-id=move || account_id.get_value()
+                            >
                                 <span class="min-w-0 flex-1 truncate">
                                     <span class="font-medium">{name}</span>
                                     <span class="ml-1 text-xs opacity-60">{handle}</span>
                                 </span>
                                 <Show
-                                    when=move || can_manage.get()
-                                    fallback=move || view! { <span class="badge badge-ghost">{role_label(role_now)}</span> }
+                                    when=can_edit_role
+                                    fallback=move || {
+                                        view! {
+                                            <span class="badge badge-ghost">
+                                                {move || role_label(current_role.get())}
+                                            </span>
+                                        }
+                                    }
                                 >
                                     <select
                                         class="select select-bordered select-xs"
                                         aria-label="Member role"
+                                        disabled=move || busy.get()
+                                        prop:value=move || current_role.get().as_str()
                                         on:change=move |event| {
                                             let next = role_from_wire(&event_target_value(&event));
                                             on_update_role.run((select_id.get_value(), next));
                                         }
                                     >
-                                        <For each=|| ROLES key=|option| option.as_str() let:option_role>
+                                        <For
+                                            each=|| ASSIGNABLE_ROLES
+                                            key=|option| option.as_str()
+                                            let:option_role
+                                        >
                                             <option
                                                 value=option_role.as_str()
-                                                selected=move || role_now == option_role
+                                                selected=move || current_role.get() == option_role
                                             >
                                                 {role_label(option_role)}
                                             </option>
                                         </For>
                                     </select>
+                                </Show>
+                                <Show when=can_remove>
                                     <button
                                         type="button"
                                         class="btn btn-outline btn-error btn-xs"
@@ -364,12 +474,40 @@ fn GroupMembersPanel(can_manage: Signal<bool>, members: GroupMembersState) -> im
                     <select
                         class="select select-bordered select-sm"
                         aria-label="Role for the new member"
+                        disabled=move || busy.get()
+                        prop:value=move || {
+                            if is_owner.get() {
+                                role.get().as_str()
+                            } else {
+                                GroupRole::Member.as_str()
+                            }
+                        }
                         on:change=move |event| {
                             on_role.run(role_from_wire(&event_target_value(&event)));
                         }
                     >
-                        <For each=|| ROLES key=|option| option.as_str() let:option_role>
-                            <option value=option_role.as_str() selected=move || role.get() == option_role>
+                        <For
+                            each=move || {
+                                if is_owner.get() {
+                                    ASSIGNABLE_ROLES.to_vec()
+                                } else {
+                                    vec![GroupRole::Member]
+                                }
+                            }
+                            key=|option| option.as_str()
+                            let:option_role
+                        >
+                            <option
+                                value=option_role.as_str()
+                                selected=move || {
+                                    let selected = if is_owner.get() {
+                                        role.get()
+                                    } else {
+                                        GroupRole::Member
+                                    };
+                                    selected == option_role
+                                }
+                            >
                                 {role_label(option_role)}
                             </option>
                         </For>
@@ -389,11 +527,17 @@ fn GroupMembersPanel(can_manage: Signal<bool>, members: GroupMembersState) -> im
 
 /// Channels, the selected channel's message thread and its composer.
 #[component]
-fn GroupChannelsPanel(can_manage: Signal<bool>, channels: GroupChannelsState) -> impl IntoView {
+fn GroupChannelsPanel(
+    is_member: Signal<bool>,
+    can_manage: Signal<bool>,
+    channels: GroupChannelsState,
+) -> impl IntoView {
     let GroupChannelsState {
         channels,
         active,
         messages,
+        messages_more,
+        messages_busy,
         name,
         description,
         message,
@@ -406,11 +550,32 @@ fn GroupChannelsPanel(can_manage: Signal<bool>, channels: GroupChannelsState) ->
         on_create,
         on_delete,
         on_send,
+        on_more_messages,
     } = channels;
 
-    let selected = Signal::derive(move || {
+    // Key thread visibility on whether the active channel id still exists, so reloading
+    // `channels` does not unmount the thread container or message input.
+    let selected_exists = Memo::new(move |_| {
+        let Some(id) = active.get() else {
+            return false;
+        };
+        channels.get().iter().any(|channel| channel.id == id)
+    });
+    let selected_name = Memo::new(move |_| {
         let id = active.get()?;
-        channels.get().into_iter().find(|channel| channel.id == id)
+        channels
+            .get()
+            .into_iter()
+            .find(|channel| channel.id == id)
+            .map(|channel| channel.name)
+    });
+    let selected_description = Memo::new(move |_| {
+        let id = active.get()?;
+        channels
+            .get()
+            .into_iter()
+            .find(|channel| channel.id == id)
+            .map(|channel| channel.description)
     });
 
     view! {
@@ -440,6 +605,7 @@ fn GroupChannelsPanel(can_manage: Signal<bool>, channels: GroupChannelsState) ->
                                     <button
                                         type="button"
                                         class="btn btn-outline btn-error btn-xs"
+                                        disabled=move || busy.get()
                                         on:click=move |_| on_delete.run(delete_id.get_value())
                                     >
                                         "Delete"
@@ -485,13 +651,25 @@ fn GroupChannelsPanel(can_manage: Signal<bool>, channels: GroupChannelsState) ->
                 <p class="text-error text-xs" role="alert">{move || error.get().unwrap_or_default()}</p>
             </Show>
 
-            {move || selected.get().map(|channel| {
-                let channel_name = channel.name.clone();
-                let channel_description = channel.description.clone();
-                view! {
-                    <div class="flex flex-col gap-2 border-t border-base-300 pt-2" data-channel-thread="">
-                        <h3 class="text-sm font-semibold">{channel_name}</h3>
-                        <p class="text-xs opacity-60">{channel_description}</p>
+            <Show
+                when=move || selected_exists.get()
+                fallback=|| {
+                    view! { <p class="text-xs opacity-60">"Pick a channel to read and send messages."</p> }
+                }
+            >
+                <div class="flex flex-col gap-2 border-t border-base-300 pt-2" data-channel-thread="">
+                    <h3 class="text-sm font-semibold">{move || selected_name.get().unwrap_or_default()}</h3>
+                    <p class="text-xs opacity-60">{move || selected_description.get().unwrap_or_default()}</p>
+                    <Show
+                        when=move || is_member.get()
+                        fallback=|| {
+                            view! {
+                                <p class="text-xs opacity-60">
+                                    "Join this group to read and send channel messages."
+                                </p>
+                            }
+                        }
+                    >
                         <Show when=move || messages.get().is_empty()>
                             <p class="text-xs opacity-60">"No messages in this channel yet."</p>
                         </Show>
@@ -508,6 +686,16 @@ fn GroupChannelsPanel(can_manage: Signal<bool>, channels: GroupChannelsState) ->
                                 }
                             </For>
                         </ul>
+                        <Show when=move || messages_more.get()>
+                            <button
+                                type="button"
+                                class="btn btn-ghost btn-sm w-fit"
+                                disabled=move || messages_busy.get()
+                                on:click=move |_| on_more_messages.run(())
+                            >
+                                "Load older messages"
+                            </button>
+                        </Show>
                         <form
                             class="flex items-end gap-2"
                             on:submit=move |event| {
@@ -530,11 +718,8 @@ fn GroupChannelsPanel(can_manage: Signal<bool>, channels: GroupChannelsState) ->
                                 "Send"
                             </button>
                         </form>
-                    </div>
-                }
-            })}
-            <Show when=move || selected.get().is_none()>
-                <p class="text-xs opacity-60">"Pick a channel to read and send messages."</p>
+                    </Show>
+                </div>
             </Show>
         </section>
     }
@@ -583,6 +768,11 @@ mod tests {
             moved_to: None,
             emojis: Vec::new(),
             roles: Vec::new(),
+            avatar_decorations: Vec::new(),
+            is_cat: false,
+            online_status: None,
+            followers_visibility: None,
+            following_visibility: None,
         }
     }
 
@@ -626,6 +816,7 @@ mod tests {
 
     fn painted(
         group: Option<GroupDto>,
+        loading: bool,
         members: Vec<GroupMember>,
         statuses: Vec<Status>,
     ) -> String {
@@ -649,12 +840,14 @@ mod tests {
         Owner::new().with(|| {
             GroupDetailPage(GroupDetailPageProps {
                 group: Signal::stored(group),
-                loading: Signal::stored(false),
+                loading: Signal::stored(loading),
                 error: Signal::stored(None),
                 statuses: Signal::stored(statuses),
                 statuses_more: Signal::stored(false),
+                statuses_busy: Signal::stored(false),
                 status_card: card,
                 on_more_statuses: Callback::new(|()| {}),
+                on_membership: Callback::new(|_| {}),
                 post: GroupPostState {
                     body: Signal::stored(String::new()),
                     busy: Signal::stored(false),
@@ -673,12 +866,13 @@ mod tests {
                     on_add: Callback::new(|()| {}),
                     on_update_role: Callback::new(|_| {}),
                     on_remove: Callback::new(|_| {}),
-                    on_membership: Callback::new(|_| {}),
                 },
                 channels: GroupChannelsState {
                     channels: Signal::stored(channels),
                     active: Signal::stored(Some("c1".to_owned())),
                     messages: Signal::stored(messages),
+                    messages_more: Signal::stored(false),
+                    messages_busy: Signal::stored(false),
                     name: Signal::stored(String::new()),
                     description: Signal::stored(String::new()),
                     message: Signal::stored(String::new()),
@@ -691,6 +885,7 @@ mod tests {
                     on_create: Callback::new(|()| {}),
                     on_delete: Callback::new(|_| {}),
                     on_send: Callback::new(|()| {}),
+                    on_more_messages: Callback::new(|()| {}),
                 },
             })
             .to_html()
@@ -709,12 +904,19 @@ mod tests {
             member_count: 2,
             viewer_role: Some(GroupRole::Owner),
         };
-        let members = vec![GroupMember {
-            account: account("a2", "bob", "Bob"),
-            role: GroupRole::Admin,
-            joined_at: String::new(),
-        }];
-        let html = painted(Some(group), members, vec![status("s1")]);
+        let members = vec![
+            GroupMember {
+                account: account("a1", "alice", "Alice"),
+                role: GroupRole::Owner,
+                joined_at: String::new(),
+            },
+            GroupMember {
+                account: account("a2", "bob", "Bob"),
+                role: GroupRole::Admin,
+                joined_at: String::new(),
+            },
+        ];
+        let html = painted(Some(group), false, members, vec![status("s1")]);
 
         assert!(html.contains("Rust"), "{html}");
         assert!(html.contains("Systems people"), "{html}");
@@ -726,6 +928,47 @@ mod tests {
         assert!(html.contains("general"), "{html}");
         assert!(html.contains("hello channel"), "{html}");
         assert!(html.contains("Send"), "{html}");
+        assert!(html.contains("aria-label=\"Member role\""), "{html}");
+        assert!(!html.contains("<option value=\"owner\""), "{html}");
+    }
+
+    #[test]
+    fn an_admin_cannot_assign_roles_or_remove_admins_or_owner() {
+        let group = GroupDto {
+            id: "g1".to_owned(),
+            name: "Rust".to_owned(),
+            slug: "rust".to_owned(),
+            description: String::new(),
+            visibility: GroupVisibility::Public,
+            owner_id: "a1".to_owned(),
+            member_count: 3,
+            viewer_role: Some(GroupRole::Admin),
+        };
+        let members = vec![
+            GroupMember {
+                account: account("a1", "alice", "Alice"),
+                role: GroupRole::Owner,
+                joined_at: String::new(),
+            },
+            GroupMember {
+                account: account("a2", "bob", "Bob"),
+                role: GroupRole::Admin,
+                joined_at: String::new(),
+            },
+            GroupMember {
+                account: account("a3", "carol", "Carol"),
+                role: GroupRole::Member,
+                joined_at: String::new(),
+            },
+        ];
+        let html = painted(Some(group), false, members, Vec::new());
+
+        assert!(html.contains("public visibility"), "{html}");
+        assert!(!html.contains("aria-label=\"Member role\""), "{html}");
+        assert!(html.contains("Add member"), "{html}");
+        assert!(!html.contains("<option value=\"admin\""), "{html}");
+        // Only the Member row (carol) gets a Remove button; the channel also has one Delete.
+        assert_eq!(html.matches(">Remove<").count(), 1, "{html}");
     }
 
     #[test]
@@ -740,10 +983,42 @@ mod tests {
             member_count: 2,
             viewer_role: Some(GroupRole::Member),
         };
-        let html = painted(Some(group), Vec::new(), Vec::new());
+        let html = painted(Some(group), false, Vec::new(), Vec::new());
         assert!(html.contains("Leave group"), "{html}");
         assert!(!html.contains("Add member"), "{html}");
         assert!(!html.contains("Create channel"), "{html}");
         assert!(!html.contains("Delete"), "{html}");
+    }
+
+    #[test]
+    fn a_non_member_sees_join_and_no_composers() {
+        let group = GroupDto {
+            id: "g1".to_owned(),
+            name: "Rust".to_owned(),
+            slug: "rust".to_owned(),
+            description: String::new(),
+            visibility: GroupVisibility::Public,
+            owner_id: "a1".to_owned(),
+            member_count: 2,
+            viewer_role: None,
+        };
+        let html = painted(Some(group), false, Vec::new(), Vec::new());
+        assert!(html.contains("Join group"), "{html}");
+        assert!(html.contains("Join this group to post."), "{html}");
+        assert!(
+            html.contains("Join this group to read and send channel messages."),
+            "{html}"
+        );
+        assert!(!html.contains("Post to group"), "{html}");
+        assert!(!html.contains("hello channel"), "{html}");
+        assert!(!html.contains(">Send<"), "{html}");
+    }
+
+    #[test]
+    fn loading_state_renders_skeleton_without_passive_text() {
+        let html = painted(None, true, Vec::new(), Vec::new());
+        assert!(html.contains("data-skeleton=\"group-detail\""), "{html}");
+        assert!(html.contains("aria-hidden=\"true\""), "{html}");
+        assert!(!html.contains("Opening this group"), "{html}");
     }
 }

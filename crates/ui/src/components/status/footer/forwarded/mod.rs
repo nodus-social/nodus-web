@@ -12,17 +12,38 @@
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
+/// The number of highest-count reaction chips shown before offering an expand toggle.
+pub(crate) const DEFAULT_VISIBLE_REACTIONS: usize = 10;
+
+/// Sorts reaction entries by count descending, preserving relative order on ties.
+pub(crate) fn sort_reactions(entries: &mut [(String, u64)], mine: Option<&str>) {
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.1));
+    if entries.len() <= DEFAULT_VISIBLE_REACTIONS {
+        return;
+    }
+    let Some(mine_key) = mine else {
+        return;
+    };
+    let Some(pos) = entries.iter().position(|(key, _)| key == mine_key) else {
+        return;
+    };
+    if pos >= DEFAULT_VISIBLE_REACTIONS {
+        entries[DEFAULT_VISIBLE_REACTIONS - 1..=pos].rotate_right(1);
+    }
+}
+
 /// The display-only chips for `status.reactions`; draws nothing when the list is empty.
 #[component]
 #[expect(
     clippy::needless_pass_by_value,
-    reason = "a Leptos component receives its props by value"
+    clippy::too_many_lines,
+    reason = "a Leptos component receives its props by value and renders the capped chip row + expand toggle"
 )]
 pub fn ReactionChips(
     /// The status whose forwarded tally to draw.
     status: Status,
 ) -> AnyView {
-    let entries: Vec<(String, u64)> = status
+    let mut entries: Vec<(String, u64)> = status
         .reactions
         .iter()
         .filter(|reaction| !reaction.reaction.trim().is_empty())
@@ -31,6 +52,9 @@ pub fn ReactionChips(
     if entries.is_empty() {
         return ().into_any();
     }
+    sort_reactions(&mut entries, None);
+    let total = entries.len();
+    let expanded = RwSignal::new(false);
     let mut emojis = status.account.emojis.clone();
     emojis.extend(status.emojis.clone());
     let origin_host = status
@@ -57,30 +81,84 @@ pub fn ReactionChips(
             (emoji.shortcode.clone(), crate::picture::remote_image(&url))
         })
         .collect();
-    let chips: Vec<AnyView> = entries
-        .iter()
-        .map(|(key, count)| {
-            let label = format!("{key} reaction, {count}");
-            let glyph = StoredValue::new(reaction_glyph(key, &declared, origin_host.as_deref()));
-            view! {
-                <span
-                    class="btn btn-ghost btn-sm pointer-events-none h-auto min-h-8 max-w-full min-w-0 cursor-default whitespace-normal px-2 py-1 tabular-nums"
-                    aria-label=label.clone()
-                    title=label
-                    data-reaction-chip=""
-                >
-                    <span class="inline-flex min-w-0 flex-wrap items-center break-all">
-                        <ReactionGlyph glyph=glyph/>
-                    </span>
-                    <span class="ml-1 shrink-0 text-xs">{*count}</span>
-                </span>
-            }
-            .into_any()
-        })
-        .collect();
+    let declared = StoredValue::new(declared);
+    let origin_host = StoredValue::new(origin_host);
+    let entries = StoredValue::new(entries);
     view! {
         <div class="flex w-full min-w-0 flex-wrap items-center gap-1" data-reactions="forwarded">
-            {chips}
+            {move || {
+                let is_expanded = expanded.get();
+                let limit = if is_expanded || total <= DEFAULT_VISIBLE_REACTIONS {
+                    total
+                } else {
+                    DEFAULT_VISIBLE_REACTIONS
+                };
+                let hidden = total.saturating_sub(limit);
+                let chips = entries.with_value(|list| {
+                    declared.with_value(|declared| {
+                        origin_host.with_value(|host| {
+                            list.iter()
+                                .take(limit)
+                                .map(|(key, count)| {
+                                    let label = format!("{key} reaction, {count}");
+                                    let glyph = StoredValue::new(reaction_glyph(
+                                        key,
+                                        declared,
+                                        host.as_deref(),
+                                    ));
+                                    view! {
+                                        <span
+                                            class="btn btn-ghost btn-sm pointer-events-none h-auto min-h-8 max-w-full min-w-0 cursor-default whitespace-normal px-2 py-1 tabular-nums"
+                                            aria-label=label.clone()
+                                            title=label
+                                            data-reaction-chip=""
+                                        >
+                                            <span class="inline-flex min-w-0 flex-wrap items-center break-all">
+                                                <ReactionGlyph glyph=glyph/>
+                                            </span>
+                                            <span class="ml-1 shrink-0 text-xs">{*count}</span>
+                                        </span>
+                                    }
+                                    .into_any()
+                                })
+                                .collect::<Vec<AnyView>>()
+                        })
+                    })
+                });
+                let toggle = (total > DEFAULT_VISIBLE_REACTIONS).then(|| {
+                    if is_expanded {
+                        view! {
+                            <button
+                                type="button"
+                                class="btn btn-ghost btn-xs h-8 min-h-8 px-2 text-xs opacity-70"
+                                data-reaction-collapse=""
+                                aria-label="Show fewer reactions"
+                                on:click=move |_| expanded.set(false)
+                            >
+                                "Show less"
+                            </button>
+                        }
+                        .into_any()
+                    } else {
+                        view! {
+                            <button
+                                type="button"
+                                class="btn btn-ghost btn-xs h-8 min-h-8 px-2 text-xs tabular-nums opacity-70"
+                                data-reaction-expand=""
+                                aria-label=format!("Show all {total} reactions")
+                                on:click=move |_| expanded.set(true)
+                            >
+                                {format!("+{hidden}")}
+                            </button>
+                        }
+                        .into_any()
+                    }
+                });
+                view! {
+                    {chips}
+                    {toggle}
+                }
+            }}
         </div>
     }
     .into_any()

@@ -409,6 +409,7 @@ fn profile_card_shows_badge_roles_and_escapes_them() {
                 name: "18+".to_owned(),
                 color: None,
                 icon_url: None,
+                icon_blurhash: None,
                 description: "Adults only".to_owned(),
                 badge: true,
             },
@@ -416,6 +417,7 @@ fn profile_card_shows_badge_roles_and_escapes_them() {
                 name: "<b>Host</b>".to_owned(),
                 color: None,
                 icon_url: None,
+                icon_blurhash: None,
                 description: String::new(),
                 badge: true,
             },
@@ -423,6 +425,7 @@ fn profile_card_shows_badge_roles_and_escapes_them() {
                 name: "Descriptive".to_owned(),
                 color: None,
                 icon_url: None,
+                icon_blurhash: None,
                 description: String::new(),
                 badge: false,
             },
@@ -463,4 +466,21 @@ fn right_rail_draws_staff_doors_when_moved_there() {
     assert!(html.contains("Administration"), "{html}");
     assert!(html.contains("href=\"/moderation\""), "{html}");
     assert!(html.contains("href=\"/admin\""), "{html}");
+}
+
+/// Groups is a Nodus-only surface: hidden in the rail on Mastodon and Misskey, and shown
+/// once the instance publishes the `groups` capability.
+#[test]
+fn the_groups_door_is_gated_on_the_groups_capability() {
+    let mastodon = painted(SessionStyle::default(), Capabilities::mastodon());
+    assert!(!mastodon.contains("href=\"/groups\""), "{mastodon}");
+
+    let misskey = painted(SessionStyle::default(), Capabilities::misskey());
+    assert!(!misskey.contains("href=\"/groups\""), "{misskey}");
+
+    let nodus = painted(
+        SessionStyle::default(),
+        Capabilities::from_parts("0.1.0", &["groups".to_owned()]),
+    );
+    assert!(nodus.contains("href=\"/groups\""), "{nodus}");
 }

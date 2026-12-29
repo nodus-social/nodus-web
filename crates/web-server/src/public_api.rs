@@ -453,6 +453,12 @@ fn hydrated_account(account: &Value) -> Value {
         .filter(|value| value.is_array())
         .cloned()
         .unwrap_or_else(|| Value::Array(Vec::new()));
+    let avatar_decorations = account
+        .get("avatar_decorations")
+        .or_else(|| account.get("avatarDecorations"))
+        .filter(|value| value.is_array())
+        .cloned()
+        .unwrap_or_else(|| Value::Array(Vec::new()));
     let fields: Vec<Value> = array_entries(account, "fields")
         .into_iter()
         .filter_map(|field| {
@@ -476,6 +482,11 @@ fn hydrated_account(account: &Value) -> Value {
         "avatar_meta": picture_meta(account.get("avatar_meta")),
         "header": string_member(account, "header"),
         "header_meta": picture_meta(account.get("header_meta")),
+        "language": forwarded(account, "language", Value::Null),
+        "location": forwarded(account, "location", Value::Null),
+        "birthday": forwarded(account, "birthday", Value::Null),
+        "avatar_blurhash": forwarded(account, "avatar_blurhash", Value::Null),
+        "banner_blurhash": forwarded(account, "banner_blurhash", Value::Null),
         "followers_count": forwarded(account, "followers_count", Value::from(0)),
         "following_count": forwarded(account, "following_count", Value::from(0)),
         "statuses_count": forwarded(account, "statuses_count", Value::from(0)),
@@ -490,6 +501,27 @@ fn hydrated_account(account: &Value) -> Value {
         "also_known_as": also_known_as,
         "emojis": Value::Array(array_entries(account, "emojis")),
         "roles": Value::Array(array_entries(account, "roles")),
+        "avatar_decorations": avatar_decorations,
+        "is_cat": account
+            .get("is_cat")
+            .or_else(|| account.get("isCat"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        "online_status": account
+            .get("online_status")
+            .or_else(|| account.get("onlineStatus"))
+            .cloned()
+            .unwrap_or(Value::Null),
+        "followers_visibility": account
+            .get("followers_visibility")
+            .or_else(|| account.get("followersVisibility"))
+            .cloned()
+            .unwrap_or(Value::Null),
+        "following_visibility": account
+            .get("following_visibility")
+            .or_else(|| account.get("followingVisibility"))
+            .cloned()
+            .unwrap_or(Value::Null),
         "fields": Value::Array(fields)
     })
 }
@@ -1474,7 +1506,12 @@ pub async fn image(Query(query): Query<ImageQuery>, headers: HeaderMap) -> Respo
             return StatusCode::BAD_GATEWAY.into_response();
         }
     };
-    let response = match client.get(target).send().await {
+    let response = match client
+        .get(target)
+        .header(header::ACCEPT, "image/*,*/*;q=0.8")
+        .send()
+        .await
+    {
         Ok(response) => response,
         Err(error) => {
             let message = error_detail(&error);
@@ -1534,6 +1571,12 @@ fn sniff_image_content_type(bytes: &[u8]) -> Option<&'static str> {
     }
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         return Some("image/jpeg");
+    }
+    if bytes.len() >= 12
+        && &bytes[4..8] == b"ftyp"
+        && matches!(&bytes[8..12], b"avif" | b"avis" | b"mif1" | b"msf1")
+    {
+        return Some("image/avif");
     }
     None
 }

@@ -190,24 +190,54 @@ pub async fn sign_in(host: &str, token: &str) -> Result<(), String> {
 /// Signs out: forgets the stored session and tells the SDK.
 pub fn sign_out() {
     let Some(sdk) = handle() else {
+        let stored = record::load();
         forget_on_server();
         clear_session();
+        if let Some(stored) = stored {
+            wasm_bindgen_futures::spawn_local(async move {
+                crate::state::oauth::revoke_token(&stored.host, &stored.token).await;
+                crate::state::oauth::end_auth_session(&stored.host, None).await;
+            });
+        }
         return;
     };
     // Clear the active account's session record and admin grant before `forget` switches
     // to any fallback account, otherwise `clear_session` would wipe the fallback's record.
     let revoke_target = super::session_host().zip(super::session_token());
+    let admin_tok = super::current_admin_token();
+    let account_id = super::current_account_id();
+    let protocol = provider::protocol().get_untracked();
     super::forget_extensions();
     clear_session();
-    if let Some((host, token)) = revoke_target {
-        wasm_bindgen_futures::spawn_local(async move {
-            crate::state::oauth::revoke_token(&host, &token).await;
-        });
-    }
     // The account being signed out is the one on screen, and it is the only one this
     // gesture may forget: the others keep their tokens and their SDKs.
     if let Some(key) = super::active_key() {
         super::forget(&key);
+    }
+    let other_on_same_host = revoke_target.as_ref().is_some_and(|(host, _)| {
+        super::accounts::load()
+            .iter()
+            .any(|account| account.host.eq_ignore_ascii_case(host))
+    });
+    if let Some((host, token)) = revoke_target {
+        wasm_bindgen_futures::spawn_local(async move {
+            if protocol == Protocol::Misskey {
+                crate::state::oauth::revoke_misskey_token(&host, &token).await;
+            } else {
+                crate::state::oauth::revoke_token(&host, &token).await;
+            }
+            if let Some(admin_token) = admin_tok {
+                crate::state::oauth::revoke_token(&host, &admin_token).await;
+            }
+            if protocol != Protocol::Misskey {
+                let scoped = if other_on_same_host {
+                    account_id.as_deref()
+                } else {
+                    None
+                };
+                crate::state::oauth::end_auth_session(&host, scoped).await;
+            }
+        });
     }
     if super::active_key().is_none() {
         forget_on_server();

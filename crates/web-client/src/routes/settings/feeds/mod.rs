@@ -4,6 +4,9 @@
 //! able to read it, it stops the rail from offering it. Nothing here talks to the
 //! instance — Mastodon has no API for "which timelines this person reads".
 
+mod remote;
+pub use remote::RemoteFeedsCard;
+
 use leptos::prelude::*;
 use nodus_pages::pages::settings::feeds::{FeedItem, FeedsCard as SharedFeedsCard};
 
@@ -46,6 +49,7 @@ pub fn FeedsCard() -> impl IntoView {
                 }
             }))
         />
+        <RemoteFeedsCard/>
     }
     .into_any()
 }

@@ -8,8 +8,9 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 
 use super::{
-    MAX_SPOILER_CHARS, MAX_TEXT_CHARS, Piece, TranslateRequest, language_code, pick_best_candidate,
-    plain_html, split_cjk_sentences, tokenize_pieces, translate, translate_fragment,
+    MAX_SPOILER_CHARS, MAX_TEXT_CHARS, Piece, TranslateRequest, is_hallucinated_translation,
+    language_code, pick_best_candidate, plain_html, split_cjk_sentences, strip_decorative_symbols,
+    tokenize_pieces, translate, translate_fragment,
 };
 
 fn test_app() -> Arc<crate::App> {
@@ -345,4 +346,151 @@ async fn translate_fragment_decodes_entities_and_preserves_spoiler_shortcodes() 
     .unwrap();
     assert_eq!(spoiler_out, "EN:ネタバレ :blob_cat: EN:注意");
     assert!(!spoiler_out.contains("<span"));
+}
+
+#[tokio::test]
+async fn translate_preview_returns_immediately_when_preview_permit_is_busy() {
+    let _permit = super::preview_translate_semaphore()
+        .try_acquire()
+        .expect("preview semaphore has one permit");
+    let err = super::translate_preview("こんにちは、busy-test-unique-text", None, Some("ja"), "en")
+        .await
+        .expect_err("busy preview semaphore should reject immediately");
+    assert_eq!(err, "Translation preview is busy.");
+}
+
+#[test]
+fn is_hallucinated_translation_catches_templates_tags_and_paths() {
+    assert!(is_hallucinated_translation(
+        "お品書きよ～ん❤",
+        "{{{ data.variation.availability }}}"
+    ));
+    assert!(is_hallucinated_translation("こんにちは", "{{foo}}"));
+    assert!(is_hallucinated_translation("こんにちは", "%{name}"));
+    assert!(is_hallucinated_translation("こんにちは", "${var}"));
+    assert!(is_hallucinated_translation("こんにちは", "<div>oops</div>"));
+    assert!(is_hallucinated_translation("こんにちは", "</span>"));
+    assert!(is_hallucinated_translation(
+        "お品書き",
+        "data.variation.availability"
+    ));
+
+    // Normal translations and cases where the source already contains those tokens are allowed.
+    assert!(!is_hallucinated_translation(
+        "お品書きよ～ん❤",
+        "Here's the menu!"
+    ));
+    assert!(!is_hallucinated_translation("2 < 3", "2 < 3 is true"));
+    assert!(!is_hallucinated_translation("a < b", "a < b is true"));
+    assert!(!is_hallucinated_translation("Use {{foo}}", "Use {{foo}}"));
+    assert!(!is_hallucinated_translation(
+        "Use data.variation.availability",
+        "Use data.variation.availability"
+    ));
+    assert!(!is_hallucinated_translation("アメリカ", "From the U.S.A."));
+    assert!(!is_hallucinated_translation("バージョン", "Version 1.2.3"));
+}
+
+#[test]
+fn pick_best_candidate_skips_hallucinated_primary_and_alts() {
+    assert_eq!(
+        pick_best_candidate(
+            "お品書きよ～ん❤",
+            "{{{ data.variation.availability }}}",
+            &[
+                "{{bad}}".to_owned(),
+                "Here is the menu!".to_owned(),
+                "<div>also bad</div>".to_owned(),
+            ],
+        ),
+        "Here is the menu!"
+    );
+
+    // When primary is hallucinated and no alternative is valid, return primary so the
+    // retry pass in translate_compiled detects it and retries / falls back to src.
+    assert_eq!(
+        pick_best_candidate(
+            "お品書きよ～ん❤",
+            "{{{ data.variation.availability }}}",
+            &["{{still_bad}}".to_owned()],
+        ),
+        "{{{ data.variation.availability }}}"
+    );
+
+    // When primary is short and valid, hallucinated alternatives are skipped.
+    assert_eq!(
+        pick_best_candidate(
+            "C109新刊サンプルです！",
+            "C109",
+            &[
+                "{{{ data.variation.availability }}}".to_owned(),
+                "C109 new sample".to_owned(),
+            ],
+        ),
+        "C109 new sample"
+    );
+}
+
+#[test]
+fn strip_decorative_symbols_removes_pictographs_and_wave_dashes() {
+    assert_eq!(strip_decorative_symbols("お品書きよ～ん❤"), "お品書きよん");
+    assert_eq!(
+        strip_decorative_symbols("  hello  ♡ ★ ☆ ♪ 〜  world \u{FE0F}\u{200D}🎉  "),
+        "hello world"
+    );
+}
+
+#[tokio::test]
+async fn translate_fragment_retries_hallucination_with_cleaned_source_and_ja() {
+    let calls = Arc::new(Mutex::new(Vec::<(String, Vec<String>)>::new()));
+    let calls_clone = Arc::clone(&calls);
+    let endpoint = spawn_mock_translate(move |payload| {
+        let source = payload["source"].as_str().unwrap().to_owned();
+        let q: Vec<String> = serde_json::from_value(payload["q"].clone()).unwrap();
+        let mut guard = calls_clone.lock().unwrap();
+        let pass = guard.len();
+        guard.push((source.clone(), q.clone()));
+        if pass == 0 {
+            json!({
+                "translatedText": ["{{{ data.variation.availability }}}"],
+                "alternatives": [["{{nope}}"]]
+            })
+        } else {
+            assert_eq!(source, "ja");
+            assert_eq!(q, vec!["お品書きよん".to_owned()]);
+            json!({
+                "translatedText": ["It's the menu!"],
+                "alternatives": [[]]
+            })
+        }
+    })
+    .await;
+
+    let client = reqwest::Client::new();
+    let (out, _) = translate_fragment(&client, &endpoint, "お品書きよ～ん❤", "auto", "en", false)
+        .await
+        .unwrap();
+    assert_eq!(out, "It's the menu!");
+    assert_eq!(calls.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn translate_fragment_falls_back_to_source_when_retry_also_hallucinates() {
+    let calls = Arc::new(Mutex::new(0usize));
+    let calls_clone = Arc::clone(&calls);
+    let endpoint = spawn_mock_translate(move |_payload| {
+        *calls_clone.lock().unwrap() += 1;
+        json!({
+            "translatedText": ["{{{ data.variation.availability }}}"],
+            "alternatives": [["<div>still garbage</div>"]]
+        })
+    })
+    .await;
+
+    let client = reqwest::Client::new();
+    let (out, _) = translate_fragment(&client, &endpoint, "お品書きよ～ん❤", "auto", "en", false)
+        .await
+        .unwrap();
+    assert_eq!(out, "お品書きよ～ん❤");
+    assert_eq!(*calls.lock().unwrap(), 2);
 }

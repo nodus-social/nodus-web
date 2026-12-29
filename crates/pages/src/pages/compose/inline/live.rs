@@ -45,6 +45,10 @@ pub trait ComposerRuntime: Send + Sync + 'static {
     fn at(&self) -> ReadSignal<String>;
     /// Whether the schedule panel is showing.
     fn schedule_open(&self) -> ReadSignal<bool>;
+    /// Whether the place and event panel is showing.
+    fn place_event_open(&self) -> Option<Signal<bool>> {
+        None
+    }
     /// Whether the poll being edited would be accepted.
     fn poll_ready(&self) -> Signal<bool>;
     /// Whether the draft carries attachments, which the instance accepts without text.
@@ -182,6 +186,7 @@ pub fn LiveComposer(
                 poll_ready=runtime.poll_ready()
                 media_ready=runtime.media_ready()
                 schedule_open=runtime.schedule_open()
+                place_event_open=runtime.place_event_open().unwrap_or_else(|| Signal::stored(false))
                 on_visibility=runtime.on_visibility()
                 on_add_media=runtime.on_add_media()
                 on_add_poll=runtime.on_add_poll()

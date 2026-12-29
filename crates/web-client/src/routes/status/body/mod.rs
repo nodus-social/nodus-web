@@ -35,33 +35,48 @@ pub fn StatusBody(
     let on_vote = Callback::new(move |(poll_id, choices): (String, Vec<usize>)| {
         vote(poll_id, choices, set_shown, set_error, alive);
     });
-    let on_attendance = Callback::new(move |(status_id, attendance): (String, Attendance)| {
-        attend(status_id, attendance, set_shown, set_error, alive);
-    });
+    let attend_seq = RwSignal::new(0_u64);
+    let on_attendance = Callback::new(
+        move |(status_id, attendance): (String, Option<Attendance>)| {
+            attend(
+                status_id, attendance, attend_seq, set_shown, set_error, alive,
+            );
+        },
+    );
     // Whether a veil starts open is a stored preference, so it is read once here and handed
     // to the shared body as its starting state.
     let revealed = sensitive::reveals_automatically();
-    // Voting is a Nodus capability: an instance whose `/api/v1/meta` features do not name
-    // `polls` shows the bars and the counts and no press. An author is not offered a vote
-    // on their own poll either: the instance would count it, but asking your own question
-    // and answering it is not a tally, it is a monologue.
+    // Voting and attendance are Nodus capabilities: an instance whose `/api/v1/meta` features
+    // do not name `polls` / `attendance` shows the counts without interactive presses.
     let polls = feature("polls");
-    let viewer = actions::viewer_id();
-    let signed_in = viewer.is_some();
+    let attendance = feature("attendance");
+    let viewer = Memo::new(move |_| {
+        crate::state::bridge::revision().get();
+        actions::viewer_id()
+    });
+    let (mounted, set_mounted) = signal(super::is_hydrated());
+    Effect::new(move |_| {
+        super::mark_hydrated();
+        if !mounted.get_untracked() {
+            set_mounted.set(true);
+        }
+    });
 
     view! {
         // The body reads the whole status, so an answered verb — which replaces the card's
         // copy — repaints the counts behind the veil and the poll's tally.
         {move || {
             let status = shown.get();
-            let own = viewer.as_deref() == Some(status.account.id.as_str());
+            let current_viewer = viewer.get();
+            let own = current_viewer.as_deref() == Some(status.account.id.as_str());
+            let can_attend = attendance.get() && mounted.get() && current_viewer.is_some();
             view! {
                 <SharedBody
                     status=status
                     on_open_media=on_open
                     on_open_quote=on_open_quote
                     on_vote=(polls.get() && !own).then_some(on_vote)
-                    on_attendance=signed_in.then_some(on_attendance)
+                    on_attendance=can_attend.then_some(on_attendance)
                     revealed_init=revealed
                     gallery=gallery
                 />
@@ -77,22 +92,33 @@ pub fn StatusBody(
     }
 }
 
-/// Sets the viewer's attendance answer and folds the updated status back into the card.
+/// Sets or clears the viewer's attendance answer and folds the updated status back into the card.
 ///
-/// The attendance endpoint answers with the whole status, so replacing the card's copy
-/// keeps the counts and the highlighted button in step with the server.
+/// A sequence counter drops out-of-order responses so a slower earlier click cannot overwrite
+/// the server's answer to a newer one.
 fn attend(
     status_id: String,
-    attendance: Attendance,
+    attendance: Option<Attendance>,
+    attend_seq: RwSignal<u64>,
     set_shown: WriteSignal<Status>,
     set_error: WriteSignal<Option<String>>,
     alive: Alive,
 ) {
+    let seq = attend_seq.get_untracked().wrapping_add(1);
+    attend_seq.set(seq);
     set_error.set(None);
     spawn_local(async move {
         match actions::attend(&status_id, attendance).await {
-            Ok(updated) => alive.if_alive(|| set_shown.set(updated)),
-            Err(message) => alive.if_alive(|| set_error.set(Some(message))),
+            Ok(updated) => alive.if_alive(|| {
+                if attend_seq.get_untracked() == seq {
+                    set_shown.set(updated);
+                }
+            }),
+            Err(message) => alive.if_alive(|| {
+                if attend_seq.get_untracked() == seq {
+                    set_error.set(Some(message));
+                }
+            }),
         }
     });
 }

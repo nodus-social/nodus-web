@@ -30,6 +30,31 @@ pub fn append_unique_statuses(
     changed
 }
 
+/// Merges `incoming` into `existing`, updating matching ids in place and sorting newest first
+/// by `(created_at DESC, id DESC)`.
+///
+/// Returns `true` only when a row was added, modified, or reordered, so callers can skip
+/// redundant reactive updates and avoid unnecessary layout shifts.
+pub fn merge_newest_statuses(
+    existing: &mut Vec<Status>,
+    incoming: impl IntoIterator<Item = Status>,
+) -> bool {
+    let mut changed = append_unique_statuses(existing, incoming);
+    let was_sorted = existing.windows(2).all(|pair| {
+        (pair[0].created_at.as_str(), pair[0].id.as_str())
+            >= (pair[1].created_at.as_str(), pair[1].id.as_str())
+    });
+    if !was_sorted {
+        existing.sort_by(|a, b| {
+            b.created_at
+                .cmp(&a.created_at)
+                .then_with(|| b.id.cmp(&a.id))
+        });
+        changed = true;
+    }
+    changed
+}
+
 /// Puts an older page's statuses in front of `existing`, dropping ids already held.
 ///
 /// A thread's pages arrive newest window first and older windows after it, so an older page

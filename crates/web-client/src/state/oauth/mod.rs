@@ -142,8 +142,11 @@ pub async fn begin_push_upgrade(host: &str, return_to: &str) -> Result<(), Strin
     .await
 }
 
-/// Best-effort revocation of an OAuth bearer token on `host` without clearing the browser's
-/// `nodus_auth` session cookie.
+/// Best-effort revocation of an OAuth bearer token on `host`.
+///
+/// This revokes only the bearer token and does not clear the browser's `nodus_auth`
+/// session cookie; callers ending the browser session should separately call
+/// [`end_auth_session`].
 pub async fn revoke_token(host: &str, token: &str) {
     if token.trim().is_empty() {
         return;
@@ -161,6 +164,61 @@ pub async fn revoke_token(host: &str, token: &str) {
     {
         let _ = request.send().await;
     }
+}
+
+/// Best-effort revocation of a Misskey access token on `host`.
+pub async fn revoke_misskey_token(host: &str, token: &str) {
+    if token.trim().is_empty() {
+        return;
+    }
+    let Ok(endpoint) = normalise_host(host) else {
+        return;
+    };
+    let url = endpoint.url("/api/i/revoke-token");
+    let body = serde_json::json!({ "i": token, "token": token }).to_string();
+    if let Ok(request) = gloo_net::http::Request::post(&url)
+        .header("content-type", "application/json")
+        .body(body)
+    {
+        let _ = request.send().await;
+    }
+}
+
+/// Ends the same-origin browser auth session (`POST /auth/logout`).
+///
+/// When `account_id` is `Some(id)`, the logout is scoped to that account so other
+/// signed-in accounts on the same host keep their browser auth session. Only sent when
+/// `host` matches the current page origin; errors are ignored.
+pub async fn end_auth_session(host: &str, account_id: Option<&str>) {
+    let Ok(endpoint) = normalise_host(host) else {
+        return;
+    };
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Ok(page_host) = window.location().host() else {
+        return;
+    };
+    if !endpoint.host.eq_ignore_ascii_case(&page_host) {
+        return;
+    }
+    let body = match account_id {
+        Some(id) => url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("account_id", id)
+            .finish(),
+        None => String::new(),
+    };
+    let init = web_sys::RequestInit::new();
+    init.set_method("POST");
+    init.set_credentials(web_sys::RequestCredentials::SameOrigin);
+    init.set_body(&wasm_bindgen::JsValue::from_str(&body));
+    let Ok(request) = web_sys::Request::new_with_str_and_init("/auth/logout", &init) else {
+        return;
+    };
+    let headers = request.headers();
+    let _ = headers.set("accept", "application/json");
+    let _ = headers.set("content-type", "application/x-www-form-urlencoded");
+    let _ = wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&request)).await;
 }
 
 fn active_login_hint() -> Option<String> {

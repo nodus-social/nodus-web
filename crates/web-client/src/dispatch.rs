@@ -40,6 +40,9 @@ pub(crate) struct Screens {
     /// Libraries are Nodus's own shelves; no other protocol has the route, so the door
     /// follows the published capability alone.
     libraries_on: Signal<bool>,
+    /// Groups are Nodus's own spaces; no other protocol has the route, so the door
+    /// follows the published capability alone.
+    groups_on: Signal<bool>,
     card: CardRenderer,
 }
 
@@ -79,6 +82,7 @@ impl Screens {
         let admin_on = crate::state::bridge::capabilities::served(Surface::Admin);
         let moderation_on = crate::state::bridge::capabilities::served(Surface::Moderation);
         let libraries_on = crate::state::bridge::capabilities::served(Surface::Libraries);
+        let groups_on = crate::state::bridge::capabilities::served(Surface::Groups);
         Self {
             signed_in,
             extensions: crate::state::bridge::supports_extensions(),
@@ -86,6 +90,7 @@ impl Screens {
             admin_on,
             moderation_on,
             libraries_on,
+            groups_on,
             card,
         }
     }
@@ -102,6 +107,7 @@ impl Screens {
         let admin_on = self.admin_on;
         let moderation_on = self.moderation_on;
         let libraries_on = self.libraries_on;
+        let groups_on = self.groups_on;
         let card = Arc::clone(&self.card);
         // The callback comes first, before the signed-in gate: the instance redirects here
         // while the app is still signed out, and this screen is what turns the code into a
@@ -140,6 +146,10 @@ impl Screens {
             // strip and cannot leave.
             Route::Local if signed_in_now => view! { <LocalTimeline/> }.into_any(),
             Route::Federated if signed_in_now => view! { <FederatedTimeline/> }.into_any(),
+            Route::RemoteTimeline { host, channel } if signed_in_now => view! {
+                <crate::routes::remote_timeline::RemoteTimelineScreen host channel/>
+            }
+            .into_any(),
             // The middle of the editor is not being edited: the rail and the banners are. So
             // it is the dumping ground — every card that exists, with the ones on the rail
             // marked, one click from either side.
@@ -214,6 +224,12 @@ impl Screens {
             Route::Groups | Route::Group(_) if !signed_in_now => {
                 view! { <SignIn note="Sign in to open groups."/> }.into_any()
             }
+            Route::Groups | Route::Group(_) if !groups_on.get() => unavailable(
+                "Groups",
+                "Groups are served by Nodus, and this session’s instance does not \
+                 publish the capability. Mastodon and Misskey have no equivalent, so \
+                 there is no space to show here.",
+            ),
             Route::Groups => view! { <crate::routes::groups::GroupsScreen/> }.into_any(),
             Route::Group(id) => view! { <crate::routes::groups::GroupScreen id=id/> }.into_any(),
             // The console itself is drawn by `RouteView`, which knows each section; only a

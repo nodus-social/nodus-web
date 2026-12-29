@@ -45,6 +45,11 @@ fn sample_status(content: &str, emojis: Vec<CustomEmoji>) -> Status {
             moved_to: None,
             emojis: Vec::new(),
             roles: Vec::new(),
+            avatar_decorations: Vec::new(),
+            is_cat: false,
+            online_status: None,
+            followers_visibility: None,
+            following_visibility: None,
         },
         favourites_count: 0,
         reblogs_count: 0,
@@ -171,18 +176,40 @@ fn a_revealed_status_stays_unblurred_across_remounts() {
 }
 
 #[test]
-fn a_sensitive_attachment_gates_media_even_when_the_status_is_not_flagged() {
-    let mut status = sample_status("<p>media</p>", Vec::new());
-    status.media_attachments = vec![attachment("m1", true), attachment("m2", false)];
+fn a_sensitive_attachment_gates_only_itself_on_mixed_status_and_all_when_all_sensitive() {
+    let mut mixed = sample_status("<p>media</p>", Vec::new());
+    mixed.media_attachments = vec![attachment("m1", true), attachment("m2", false)];
 
-    let hidden = painted_with_reveal(status.clone(), "en", false);
+    let hidden = painted_with_reveal(mixed.clone(), "en", false);
     assert!(hidden.contains("Sensitive content"), "{hidden}");
-    assert!(hidden.contains("Show 2 attachments"), "{hidden}");
-    assert_eq!(hidden.matches("filter: blur(18px)").count(), 2, "{hidden}");
+    assert!(hidden.contains("Show attachment"), "{hidden}");
+    assert!(
+        !hidden.contains("Show 2 attachments"),
+        "mixed posts use per-tile overlays: {hidden}"
+    );
+    assert_eq!(hidden.matches("filter: blur(18px)").count(), 1, "{hidden}");
+    assert!(
+        hidden.contains("src=\"https://files.test/m2-preview.png\""),
+        "safe tile renders immediately: {hidden}"
+    );
+    assert!(
+        !hidden.contains("m1-preview.png"),
+        "sensitive tile does not fetch preview before reveal: {hidden}"
+    );
 
-    let shown = painted_with_reveal(status, "en", true);
+    let shown = painted_with_reveal(mixed, "en", true);
     assert!(!shown.contains("Sensitive content"), "{shown}");
     assert!(!shown.contains("filter: blur(18px)"), "{shown}");
+
+    let mut all_sensitive = sample_status("<p>all</p>", Vec::new());
+    all_sensitive.media_attachments = vec![attachment("a1", true), attachment("a2", true)];
+    let all_hidden = painted_with_reveal(all_sensitive, "en", false);
+    assert!(all_hidden.contains("Show 2 attachments"), "{all_hidden}");
+    assert_eq!(
+        all_hidden.matches("filter: blur(18px)").count(),
+        2,
+        "{all_hidden}"
+    );
 }
 
 #[test]
@@ -541,7 +568,9 @@ fn a_status_body_draws_event_times_counts_and_viewer_attendance() {
 
     let rendered = painted(status, "en");
     assert!(rendered.contains("2026-12-01T18:00:00Z"), "{rendered}");
+    assert!(rendered.contains("2026-12-01 18:00 UTC"), "{rendered}");
     assert!(rendered.contains("2026-12-01T21:00:00Z"), "{rendered}");
+    assert!(rendered.contains("2026-12-01 21:00 UTC"), "{rendered}");
     assert!(rendered.contains("Will attend"), "{rendered}");
     assert!(rendered.contains("Might attend"), "{rendered}");
     assert!(rendered.contains("Can’t attend"), "{rendered}");
@@ -567,4 +596,46 @@ fn a_plain_status_body_omits_place_and_event_blocks() {
     let rendered = painted(sample_status("<p>plain</p>", Vec::new()), "en");
     assert!(!rendered.contains("Will attend"), "{rendered}");
     assert!(!rendered.contains("openstreetmap.org"), "{rendered}");
+}
+
+#[test]
+fn a_content_warning_hides_place_and_event_blocks_until_opened() {
+    let mut status = sample_status("<p>details</p>", Vec::new());
+    status.spoiler_text = "Event details".to_owned();
+    status.place = Some(Place {
+        name: "Secret Venue".to_owned(),
+        latitude: Some(59.9123),
+        longitude: Some(10.7522),
+        url: None,
+    });
+    status.event = Some(StatusEvent {
+        start_time: "2026-12-01T18:00:00Z".to_owned(),
+        end_time: None,
+        will_attend: 3,
+        might_attend: 1,
+        will_not_attend: 0,
+        viewer_attendance: None,
+    });
+
+    let hidden = painted_with_reveal(status.clone(), "en", false);
+    assert!(!hidden.contains("Secret Venue"), "{hidden}");
+    assert!(!hidden.contains("Will attend"), "{hidden}");
+
+    let shown = painted_with_reveal(status, "en", true);
+    assert!(shown.contains("Secret Venue"), "{shown}");
+    assert!(shown.contains("Will attend"), "{shown}");
+}
+
+#[test]
+fn event_time_formats_rfc3339_cleanly_with_raw_fallback() {
+    use super::place_event::format_event_time;
+    assert_eq!(
+        format_event_time("2026-12-01T18:00:00Z"),
+        "2026-12-01 18:00 UTC"
+    );
+    assert_eq!(
+        format_event_time("2026-12-01T18:00:00.500+02:00"),
+        "2026-12-01 18:00 (+02:00)"
+    );
+    assert_eq!(format_event_time("later today"), "later today");
 }

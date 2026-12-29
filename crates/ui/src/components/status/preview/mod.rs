@@ -72,7 +72,16 @@ fn link_card(card: &CardData) -> AnyView {
         return ().into_any();
     }
     let image_alt = card.image_description.clone().unwrap_or_default();
-    let body = card_body(title, description, provider, favicon, image, image_alt);
+    let image_blurhash = card.blurhash.as_deref();
+    let body = card_body(
+        title,
+        description,
+        provider,
+        favicon,
+        image,
+        image_alt,
+        image_blurhash,
+    );
     let kind = kind_label(card.kind);
     let content = if let Some(href) = href {
         view! {
@@ -110,11 +119,36 @@ fn card_body(
     favicon: Option<String>,
     image: Option<String>,
     image_alt: String,
+    image_blurhash: Option<&str>,
 ) -> AnyView {
     let thumbnail = image.map(|src| {
+        let placeholder = image_blurhash
+            .map(crate::blurhash::placeholder_style)
+            .filter(|style| !style.is_empty());
+        let has_placeholder = placeholder.is_some();
+        let on_load = move |event: leptos::ev::Event| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                use wasm_bindgen::JsCast as _;
+                if !has_placeholder {
+                    return;
+                }
+                if let Some(element) = event
+                    .target()
+                    .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                {
+                    let _ = element.remove_attribute("style");
+                }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let _ = (&event, has_placeholder);
+            }
+        };
         view! {
             <img
                 class="h-16 w-16 shrink-0 rounded-box bg-base-300 object-cover"
+                style=placeholder
                 src=src
                 alt=image_alt
                 width="64"
@@ -122,6 +156,7 @@ fn card_body(
                 loading="lazy"
                 decoding="async"
                 referrerpolicy="no-referrer"
+                on:load=on_load
             />
         }
     });

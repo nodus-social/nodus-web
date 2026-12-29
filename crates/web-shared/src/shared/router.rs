@@ -66,6 +66,11 @@ pub enum Route {
     Local,
     /// Posts this instance received from elsewhere.
     Federated,
+    /// Live remote Misskey timeline streamed over a shared backend WebSocket.
+    RemoteTimeline {
+        host: String,
+        channel: String,
+    },
     /// One status with its ancestors and replies.
     ///
     /// The host is part of the address because an id is local to the instance that issued
@@ -243,6 +248,13 @@ impl Route {
             Self::Home => "/home".to_owned(),
             Self::Local => "/home/local".to_owned(),
             Self::Federated => "/home/federated".to_owned(),
+            Self::RemoteTimeline { host, channel } => {
+                if channel.is_empty() || channel == "local" {
+                    format!("/remote/{host}")
+                } else {
+                    format!("/remote/{host}/{channel}")
+                }
+            }
             Self::Thread { host, id } => {
                 if host.is_empty() {
                     format!("/status/{id}")
@@ -352,6 +364,27 @@ impl Route {
                 return Self::Saved(shelf.to_owned());
             }
         }
+        if let Some(rest) = trimmed.strip_prefix("/remote/") {
+            let mut parts = rest.splitn(2, '/');
+            let host = parts.next().unwrap_or_default().trim().to_ascii_lowercase();
+            let channel = match parts
+                .next()
+                .unwrap_or("local")
+                .trim()
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "hybrid" | "social" => "hybrid",
+                "global" => "global",
+                _ => "local",
+            };
+            if !host.is_empty() {
+                return Self::RemoteTimeline {
+                    host,
+                    channel: channel.to_owned(),
+                };
+            }
+        }
         if let Some(id) = trimmed.strip_prefix("/lists/") {
             if !id.is_empty() {
                 return Self::List(id.to_owned());
@@ -369,7 +402,7 @@ impl Route {
         }
         if let Some(id) = trimmed.strip_prefix("/accounts/") {
             if let Some(prefix) = id.strip_suffix("/media") {
-                if !prefix.is_empty() {
+                if !prefix.is_empty() && (prefix.contains('/') || !prefix.contains('.')) {
                     return Self::AccountTab {
                         id: prefix.to_owned(),
                         tab: ProfileTab::Media,
@@ -377,7 +410,7 @@ impl Route {
                 }
             }
             if let Some(prefix) = id.strip_suffix("/followers") {
-                if !prefix.is_empty() {
+                if !prefix.is_empty() && (prefix.contains('/') || !prefix.contains('.')) {
                     return Self::AccountTab {
                         id: prefix.to_owned(),
                         tab: ProfileTab::Followers,
@@ -385,7 +418,7 @@ impl Route {
                 }
             }
             if let Some(prefix) = id.strip_suffix("/following") {
-                if !prefix.is_empty() {
+                if !prefix.is_empty() && (prefix.contains('/') || !prefix.contains('.')) {
                     return Self::AccountTab {
                         id: prefix.to_owned(),
                         tab: ProfileTab::Following,
@@ -559,6 +592,40 @@ mod tests {
     }
 
     #[test]
+    fn remote_timeline_routes_round_trip() {
+        assert_eq!(
+            Route::from_path("/remote/misskey.io"),
+            Route::RemoteTimeline {
+                host: "misskey.io".to_owned(),
+                channel: "local".to_owned(),
+            }
+        );
+        assert_eq!(
+            Route::from_path("/remote/Misskey.IO/hybrid"),
+            Route::RemoteTimeline {
+                host: "misskey.io".to_owned(),
+                channel: "hybrid".to_owned(),
+            }
+        );
+        assert_eq!(
+            Route::RemoteTimeline {
+                host: "misskey.io".to_owned(),
+                channel: "local".to_owned(),
+            }
+            .path(),
+            format!("{}/remote/misskey.io", super::BASE)
+        );
+        assert_eq!(
+            Route::RemoteTimeline {
+                host: "misskey.io".to_owned(),
+                channel: "global".to_owned(),
+            }
+            .path(),
+            format!("{}/remote/misskey.io/global", super::BASE)
+        );
+    }
+
+    #[test]
     fn parse_href_preserves_query_and_fragment() {
         let (route, url) = Route::parse_href("/search?q=%23rust");
         assert_eq!(route, Route::Search);
@@ -637,6 +704,32 @@ mod tests {
                 id: "01M7".to_owned(),
                 tab: super::ProfileTab::Media,
             }
+        );
+        assert_eq!(
+            Route::from_path("/accounts/01abc/media"),
+            Route::AccountTab {
+                id: "01abc".to_owned(),
+                tab: super::ProfileTab::Media,
+            }
+        );
+        assert_eq!(
+            Route::from_path("/accounts/mastodon.social/alice/media"),
+            Route::AccountTab {
+                id: "mastodon.social/alice".to_owned(),
+                tab: super::ProfileTab::Media,
+            }
+        );
+        assert_eq!(
+            Route::from_path("/accounts/mastodon.social/media"),
+            Route::Account("mastodon.social/media".to_owned())
+        );
+        assert_eq!(
+            Route::from_path("/accounts/mastodon.social/followers"),
+            Route::Account("mastodon.social/followers".to_owned())
+        );
+        assert_eq!(
+            Route::from_path("/accounts/mastodon.social/following"),
+            Route::Account("mastodon.social/following".to_owned())
         );
         assert_eq!(
             Route::from_path("/@luxuride/media"),

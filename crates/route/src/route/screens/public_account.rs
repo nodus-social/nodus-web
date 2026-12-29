@@ -195,7 +195,7 @@ pub fn PublicAccountScreen(
                             statuses_error.set(None);
                             error.set(None);
                             statuses.update(|held| {
-                                live::append_unique_statuses(held, found);
+                                live::merge_newest_statuses(held, found);
                             });
                         }
                         Err(message) => statuses_error.set(Some(message)),
@@ -238,7 +238,10 @@ pub fn PublicAccountScreen(
         if !statuses_loaded.get_untracked() {
             load_statuses.run(());
         }
-        if matches!(tab.get(), Tab::Posts) && !pinned_loaded.get_untracked() {
+        if matches!(tab.get(), Tab::Posts)
+            && post_query.get().is_default()
+            && !pinned_loaded.get_untracked()
+        {
             load_pinned.run(());
         }
     });
@@ -260,9 +263,20 @@ pub fn PublicAccountScreen(
                         Ok(found) => {
                             statuses_error.set(None);
                             error.set(None);
+                            let before_scroll = scroll::capture_anchor();
+                            let prev_top_id =
+                                statuses.with_untracked(|held| held.first().map(|s| s.id.clone()));
+                            let mut changed = false;
                             statuses.update(|held| {
-                                live::append_unique_statuses(held, found);
+                                changed = live::merge_newest_statuses(held, found);
                             });
+                            if changed {
+                                let new_top_id = statuses
+                                    .with_untracked(|held| held.first().map(|s| s.id.clone()));
+                                if prev_top_id.is_some() && new_top_id != prev_top_id {
+                                    scroll::compensate(before_scroll);
+                                }
+                            }
                         }
                         Err(message) => error.set(Some(message)),
                     }
@@ -408,7 +422,7 @@ pub fn PublicAccountScreen(
                 match result {
                     Ok(older) => {
                         statuses.update(|held| {
-                            live::append_unique_statuses(held, older);
+                            live::merge_newest_statuses(held, older);
                         });
                     }
                     Err(message) => error.set(Some(message)),
@@ -492,7 +506,7 @@ pub fn PublicAccountScreen(
     });
     let statuses_view = Signal::derive(move || posts_view.get().items);
     let pinned_statuses_view = Signal::derive(move || {
-        if matches!(tab.get(), Tab::Posts) {
+        if matches!(tab.get(), Tab::Posts) && post_query.get().is_default() {
             pinned.get()
         } else {
             Vec::new()
@@ -645,14 +659,22 @@ pub fn PublicAccountScreen(
                         following_loading.get()
                     };
                     if shown.is_empty() && active_query_is_default && !is_loading_now {
-                        let expected = account.get().map_or(0, |a| {
-                            if is_followers {
-                                a.followers_count
+                        let (expected, hidden_vis) = account.get().map_or((0, false), |a| {
+                            let (count, vis) = if is_followers {
+                                (a.followers_count, a.followers_visibility.as_deref())
                             } else {
-                                a.following_count
-                            }
+                                (a.following_count, a.following_visibility.as_deref())
+                            };
+                            let hidden = matches!(vis, Some("private" | "followers"));
+                            (count, hidden)
                         });
-                        let empty = if expected > 0 {
+                        let empty = if hidden_vis {
+                            if is_followers {
+                                "This user hides their followers list.".to_owned()
+                            } else {
+                                "This user hides who they follow.".to_owned()
+                            }
+                        } else if expected > 0 {
                             if is_followers {
                                 format!(
                                     "This account has {expected} followers, but their server or privacy settings do not share the list."

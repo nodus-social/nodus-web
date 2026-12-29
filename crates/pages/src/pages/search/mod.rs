@@ -68,7 +68,7 @@ pub fn SearchPage(
                 aria-label="Search accounts, posts and hashtags"
                     type="search"
                     class="input input-bordered w-full"
-                    placeholder="Search accounts, posts, hashtags…"
+                    placeholder="Search posts, #tags, or @user@instance…"
                     prop:value=move || query.get()
                     disabled=on_query.is_none()
                     on:input=move |event| {
@@ -91,6 +91,7 @@ pub fn SearchPage(
             </Show>
 
             <Results
+                query=query
                 accounts=accounts
                 statuses=statuses
                 tags=tags

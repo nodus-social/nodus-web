@@ -95,14 +95,14 @@ pub(crate) fn veil(blurred: bool) -> &'static str {
 #[component]
 pub fn MediaGrid(
     items: Signal<Vec<MediaAttachment>>,
-    hidden: bool,
+    hidden: Signal<bool>,
     /// Whether the tiles offer a player or a gallery; false for the server paint.
     #[prop(default = true)]
     interactive: bool,
     #[prop(optional)] on_open: Option<Callback<(Vec<Picture>, usize)>>,
     /// Whether the outer status/quote reveal has already been opened.
-    #[prop(default = false)]
-    revealed: bool,
+    #[prop(default = Signal::stored(false))]
+    revealed: Signal<bool>,
     /// Whether this surface shows the whole gallery or the compact four-tile grid.
     #[prop(default = GalleryMode::Compact)]
     gallery: GalleryMode,
@@ -132,7 +132,7 @@ pub fn MediaGrid(
     };
 
     view! {
-        <ul class=columns aria-hidden=hidden.to_string()>
+        <ul class=columns aria-hidden=move || hidden.get().to_string()>
             <For each=rows key=|(_, media)| media.id.clone() let:entry>
                 <MediaTile
                     items=items

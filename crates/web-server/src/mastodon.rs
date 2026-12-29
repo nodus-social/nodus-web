@@ -420,7 +420,7 @@ impl Client {
     /// A search.
     pub async fn search(&self, query: &str) -> Result<SearchResults, String> {
         self.instance
-            .search(query, false)
+            .search(query, search_needs_resolve(query))
             .await
             .map_err(|error| error.to_string())
     }
@@ -472,6 +472,28 @@ impl Client {
             host,
         }
     }
+}
+
+/// Whether a search query names a remote handle or URL that needs server-side resolution.
+fn search_needs_resolve(query: &str) -> bool {
+    let trimmed = query.trim();
+    if trimmed.contains("://") {
+        return true;
+    }
+    let rest = match trimmed.get(..5) {
+        Some(prefix) if prefix.eq_ignore_ascii_case("acct:") => &trimmed[5..],
+        _ => trimmed,
+    };
+    let rest = rest.trim_start_matches('@');
+    let Some((user, host)) = rest.split_once('@') else {
+        return false;
+    };
+    !user.is_empty()
+        && !host.is_empty()
+        && host.contains('.')
+        && !host.contains('@')
+        && !user.contains(char::is_whitespace)
+        && !host.contains(char::is_whitespace)
 }
 
 /// Hosts this process has seen answer the styling endpoint.
@@ -785,5 +807,16 @@ mod tests {
                 || err.contains("os error"),
             "expected root cause to be preserved in transport error, got: {err}"
         );
+    }
+
+    #[test]
+    fn search_needs_resolve_detects_remote_handles_and_urls() {
+        assert!(search_needs_resolve("@123456seven89x@misskey.io"));
+        assert!(search_needs_resolve("123456seven89x@misskey.io"));
+        assert!(search_needs_resolve("acct:123456seven89x@misskey.io"));
+        assert!(search_needs_resolve("ACCT:@123456seven89x@misskey.io"));
+        assert!(search_needs_resolve("https://misskey.io/@123456seven89x"));
+        assert!(!search_needs_resolve("#rust"));
+        assert!(!search_needs_resolve("rust"));
     }
 }

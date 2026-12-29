@@ -39,8 +39,9 @@ const SURFACES: &[(Surface, bool, bool, bool)] = &[
     (Surface::Admin, true, true, true),
     (Surface::Moderation, true, true, true),
     (Surface::Lists, true, true, true),
-    // Libraries are Nodus's own: neither probed baseline has the route at all.
+    // Libraries and Groups are Nodus's own: neither probed baseline has either route.
     (Surface::Libraries, true, false, false),
+    (Surface::Groups, true, false, false),
     (Surface::Filters, true, true, false),
     (Surface::Bookmarks, true, true, false),
     (Surface::Favourites, true, true, true),
@@ -79,7 +80,7 @@ const SURFACES: &[(Surface, bool, bool, bool)] = &[
 
 /// The three answers a gate has to hold for: our own list, and the two baselines the SDK
 /// probed. What the surfaces are worth is the point — a door the server serves is drawn, and
-/// nothing else is, on every row — the fifteen areas and the twenty-one pages inside the two
+/// nothing else is, on every row — the sixteen areas and the twenty-one pages inside the two
 /// staff ones.
 #[test]
 fn the_three_answers_gate_every_surface() {

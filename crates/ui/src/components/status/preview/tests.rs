@@ -35,6 +35,11 @@ fn account(acct: &str, display_name: &str) -> Account {
         moved_to: None,
         emojis: Vec::new(),
         roles: Vec::new(),
+        avatar_decorations: Vec::new(),
+        is_cat: false,
+        online_status: None,
+        followers_visibility: None,
+        following_visibility: None,
     }
 }
 
@@ -327,4 +332,15 @@ fn a_status_preview_draws_the_status_own_custom_emoji_in_its_snippet() {
     );
     assert!(html.contains("src=\"https://cdn.test/blob.png\""), "{html}");
     assert!(html.contains("alt=\":blob:\""), "{html}");
+}
+
+#[test]
+fn a_link_card_with_blurhash_paints_its_placeholder_behind_the_thumbnail() {
+    let mut card = link_card();
+    card.blurhash = Some("LEHV6nWB2yk8pyo0adR*.7kCMdnj".to_owned());
+    let html = render(card);
+
+    assert!(html.contains("background-image: url("), "{html}");
+    assert!(html.contains("data:image/png;base64,"), "{html}");
+    assert!(html.contains("background-size: 100% 100%"), "{html}");
 }

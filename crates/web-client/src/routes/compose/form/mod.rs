@@ -225,6 +225,7 @@ pub fn ComposeForm(initial: Option<Status>) -> impl IntoView {
                 set_language=set_language
                 group=group_id
                 set_group=set_group_id
+                editing=editing.get_value().is_some()
             />
 
             <Attachments media=media set_error=set_error/>

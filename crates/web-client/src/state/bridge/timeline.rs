@@ -174,15 +174,34 @@ pub fn upsert(statuses: Vec<Status>) {
     super::dispatch(Command::StatusesUpserted { statuses });
 }
 
-/// Appends one live status to a held timeline without moving the rows already shown.
+/// Merges one live status into a held timeline (sorting newest-first for account timelines).
 pub fn append_status(which: Timeline, tag: Option<String>, status: Status) {
-    let (existing, cursor) = read(which.clone(), tag.as_deref());
-    let already = existing.iter().any(|held| held.id == status.id);
+    let (mut existing, cursor) = read(which.clone(), tag.as_deref());
+    let is_account = matches!(which, Timeline::Account(_));
     let id = status.id.clone();
     super::dispatch(Command::StatusesUpserted {
-        statuses: vec![status],
+        statuses: vec![status.clone()],
     });
-    if already {
+    if is_account {
+        let changed = live::merge_newest_statuses(&mut existing, [status]);
+        if !changed {
+            return;
+        }
+        let now = js_sys::Date::now() as i64;
+        super::dispatch(Command::TimelineLoaded {
+            which,
+            tag,
+            page: TimelinePage {
+                status_ids: existing.iter().map(|s| s.id.clone()).collect(),
+                max_id: cursor,
+                gaps: Vec::new(),
+                fetched_at: Some(now),
+            },
+            append: false,
+        });
+        return;
+    }
+    if existing.iter().any(|held| held.id == id) {
         return;
     }
     let now = js_sys::Date::now() as i64;
@@ -202,8 +221,9 @@ pub fn append_status(which: Timeline, tag: Option<String>, status: Status) {
 /// One account's posts, with `X-Nodus-Backfill` and `Link` kept beside the SDK timeline.
 ///
 /// A pending read ignores the freshness window: the screen polls precisely to see what the
-/// background walk stored since the last answer. The first page merges into the rows already
-/// held so a poll cannot drop older pages the reader scrolled through.
+/// background walk stored since the last answer. Both initial polls and older pages merge
+/// into the rows already held sorted newest-first, avoiding unsorted tails and redundant
+/// dispatches.
 async fn ensure_account(
     sdk: &super::WebSdk,
     id: &str,
@@ -227,19 +247,19 @@ async fn ensure_account(
     let (existing, previous_cursor) = read(Timeline::Account(id.to_owned()), None);
     let which = Timeline::Account(id.to_owned());
     if cursor.is_some() {
+        let mut combined = existing;
+        let changed = live::merge_newest_statuses(&mut combined, items.clone());
         if !empty {
-            super::dispatch(Command::StatusesUpserted {
-                statuses: items.clone(),
-            });
+            super::dispatch(Command::StatusesUpserted { statuses: items });
         }
         let held_cursor = previous_cursor
             .clone()
             .or_else(|| cursor.map(ToOwned::to_owned));
         let next_cursor =
             live::cursor_after_page(held_cursor, meta.next, empty, meta.backfill_pending);
-        if !empty || next_cursor != previous_cursor {
+        if changed || next_cursor != previous_cursor {
             let page = TimelinePage {
-                status_ids: items.iter().map(|status| status.id.clone()).collect(),
+                status_ids: combined.iter().map(|status| status.id.clone()).collect(),
                 max_id: next_cursor,
                 gaps: Vec::new(),
                 fetched_at: Some(now),
@@ -248,33 +268,40 @@ async fn ensure_account(
                 which,
                 tag: None,
                 page,
-                append: true,
+                append: false,
             });
         }
     } else {
         let had_existing = !existing.is_empty();
         let mut combined = existing;
-        live::append_unique_statuses(&mut combined, items.clone());
+        let changed = live::merge_newest_statuses(&mut combined, items.clone());
         if !empty {
             super::dispatch(Command::StatusesUpserted { statuses: items });
         }
         let next_cursor = if had_existing && previous_cursor.is_some() {
-            previous_cursor
+            previous_cursor.clone()
         } else {
-            live::cursor_after_page(previous_cursor, meta.next, empty, meta.backfill_pending)
+            live::cursor_after_page(
+                previous_cursor.clone(),
+                meta.next,
+                empty,
+                meta.backfill_pending,
+            )
         };
-        let page = TimelinePage {
-            status_ids: combined.iter().map(|status| status.id.clone()).collect(),
-            max_id: next_cursor,
-            gaps: Vec::new(),
-            fetched_at: Some(now),
-        };
-        super::dispatch(Command::TimelineLoaded {
-            which,
-            tag: None,
-            page,
-            append: false,
-        });
+        if changed || next_cursor != previous_cursor || !had_existing {
+            let page = TimelinePage {
+                status_ids: combined.iter().map(|status| status.id.clone()).collect(),
+                max_id: next_cursor,
+                gaps: Vec::new(),
+                fetched_at: Some(now),
+            };
+            super::dispatch(Command::TimelineLoaded {
+                which,
+                tag: None,
+                page,
+                append: false,
+            });
+        }
     }
     Ok(true)
 }

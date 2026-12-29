@@ -9,5 +9,6 @@ pub mod rules;
 
 pub use lightbox::Lightbox;
 pub use rules::{
-    attachments_label, box_style, extent, has_sensitive_media, is_player, style_for, veil,
+    attachments_label, box_style, extent, frame_box_style, gates_whole_gallery,
+    has_sensitive_media, is_player, style_for, veil,
 };

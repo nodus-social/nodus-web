@@ -433,6 +433,7 @@ pub(crate) fn render_signed_in_remote_account(
         "kind": "public_account",
         "host": host,
         "segment": segment,
+        "tab": profile_tab_name(tab),
         "account": &account,
         "statuses": &statuses,
         "pinned_statuses": &pinned_statuses,
@@ -794,6 +795,7 @@ pub(crate) fn render_account_page_with_style(
     });
     let island = serde_json::json!({
         "kind": "account",
+        "tab": profile_tab_name(tab),
         "account": account,
         "relationship": relationship,
         "statuses": statuses,
@@ -1246,22 +1248,27 @@ async fn read_entity_with<R: EntityReads>(
             } else {
                 format!("{segment}@{instance_host}")
             };
-            let page = if by_id {
-                reads.profile_page(segment, PAGE, filter).await
-            } else {
-                reads.profile_page_by_handle(&reference, PAGE, filter).await
-            }
-            .ok()?;
-            let pinned_statuses = if tab == ProfileTab::Posts {
-                let pinned = if by_id {
-                    reads.profile_page_pinned(segment, PAGE).await
+            let page_fut = async {
+                if by_id {
+                    reads.profile_page(segment, PAGE, filter).await
                 } else {
-                    reads.profile_page_by_handle_pinned(&reference, PAGE).await
-                };
-                pinned.ok().map(|page| page.statuses)
-            } else {
-                None
+                    reads.profile_page_by_handle(&reference, PAGE, filter).await
+                }
             };
+            let pinned_fut = async {
+                if tab == ProfileTab::Posts {
+                    let pinned = if by_id {
+                        reads.profile_page_pinned(segment, PAGE).await
+                    } else {
+                        reads.profile_page_by_handle_pinned(&reference, PAGE).await
+                    };
+                    pinned.ok().map(|page| page.statuses)
+                } else {
+                    None
+                }
+            };
+            let (page, pinned_statuses) = tokio::join!(page_fut, pinned_fut);
+            let page = page.ok()?;
             return Some(render_account_page_with_style(
                 assets,
                 reader,
@@ -1375,6 +1382,16 @@ pub(crate) fn profile_tab_filter(tab: ProfileTab) -> ProfilePostFilter {
     }
 }
 
+/// The lowercase tab discriminator emitted in `#nodus-page` account islands.
+fn profile_tab_name(tab: ProfileTab) -> &'static str {
+    match tab {
+        ProfileTab::Posts => "posts",
+        ProfileTab::Media => "media",
+        ProfileTab::Followers => "followers",
+        ProfileTab::Following => "following",
+    }
+}
+
 /// Which entity an instance without `pages` has to assemble.
 enum PrePages<'a> {
     Account { id: &'a str, tab: ProfileTab },
@@ -1396,18 +1413,24 @@ async fn read_entity_pre_pages<R: EntityReads>(
 ) -> Option<String> {
     match entity {
         PrePages::Account { id, tab } => {
-            let account = reads.account(id).await.ok()?;
             let filter = profile_tab_filter(tab);
-            let (statuses, cursor) = reads.account_statuses(id, PAGE, filter).await.ok()?;
-            let pinned_statuses = if tab == ProfileTab::Posts {
-                reads
-                    .account_statuses_pinned(id, PAGE)
-                    .await
-                    .ok()
-                    .map(|(items, _)| items)
-            } else {
-                None
-            };
+            let (account, statuses, pinned_statuses) = tokio::join!(
+                reads.account(id),
+                reads.account_statuses(id, PAGE, filter),
+                async {
+                    if tab == ProfileTab::Posts {
+                        reads
+                            .account_statuses_pinned(id, PAGE)
+                            .await
+                            .ok()
+                            .map(|(items, _)| items)
+                    } else {
+                        None
+                    }
+                }
+            );
+            let account = account.ok()?;
+            let (statuses, cursor) = statuses.ok()?;
             Some(render_account_page_with_style(
                 assets,
                 reader,
@@ -1765,8 +1788,8 @@ pub(crate) fn render_public_thread_with_options(
                 }
                 _ => media.preview_url.clone().or_else(|| media.url.clone()),
             };
-            if let Some(url) = url.filter(|url| !url.trim().is_empty() && url.len() <= 2048) {
-                gallery_urls.push(url);
+            if let Some(url) = url.as_deref().and_then(discord_media_url) {
+                gallery_urls.push(url.to_owned());
                 gallery_descriptions.push(media.description.clone().unwrap_or_default());
             }
         }
@@ -1783,19 +1806,32 @@ pub(crate) fn render_public_thread_with_options(
                     }
                     _ => media.preview_url.clone().or_else(|| media.url.clone()),
                 };
-                if let Some(url) = url.filter(|url| !url.trim().is_empty() && url.len() <= 2048) {
-                    gallery_urls.push(url);
+                if let Some(url) = url.as_deref().and_then(discord_media_url) {
+                    gallery_urls.push(url.to_owned());
                     gallery_descriptions.push(media.description.clone().unwrap_or_default());
                 }
             }
         }
     }
+    let nodus_post_url = web_host
+        .map(|h| format!("https://{}{path}", h.trim_end_matches('/')))
+        .or_else(|| status.url.clone().filter(|url| !url.trim().is_empty()));
+    let nodus_profile_url = web_host.map(|h| {
+        format!(
+            "https://{}{}",
+            h.trim_end_matches('/'),
+            document::link_hosts_for(web_host, None, Some(host)).account_path(&status.account.acct)
+        )
+    });
     let discord_component = if sensitive_hidden {
         None
     } else {
         discord_post_component(
             &status,
-            meta_url.as_deref(),
+            web_host,
+            host,
+            nodus_post_url.as_deref(),
+            nodus_profile_url.as_deref(),
             discord_translation,
             &gallery_urls,
             &gallery_descriptions,
@@ -1916,21 +1952,37 @@ fn discord_link_url(raw: &str) -> Option<&str> {
     (!url.contains([')', '(', '<', '>'])).then_some(url)
 }
 
-/// The clickable author line: `**[Name](post)**` with the handle under it, both linking to
-/// the post like a FixupX preview. The avatar rides beside the section when present.
-fn discord_author_line(account: &nodus_client_core::model::Account, url: Option<&str>) -> String {
+/// The clickable author line: `**[Name](post)**` linking to the post and `[@acct](profile)`
+/// linking to the author's profile, both pointing to the Nodus instance serving the embed.
+fn discord_author_line(
+    account: &nodus_client_core::model::Account,
+    post_url: Option<&str>,
+    profile_url: Option<&str>,
+) -> String {
     let handle_acct = format!("@{}", account.acct.trim_start_matches('@'));
+    let handle_clean = handle_acct.replace("\r\n", " ").replace(['\r', '\n'], " ");
     let display = if account.display_name.trim().is_empty() {
-        handle_acct.clone()
+        handle_clean.clone()
     } else {
-        account.display_name.trim().to_owned()
+        account
+            .display_name
+            .trim()
+            .replace("\r\n", " ")
+            .replace(['\r', '\n'], " ")
     };
     let name = discord_inline(&display);
-    let handle = discord_inline(&handle_acct);
-    match url.and_then(discord_link_url) {
-        Some(url) => format!("**[{name}]({url})**\n-# [{handle}]({url})"),
-        None => format!("**{name}**\n-# {handle}"),
-    }
+    let handle = discord_inline(&handle_clean);
+    let post_link = post_url.and_then(discord_link_url);
+    let profile_link = profile_url.and_then(discord_link_url).or(post_link);
+    let name_part = match post_link {
+        Some(url) => format!("**[{name}]({url})**"),
+        None => format!("**{name}**"),
+    };
+    let handle_part = match profile_link {
+        Some(url) => format!("-# [{handle}]({url})"),
+        None => format!("-# {handle}"),
+    };
+    format!("{name_part}\n{handle_part}")
 }
 
 /// Prefixes every line of `text` with Discord's blockquote marker.
@@ -1974,7 +2026,8 @@ fn language_label(code: &str) -> String {
         "uk" => "Ukrainian",
         "ko" => "Korean",
         "zh" => "Chinese",
-        "ar" | "am" => "Arabic",
+        "ar" => "Arabic",
+        "am" => "Amharic",
         "tr" => "Turkish",
         "sv" => "Swedish",
         "fi" => "Finnish",
@@ -2001,9 +2054,32 @@ fn provider_label(provider: &str) -> String {
 
 fn discord_quote_component(
     quote: &nodus_client_core::model::Status,
+    web_host: Option<&str>,
+    host: &str,
     quote_max: usize,
 ) -> serde_json::Value {
-    let header = discord_author_line(&quote.account, quote.url.as_deref());
+    let links = document::link_hosts_for(web_host, None, Some(host));
+    let quote_post_url = web_host
+        .map(|h| {
+            format!(
+                "https://{}{}",
+                h.trim_end_matches('/'),
+                links.status_path(&quote.account.acct, &quote.id, quote.url.as_deref())
+            )
+        })
+        .or_else(|| quote.url.clone().filter(|u| !u.trim().is_empty()));
+    let quote_profile_url = web_host.map(|h| {
+        format!(
+            "https://{}{}",
+            h.trim_end_matches('/'),
+            links.account_path(&quote.account.acct)
+        )
+    });
+    let header = discord_author_line(
+        &quote.account,
+        quote_post_url.as_deref(),
+        quote_profile_url.as_deref(),
+    );
     let mut content = header
         .lines()
         .map(|line| format!("> {line}"))
@@ -2037,15 +2113,22 @@ fn discord_quote_component(
 /// Discord caps the whole document at 3,000 bytes, so the builder degrades by shrinking
 /// the gallery first and then shortening text until it fits; when nothing fits the Open
 /// Graph fallback answers.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "discord component builder needs status, Nodus link URLs, translation and media gallery"
+)]
 fn discord_post_component(
     status: &nodus_client_core::model::Status,
+    web_host: Option<&str>,
+    host: &str,
     post_url: Option<&str>,
+    profile_url: Option<&str>,
     translation: Option<&DiscordTranslation>,
     gallery_urls: &[String],
     descriptions: &[String],
 ) -> Option<String> {
     let avatar = discord_media_url(&status.account.avatar);
-    let author = discord_author_line(&status.account, post_url);
+    let author = discord_author_line(&status.account, post_url, profile_url);
     let body_text = plain_summary(&status.content);
     let cw = status.spoiler_text.trim();
     let translation_text = translation.map(|item| plain_summary(&item.content_html));
@@ -2104,7 +2187,7 @@ fn discord_post_component(
 
         if keep_quote && let Some(quote) = quote {
             components.push(serde_json::json!({"type": 14, "spacing": 1}));
-            components.push(discord_quote_component(quote, quote_max));
+            components.push(discord_quote_component(quote, web_host, host, quote_max));
         }
 
         if media_count > 0 && !gallery_urls.is_empty() {
@@ -2308,6 +2391,7 @@ pub(crate) fn render_public_account_with_web_tab_pinned(
         "kind": "public_account",
         "host": host,
         "segment": id,
+        "tab": profile_tab_name(tab),
         "account": &account,
         "statuses": &statuses,
         "pinned_statuses": &pinned_statuses,
@@ -2962,6 +3046,11 @@ mod painting {
             moved_to: None,
             emojis: Vec::new(),
             roles: Vec::new(),
+            avatar_decorations: Vec::new(),
+            is_cat: false,
+            online_status: None,
+            followers_visibility: None,
+            following_visibility: None,
         };
         let status = nodus_client_core::model::Status {
             id: "10".to_owned(),
@@ -3088,6 +3177,11 @@ mod painting {
             moved_to: None,
             emojis: Vec::new(),
             roles: Vec::new(),
+            avatar_decorations: Vec::new(),
+            is_cat: false,
+            online_status: None,
+            followers_visibility: None,
+            following_visibility: None,
         }
     }
 
@@ -3819,6 +3913,13 @@ mod painting {
             body.contains(r#"href="/@alice@pages.example/media""#),
             "{body}"
         );
+        let (_, after) = html
+            .split_once("<script id=\"nodus-page\" type=\"application/json\">")
+            .expect("public media profile must include #nodus-page island");
+        let (island, _) = after.split_once("</script>").expect("island closes");
+        let parsed: serde_json::Value =
+            serde_json::from_str(island).expect("public media profile island is valid JSON");
+        assert_eq!(parsed["tab"], "media");
     }
 
     #[test]
@@ -3839,6 +3940,7 @@ mod painting {
         assert_eq!(parsed["kind"], "public_account");
         assert_eq!(parsed["host"], "pages.example");
         assert_eq!(parsed["segment"], "1");
+        assert_eq!(parsed["tab"], "posts");
         assert!(parsed.get("relationship").is_none(), "{island}");
         assert!(html.contains("First post body"), "{html}");
     }
@@ -4146,13 +4248,12 @@ mod painting {
             .as_str()
             .expect("author text");
         assert!(
-            author.contains("[Alice Example](https://pages.example/@alice@pages.example/10)"),
-            "display name links to the post: {author}"
+            author.contains("[Alice Example](https://nodus.test/@alice@pages.example/10)"),
+            "display name links to the Nodus post: {author}"
         );
         assert!(
-            author
-                .contains("[@alice@pages.example](https://pages.example/@alice@pages.example/10)"),
-            "handle links to the post: {author}"
+            author.contains("[@alice@pages.example](https://nodus.test/@alice@pages.example)"),
+            "handle links to the Nodus profile: {author}"
         );
 
         let translation_component = components
@@ -4183,10 +4284,95 @@ mod painting {
             .as_str()
             .expect("quote text");
         assert!(
-            quote_text.contains("[Bob & Co](https://remote.example/@bob/119)"),
-            "quote author links to the quoted post: {quote_text}"
+            quote_text.contains("[Bob & Co](https://nodus.test/@bob@remote.example/119)"),
+            "quote author links to the quoted post on Nodus: {quote_text}"
+        );
+        assert!(
+            quote_text.contains("[@bob@remote.example](https://nodus.test/@bob@remote.example)"),
+            "quote handle links to the quoted author profile on Nodus: {quote_text}"
         );
         assert!(quote_text.contains("Quoted"), "{quote_text}");
+    }
+
+    #[test]
+    fn discord_preview_sanitizes_language_labels_author_newlines_and_gallery_urls() {
+        assert_eq!(super::language_label("ar"), "Arabic");
+        assert_eq!(super::language_label("am"), "Amharic");
+
+        let mut alice = test_account("1", "Alice\r\nExample\nLine", "bio");
+        alice.acct = "alice@pages.example".to_owned();
+        let line = super::discord_author_line(
+            &alice,
+            Some("https://pages.example/@alice/10"),
+            Some("https://pages.example/@alice"),
+        );
+        let first_line = line.lines().next().expect("author header line");
+        assert_eq!(
+            first_line,
+            "**[Alice Example Line](https://pages.example/@alice/10)**"
+        );
+        assert_eq!(
+            line.lines().nth(1),
+            Some("-# [@alice@pages.example](https://pages.example/@alice)")
+        );
+        assert_eq!(line.lines().count(), 2, "{line}");
+
+        let mut status = test_status("10", "Gallery", &alice);
+        status.media_attachments = vec![
+            nodus_client_core::model::MediaAttachment {
+                id: "m-bad".to_owned(),
+                kind: nodus_client_core::model::MediaKind::Image,
+                url: Some("javascript:alert(1)".to_owned()),
+                preview_url: None,
+                description: Some("bad alt".to_owned()),
+                blurhash: None,
+                meta_width: None,
+                meta_height: None,
+                sensitive: false,
+                processing_state: None,
+                processing_progress: None,
+            },
+            nodus_client_core::model::MediaAttachment {
+                id: "m-good".to_owned(),
+                kind: nodus_client_core::model::MediaKind::Image,
+                url: Some("https://files.test/good.png".to_owned()),
+                preview_url: None,
+                description: Some("good alt".to_owned()),
+                blurhash: None,
+                meta_width: None,
+                meta_height: None,
+                sensitive: false,
+                processing_state: None,
+                processing_progress: None,
+            },
+        ];
+        let html = super::render_public_thread_with_web(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "10",
+            status,
+            nodus_client_core::model::Context::default(),
+        );
+        let payload = html
+            .split_once("id=\"discord:component-embed\" type=\"application/json\">")
+            .expect("discord component embed")
+            .1
+            .split_once("</script>")
+            .expect("component script end")
+            .0;
+        let value: serde_json::Value =
+            serde_json::from_str(payload).expect("component json parses");
+        let gallery = value["component"]["components"]
+            .as_array()
+            .expect("components")
+            .iter()
+            .find(|component| component["type"] == 12)
+            .expect("gallery component");
+        let items = gallery["items"].as_array().expect("gallery items");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["media"]["url"], "https://files.test/good.png");
+        assert_eq!(items[0]["description"], "good alt");
     }
 
     #[test]
@@ -4444,6 +4630,11 @@ mod painting {
             moved_to: None,
             emojis: Vec::new(),
             roles: Vec::new(),
+            avatar_decorations: Vec::new(),
+            is_cat: false,
+            online_status: None,
+            followers_visibility: None,
+            following_visibility: None,
         };
         let status = nodus_client_core::model::Status {
             id: "10".to_owned(),
@@ -4513,6 +4704,7 @@ mod painting {
         let account_island: serde_json::Value =
             serde_json::from_str(account_json).expect("valid account island json");
         assert_eq!(account_island["kind"], "account");
+        assert_eq!(account_island["tab"], "posts");
         assert_eq!(account_island["account"]["id"], "1");
         assert_eq!(account_island["cursor"], "cursor-99");
         assert_eq!(account_island["statuses"][0]["id"], "10");
@@ -4620,6 +4812,7 @@ mod painting {
         let (island, _) = after.split_once("</script>").expect("closing script");
         let island: serde_json::Value = serde_json::from_str(island).expect("valid island json");
         assert_eq!(island["kind"], "account");
+        assert_eq!(island["tab"], "posts");
         assert_eq!(
             island["relationship"]["following"], true,
             "a local session's profile island carries the relationship it read"
@@ -5202,6 +5395,7 @@ mod painting {
                 name: "18+".to_owned(),
                 color: Some("#ff0000".to_owned()),
                 icon_url: None,
+                icon_blurhash: None,
                 description: "Adults only".to_owned(),
                 badge: true,
             },
@@ -5209,6 +5403,7 @@ mod painting {
                 name: "Moderator".to_owned(),
                 color: None,
                 icon_url: None,
+                icon_blurhash: None,
                 description: "Guides the community".to_owned(),
                 badge: false,
             },

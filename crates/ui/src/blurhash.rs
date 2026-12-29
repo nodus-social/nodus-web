@@ -58,8 +58,8 @@ pub fn placeholder(hash: &str) -> Option<String> {
 pub fn placeholder_style(hash: &str) -> String {
     placeholder(hash).map_or_else(String::new, |image| {
         format!(
-            "background-image: {image}; background-size: cover; \
-             background-position: center;"
+            "background-image: {image}; background-size: 100% 100%; \
+             background-repeat: no-repeat; background-position: center;"
         )
     })
 }
@@ -72,7 +72,8 @@ mod tests {
     fn a_known_hash_becomes_a_png_data_uri() {
         let style = placeholder_style("LEHV6nWB2yk8pyo0adR*.7kCMdnj");
         assert!(style.starts_with("background-image: url(\"data:image/png;base64,iVBOR"));
-        assert!(style.contains("background-size: cover"));
+        assert!(style.contains("background-size: 100% 100%"));
+        assert!(style.contains("background-repeat: no-repeat"));
     }
 
     #[test]

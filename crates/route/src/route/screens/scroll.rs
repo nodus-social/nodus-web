@@ -37,3 +37,41 @@ pub(super) fn ask(
         });
     })
 }
+
+/// Captures `(scroll_y, scroll_height)` before prepending newly backfilled items so the
+/// viewport can stay anchored on what the reader is currently viewing.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn capture_anchor() -> Option<(f64, f64)> {
+    let win = window();
+    let scroll_y = win.scroll_y().ok()?;
+    if scroll_y <= 150.0 {
+        return None;
+    }
+    let height = f64::from(win.document()?.document_element()?.scroll_height());
+    Some((scroll_y, height))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn capture_anchor() -> Option<(f64, f64)> {
+    None
+}
+
+/// Adjusts vertical scroll after a prepended render so the visible content stays put.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn compensate(anchor: Option<(f64, f64)>) {
+    let Some((_, before_height)) = anchor else {
+        return;
+    };
+    request_animation_frame(move || {
+        let win = window();
+        if let Some(element) = win.document().and_then(|doc| doc.document_element()) {
+            let delta = f64::from(element.scroll_height()) - before_height;
+            if delta.abs() > 1.0 {
+                win.scroll_by_with_x_and_y(0.0, delta);
+            }
+        }
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn compensate(_anchor: Option<(f64, f64)>) {}

@@ -31,8 +31,8 @@ pub const fn role_label(role: GroupRole) -> &'static str {
     }
 }
 
-/// Every role a manager may assign, in the order the select shows them.
-pub const ROLES: [GroupRole; 3] = [GroupRole::Owner, GroupRole::Admin, GroupRole::Member];
+/// Roles an owner may assign (ownership is never granted via the role picker).
+pub const ASSIGNABLE_ROLES: [GroupRole; 2] = [GroupRole::Member, GroupRole::Admin];
 
 /// Parses a role select's value, defaulting to the least privileged role.
 #[must_use]
@@ -61,5 +61,7 @@ mod tests {
         assert_eq!(role_label(GroupRole::Member), "Member");
         assert_eq!(role_from_wire("admin"), GroupRole::Admin);
         assert_eq!(role_from_wire("unknown"), GroupRole::Member);
+        assert!(!ASSIGNABLE_ROLES.contains(&GroupRole::Owner));
+        assert_eq!(ASSIGNABLE_ROLES, [GroupRole::Member, GroupRole::Admin]);
     }
 }

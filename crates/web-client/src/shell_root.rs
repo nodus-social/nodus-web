@@ -22,6 +22,7 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     // The same installs `App` makes before its first render: the SDK must exist (the seed
     // and the island have already been read in `boot`) and the rail's clicks must navigate.
     crate::state::bridge::init();
+    crate::state::bridge::social::install_presence_heartbeat();
     router::install();
 
     let live_card: CardRenderer = Arc::new(|status, gallery| {

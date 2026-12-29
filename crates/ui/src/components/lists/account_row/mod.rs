@@ -48,6 +48,10 @@ pub fn AccountRow(
     let avatar = crate::picture::avatar(&account.avatar);
     let still = crate::picture::avatar_still(&account.avatar);
     let blurhash = account.avatar_blurhash.clone();
+    let decorations_below = account.avatar_decorations.clone();
+    let decorations_above = decorations_below.clone();
+    let is_cat = account.is_cat;
+    let online_status = account.online_status.clone();
     let has_avatar = !avatar.is_empty();
     let href = crate::links::account_path(&account.acct);
     // The path is read by two handlers, so it lives in a stored value: a `String` captured by
@@ -61,14 +65,16 @@ pub fn AccountRow(
         <li class="card border border-base-300 bg-base-100 shadow-sm">
             <div class="card-body flex-row items-start gap-3 p-3">
                 <a
-                    class="avatar rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    class="avatar relative overflow-visible rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     href=href.clone()
                     on:click=move |event| open_account(&event, target, on_open)
                 >
+                    <crate::picture::CatEars is_cat=is_cat/>
+                    <crate::picture::AvatarDecorations decorations=decorations_below below=true/>
                     // The box is drawn whether or not there is a file: the client's row
                     // already reserves it, and a row that grows once the image lands moves
                     // everything under it.
-                    <div class="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-base-300">
+                    <div class="relative z-0 h-10 w-10 shrink-0 overflow-hidden rounded-full bg-base-300">
                         {has_avatar
                             .then(move || {
                                 view! {
@@ -83,6 +89,8 @@ pub fn AccountRow(
                                 }
                             })}
                     </div>
+                    <crate::picture::AvatarDecorations decorations=decorations_above below=false/>
+                    <crate::picture::OnlineIndicator status=online_status/>
                 </a>
                 <div class="min-w-0 flex-1">
                     <div class="flex min-w-0 flex-wrap items-center gap-1">
@@ -174,6 +182,11 @@ mod tests {
             moved_to: None,
             emojis: Vec::new(),
             roles: Vec::new(),
+            avatar_decorations: Vec::new(),
+            is_cat: false,
+            online_status: None,
+            followers_visibility: None,
+            following_visibility: None,
         };
         let rendered = Owner::new().with(|| {
             AccountRow(AccountRowProps {
@@ -231,6 +244,11 @@ mod tests {
             moved_to: None,
             emojis: vec![blob],
             roles: Vec::new(),
+            avatar_decorations: Vec::new(),
+            is_cat: false,
+            online_status: None,
+            followers_visibility: None,
+            following_visibility: None,
         };
         let rendered = Owner::new().with(|| {
             AccountRow(AccountRowProps {
@@ -284,6 +302,7 @@ mod tests {
                     name: "18+".to_owned(),
                     color: None,
                     icon_url: None,
+                    icon_blurhash: None,
                     description: "Adults only".to_owned(),
                     badge: true,
                 },
@@ -291,6 +310,7 @@ mod tests {
                     name: "Alpha".to_owned(),
                     color: None,
                     icon_url: None,
+                    icon_blurhash: None,
                     description: String::new(),
                     badge: true,
                 },
@@ -298,6 +318,7 @@ mod tests {
                     name: "Beta".to_owned(),
                     color: None,
                     icon_url: None,
+                    icon_blurhash: None,
                     description: String::new(),
                     badge: true,
                 },
@@ -305,6 +326,7 @@ mod tests {
                     name: "Gamma".to_owned(),
                     color: None,
                     icon_url: None,
+                    icon_blurhash: None,
                     description: String::new(),
                     badge: true,
                 },
@@ -312,10 +334,16 @@ mod tests {
                     name: "<b>Role</b>".to_owned(),
                     color: None,
                     icon_url: None,
+                    icon_blurhash: None,
                     description: String::new(),
                     badge: true,
                 },
             ],
+            avatar_decorations: Vec::new(),
+            is_cat: false,
+            online_status: None,
+            followers_visibility: None,
+            following_visibility: None,
         };
         let rendered = Owner::new().with(|| {
             AccountRow(AccountRowProps {

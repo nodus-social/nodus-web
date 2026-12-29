@@ -53,6 +53,51 @@ pub(super) fn PlaceBlock(
     }
 }
 
+/// Formats an RFC 3339 event timestamp into a readable label while keeping raw fallback.
+pub(super) fn format_event_time(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let Some((date, time_and_tz)) = trimmed.split_once('T') else {
+        return raw.to_owned();
+    };
+    let date_bytes = date.as_bytes();
+    let date_ok = date_bytes.len() == 10
+        && date_bytes[4] == b'-'
+        && date_bytes[7] == b'-'
+        && date_bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit());
+    if !date_ok {
+        return raw.to_owned();
+    }
+    let Some(hh_mm) = time_and_tz.get(..5) else {
+        return raw.to_owned();
+    };
+    let hh_mm_bytes = hh_mm.as_bytes();
+    let hh_mm_ok = hh_mm_bytes[2] == b':'
+        && hh_mm_bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| i == 2 || b.is_ascii_digit());
+    if !hh_mm_ok {
+        return raw.to_owned();
+    }
+    let tz = time_and_tz
+        .get(5..)
+        .and_then(|rest| {
+            rest.find(['Z', 'z', '+', '-'])
+                .and_then(|idx| rest.get(idx..))
+        })
+        .unwrap_or("");
+    if tz.eq_ignore_ascii_case("Z") || tz == "+00:00" || tz == "-00:00" {
+        format!("{date} {hh_mm} UTC")
+    } else if tz.is_empty() {
+        format!("{date} {hh_mm}")
+    } else {
+        format!("{date} {hh_mm} ({tz})")
+    }
+}
+
 /// An event attached to a status: when it runs and the attendance answers.
 #[component]
 pub(super) fn EventBlock(
@@ -60,15 +105,20 @@ pub(super) fn EventBlock(
     status_id: String,
     /// The event to draw.
     event: StatusEvent,
-    /// Sends the picked attendance answer; absent where there is nowhere to send it.
+    /// Sends the picked attendance answer (`None` clears it); absent where there is nowhere to send it.
     #[prop(optional)]
-    on_attendance: Option<Callback<(String, Attendance)>>,
+    on_attendance: Option<Callback<(String, Option<Attendance>)>>,
 ) -> impl IntoView {
     let locked = on_attendance.is_none();
     let id = StoredValue::new(status_id);
-    let pick = Callback::new(move |attendance: Attendance| {
+    let pick = Callback::new(move |(attendance, already_selected): (Attendance, bool)| {
         if let Some(on_attendance) = on_attendance {
-            on_attendance.run((id.get_value(), attendance));
+            let next = if already_selected {
+                None
+            } else {
+                Some(attendance)
+            };
+            on_attendance.run((id.get_value(), next));
         }
     });
     let StatusEvent {
@@ -79,15 +129,19 @@ pub(super) fn EventBlock(
         will_not_attend,
         viewer_attendance: viewer,
     } = event;
+    let start_label = format_event_time(&start_time);
 
     view! {
         <div class="rounded-box border border-base-300 p-3 text-sm">
             <div class="flex flex-wrap items-center gap-2">
                 <Icon icon=Icon::Clock class="size-4 opacity-70"/>
-                <time datetime=start_time.clone()>{start_time.clone()}</time>
-                {end_time.map(|end| view! {
-                    <span class="opacity-60">"–"</span>
-                    <time datetime=end.clone()>{end.clone()}</time>
+                <time datetime=start_time.clone()>{start_label}</time>
+                {end_time.map(|end| {
+                    let end_label = format_event_time(&end);
+                    view! {
+                        <span class="opacity-60">"–"</span>
+                        <time datetime=end.clone()>{end_label}</time>
+                    }
                 })}
             </div>
             <div class="mt-2 flex flex-wrap items-center gap-2">
@@ -128,7 +182,7 @@ fn AttendanceButton(
     count: u64,
     selected: bool,
     locked: bool,
-    on_pick: Callback<Attendance>,
+    on_pick: Callback<(Attendance, bool)>,
 ) -> impl IntoView {
     view! {
         <button
@@ -137,7 +191,7 @@ fn AttendanceButton(
             class:btn-primary=selected
             disabled=locked
             aria-pressed=selected.to_string()
-            on:click=move |_| on_pick.run(attendance)
+            on:click=move |_| on_pick.run((attendance, selected))
         >
             <span>{label}</span>
             <span class="badge badge-sm">{count}</span>

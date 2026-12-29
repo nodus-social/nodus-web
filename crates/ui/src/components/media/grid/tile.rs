@@ -3,7 +3,7 @@
 use leptos::prelude::*;
 use nodus_client_core::model::{MediaAttachment, MediaKind};
 
-use super::{GalleryMode, MAX_ATTACHMENTS, Picture, gallery_for, veil};
+use super::{GalleryMode, MAX_ATTACHMENTS, Picture, SensitiveOverlay, gallery_for, veil};
 
 /// One attachment.
 ///
@@ -20,18 +20,28 @@ pub(super) fn MediaTile(
     index: usize,
     media: MediaAttachment,
     interactive: bool,
-    hidden: bool,
-    revealed: bool,
+    hidden: Signal<bool>,
+    revealed: Signal<bool>,
     gallery: GalleryMode,
     on_open: Option<Callback<(Vec<Picture>, usize)>>,
 ) -> impl IntoView {
     let is_image = media.kind == MediaKind::Image;
     let kind = media.kind;
+    let media_sensitive = media.sensitive;
     // Video and audio are played in place: a link that opens a tab is a worse answer than
     // a player, and the instance already served a poster frame for the video case.
     let plays = matches!(kind, MediaKind::Video | MediaKind::Gifv);
     let listens = kind == MediaKind::Audio;
     let id = StoredValue::new(media.id.clone());
+    let tile_key = StoredValue::new(format!("media:{}", media.id));
+    let (tile_revealed, set_tile_revealed) =
+        signal(crate::sensitive::is_revealed(&tile_key.get_value()));
+    let tile_ref = NodeRef::<leptos::html::Li>::new();
+    let reveal_tile = Callback::new(move |()| {
+        crate::sensitive::reveal(&tile_key.get_value());
+        set_tile_revealed.set(true);
+        focus_tile_media(tile_ref);
+    });
     let (url, _) = signal(media.url.clone().unwrap_or_default());
     let safe_href = move || {
         let href = url.get();
@@ -59,32 +69,68 @@ pub(super) fn MediaTile(
             0
         }
     });
-    let blurred = hidden || (media.sensitive && !revealed);
+    let is_blurred =
+        move || hidden.get() || (media_sensitive && !revealed.get() && !tile_revealed.get());
+    let needs_tile_overlay =
+        move || !hidden.get() && media_sensitive && !revealed.get() && !tile_revealed.get();
 
-    let veil = veil(blurred);
+    let veil_style = veil(true);
     let placeholder = StoredValue::new(crate::blurhash::placeholder_style(
         media.blurhash.as_deref().unwrap_or_default(),
     ));
-    // A blurred tile paints only the veiled blurhash box until revealed, so the preview
-    // file is never fetched for content the reader has not asked to see.
-    let reserved_box = StoredValue::new(crate::media::box_style(&media));
-    let container_style = StoredValue::new({
+    // A blurred tile paints only the veiled blurhash surface inside the exact same framed
+    // box as an unblurred `<img>`/`<video>`, so the preview file is never fetched before
+    // reveal and revealing never shifts layout. The veil filter sits on the inner layer so
+    // it clips cleanly to the image rectangle and `<OverflowBadge>` / `<SensitiveOverlay>`
+    // stay crisp and unblurred.
+    let frame_box = StoredValue::new(crate::media::frame_box_style(&media));
+    let veiled_surface_style = StoredValue::new({
         let placeholder = placeholder.get_value();
-        if blurred {
-            if placeholder.is_empty() {
-                veil.to_owned()
-            } else {
-                format!("{placeholder} {veil}")
-            }
+        if placeholder.is_empty() {
+            veil_style.to_owned()
         } else {
-            placeholder
+            format!("{placeholder} {veil_style}")
         }
     });
+    let has_placeholder = !placeholder.get_value().is_empty();
     let (box_ratio, _) = signal(crate::media::style_for(media.meta_width, media.meta_height));
+    let media_style = move || {
+        let ratio = box_ratio.get();
+        let placeholder = placeholder.get_value();
+        if placeholder.is_empty() {
+            ratio
+        } else if ratio.is_empty() {
+            placeholder
+        } else {
+            format!("{ratio} {placeholder}")
+        }
+    };
 
     view! {
-        <li class="relative self-start overflow-hidden rounded-box">
-            <Show when=move || is_image && interactive>
+        <li node_ref=tile_ref class="relative self-start overflow-hidden rounded-box">
+            <Show when=move || is_image && is_blurred()>
+                <div class="relative w-full overflow-hidden rounded-box bg-base-300">
+                    <div
+                        class="relative mx-auto max-h-[50rem] w-full overflow-hidden"
+                        style=move || frame_box.get_value()
+                    >
+                        <div
+                            class="h-full w-full bg-base-content/5"
+                            style=move || veiled_surface_style.get_value()
+                        ></div>
+                    </div>
+                    <Show when=move || { overflow.get() > 0 }>
+                        <OverflowBadge overflow=overflow/>
+                    </Show>
+                    <Show when=needs_tile_overlay>
+                        <SensitiveOverlay
+                            label="Show attachment".to_owned()
+                            on_reveal=reveal_tile
+                        />
+                    </Show>
+                </div>
+            </Show>
+            <Show when=move || is_image && !is_blurred() && interactive>
                 <button
                     type="button"
                     class="block w-full cursor-zoom-in rounded-box focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-primary"
@@ -102,63 +148,74 @@ pub(super) fn MediaTile(
                         open_gallery(items, &id.get_value(), on_open);
                     }
                 >
-                    <div
-                        class="relative w-full overflow-hidden rounded-box bg-base-300"
-                        style=move || container_style.get_value()
-                    >
-                        <Show when=move || blurred>
-                            <div style=move || reserved_box.get_value()></div>
-                        </Show>
-                        <Show when=move || !blurred>
-                            <img
-                                class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
-                                style=move || box_ratio.get()
-                                src=move || source.get()
-                                alt=move || description.get()
-                                title=move || description.get()
-                                width=move || width.get().map(|width| width.to_string())
-                                height=move || height.get().map(|height| height.to_string())
-                                loading="lazy"
-                                decoding="async"
-                                referrerpolicy="no-referrer"
-                            />
-                        </Show>
+                    <div class="relative w-full overflow-hidden rounded-box bg-base-300">
+                        <img
+                            class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
+                            style=media_style
+                            src=move || source.get()
+                            alt=move || description.get()
+                            title=move || description.get()
+                            width=move || width.get().map(|width| width.to_string())
+                            height=move || height.get().map(|height| height.to_string())
+                            loading="lazy"
+                            decoding="async"
+                            referrerpolicy="no-referrer"
+                            on:load=clear_placeholder_on_load(
+                                box_ratio.get_untracked(),
+                                has_placeholder,
+                            )
+                        />
                         <Show when=move || { overflow.get() > 0 }>
                             <OverflowBadge overflow=overflow/>
                         </Show>
                     </div>
                 </button>
             </Show>
-            <Show when=move || is_image && !interactive>
-                <div
-                    class="relative w-full overflow-hidden rounded-box bg-base-300"
-                    style=move || container_style.get_value()
-                >
-                    <Show when=move || blurred>
-                        <div style=move || reserved_box.get_value()></div>
-                    </Show>
-                    <Show when=move || !blurred>
-                        <img
-                            class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
-                            style=move || box_ratio.get()
-                            src=move || source.get()
-                            alt=move || description.get()
-                            width=move || width.get().map(|width| width.to_string())
-                            height=move || height.get().map(|height| height.to_string())
-                            loading="lazy"
-                            decoding="async"
-                            referrerpolicy="no-referrer"
-                        />
-                    </Show>
+            <Show when=move || is_image && !is_blurred() && !interactive>
+                <div class="relative w-full overflow-hidden rounded-box bg-base-300">
+                    <img
+                        class="mx-auto block h-auto max-h-[50rem] w-full object-contain"
+                        style=media_style
+                        src=move || source.get()
+                        alt=move || description.get()
+                        width=move || width.get().map(|width| width.to_string())
+                        height=move || height.get().map(|height| height.to_string())
+                        loading="lazy"
+                        decoding="async"
+                        referrerpolicy="no-referrer"
+                        on:load=clear_placeholder_on_load(
+                            box_ratio.get_untracked(),
+                            has_placeholder,
+                        )
+                    />
                     <Show when=move || { overflow.get() > 0 }>
                         <OverflowBadge overflow=overflow/>
                     </Show>
                 </div>
             </Show>
-            <Show when=move || plays && interactive && playing.get()>
+            <Show when=move || plays && is_blurred()>
+                <div class="relative w-full overflow-hidden rounded-box bg-base-300">
+                    <div
+                        class="relative mx-auto max-h-[50rem] w-full overflow-hidden"
+                        style=move || frame_box.get_value()
+                    >
+                        <div
+                            class="h-full w-full bg-base-content/5"
+                            style=move || veiled_surface_style.get_value()
+                        ></div>
+                    </div>
+                    <Show when=needs_tile_overlay>
+                        <SensitiveOverlay
+                            label="Show attachment".to_owned()
+                            on_reveal=reveal_tile
+                        />
+                    </Show>
+                </div>
+            </Show>
+            <Show when=move || plays && interactive && !is_blurred() && playing.get()>
                 <video
                     class="mx-auto block h-auto max-h-[50rem] w-full rounded-box bg-base-300 object-contain"
-                    style=move || format!("{} {} {}", box_ratio.get(), placeholder.get_value(), veil)
+                    style=move || format!("{} {}", box_ratio.get(), placeholder.get_value())
                     controls
                     autoplay
                     playsinline
@@ -179,7 +236,7 @@ pub(super) fn MediaTile(
                     </a>
                 </p>
             </Show>
-            <Show when=move || plays && interactive && !playing.get()>
+            <Show when=move || plays && interactive && !is_blurred() && !playing.get()>
                 <button
                     type="button"
                     class="relative block w-full cursor-pointer rounded-box focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-primary"
@@ -188,7 +245,7 @@ pub(super) fn MediaTile(
                 >
                     <img
                         class="mx-auto block h-auto max-h-[50rem] w-full rounded-box bg-base-300 object-contain"
-                        style=move || format!("{} {} {}", box_ratio.get(), placeholder.get_value(), veil)
+                        style=media_style
                         src=move || source.get()
                         alt=move || description.get()
                         width=move || width.get().map(|width| width.to_string())
@@ -196,6 +253,10 @@ pub(super) fn MediaTile(
                         loading="lazy"
                         decoding="async"
                         referrerpolicy="no-referrer"
+                        on:load=clear_placeholder_on_load(
+                            box_ratio.get_untracked(),
+                            has_placeholder,
+                        )
                     />
                     <span class="absolute inset-0 flex items-center justify-center">
                         <span class="flex h-14 w-14 items-center justify-center rounded-full bg-base-100/80 text-xl">
@@ -204,10 +265,10 @@ pub(super) fn MediaTile(
                     </span>
                 </button>
             </Show>
-            <Show when=move || plays && !interactive>
+            <Show when=move || plays && !interactive && !is_blurred()>
                 <video
                     class="mx-auto block h-auto max-h-[50rem] w-full rounded-box bg-base-300 object-contain"
-                    style=move || format!("{} {} {}", box_ratio.get(), placeholder.get_value(), veil)
+                    style=move || format!("{} {}", box_ratio.get(), placeholder.get_value())
                     controls
                     playsinline
                     preload="metadata"
@@ -268,6 +329,36 @@ pub(super) fn MediaTile(
     }
 }
 
+/// Moves keyboard focus to the revealed attachment control on the next animation frame.
+fn focus_tile_media(tile: NodeRef<leptos::html::Li>) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast as _;
+        use wasm_bindgen::closure::Closure;
+
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let cb = Closure::once_into_js(move || {
+            let Some(node) = tile.get_untracked() else {
+                return;
+            };
+            let element: &web_sys::Element = node.as_ref();
+            if let Some(html) = element
+                .query_selector("button, video, audio, a")
+                .ok()
+                .flatten()
+                .and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok())
+            {
+                let _ = html.focus();
+            }
+        });
+        let _ = window.request_animation_frame(cb.unchecked_ref());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = tile;
+}
+
 /// The visible `+N` and the screen-reader wording carried by the fourth tile.
 #[component]
 fn OverflowBadge(overflow: Signal<usize>) -> impl IntoView {
@@ -276,6 +367,37 @@ fn OverflowBadge(overflow: Signal<usize>) -> impl IntoView {
             <span aria-hidden="true">{move || format!("+{}", overflow.get())}</span>
             <span class="sr-only">{move || format!("{} more attachments", overflow.get())}</span>
         </span>
+    }
+}
+
+/// Restores an image element's `style` to its layout shape once the real bytes load,
+/// clearing any inline blurhash background image.
+fn clear_placeholder_on_load(
+    shape_only: String,
+    has_placeholder: bool,
+) -> impl Fn(leptos::ev::Event) + 'static {
+    move |event: leptos::ev::Event| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            use wasm_bindgen::JsCast as _;
+            if !has_placeholder {
+                return;
+            }
+            if let Some(element) = event
+                .target()
+                .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+            {
+                if shape_only.is_empty() {
+                    let _ = element.remove_attribute("style");
+                } else {
+                    let _ = element.set_attribute("style", &shape_only);
+                }
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (&event, &shape_only, has_placeholder);
+        }
     }
 }
 

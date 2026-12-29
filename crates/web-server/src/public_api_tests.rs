@@ -25,6 +25,11 @@ fn origin_account() -> serde_json::Value {
             "original": {"width": 1500, "height": 500, "size": "1500x500", "aspect": 3.0},
             "small": null
         },
+        "language": "ja",
+        "location": "Tokyo",
+        "birthday": "1995-04-12",
+        "avatar_blurhash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
+        "banner_blurhash": "LGF5]+Yk^6#M@-5c,1J5@[or[Q6.",
         "followers_count": 10,
         "following_count": 5,
         "statuses_count": 42,
@@ -53,9 +58,19 @@ fn origin_account() -> serde_json::Value {
         "roles": [{
             "name": "18+",
             "color": "#ff0000",
-            "icon_url": null,
+            "icon_url": "https://remote.example/role/18.png",
+            "icon_blurhash": "L6PZfSi_.AyE_3t7t7R**0o#DgR4",
             "description": "Adults only",
             "badge": true
+        }],
+        "avatarDecorations": [{
+            "id": "deco-1",
+            "url": "https://remote.example/deco.png",
+            "angle": 0.25,
+            "flipH": true,
+            "offsetX": 0.1,
+            "offsetY": -0.2,
+            "showBelow": true
         }]
     })
 }
@@ -110,7 +125,30 @@ fn hydration_forwards_the_account_members_the_origin_sent() {
     assert_eq!(decoded.fields[0].value, "https://example.test");
     assert_eq!(decoded.emojis[0].shortcode, "blob");
     assert_eq!(decoded.roles[0].name, "18+");
+    assert_eq!(
+        decoded.roles[0].icon_blurhash.as_deref(),
+        Some("L6PZfSi_.AyE_3t7t7R**0o#DgR4")
+    );
     assert!(decoded.roles[0].badge);
+    assert_eq!(decoded.language.as_deref(), Some("ja"));
+    assert_eq!(decoded.location.as_deref(), Some("Tokyo"));
+    assert_eq!(decoded.birthday.as_deref(), Some("1995-04-12"));
+    assert_eq!(
+        decoded.avatar_blurhash.as_deref(),
+        Some("LEHV6nWB2yk8pyo0adR*.7kCMdnj")
+    );
+    assert_eq!(
+        decoded.banner_blurhash.as_deref(),
+        Some("LGF5]+Yk^6#M@-5c,1J5@[or[Q6.")
+    );
+    assert_eq!(decoded.avatar_decorations.len(), 1);
+    assert_eq!(decoded.avatar_decorations[0].id, "deco-1");
+    assert_eq!(
+        decoded.avatar_decorations[0].url,
+        "https://remote.example/deco.png"
+    );
+    assert!(decoded.avatar_decorations[0].flip_h);
+    assert!(decoded.avatar_decorations[0].show_below);
     // The origin reported width and height only; the SDK model also needs size and aspect.
     assert_eq!(decoded.avatar_shape(), Some((64, 64)));
     assert_eq!(decoded.header_shape(), Some((1500, 500)));
@@ -128,6 +166,12 @@ fn hydration_forwards_the_account_members_the_origin_sent() {
     assert!(!decoded.bot);
     assert!(decoded.fields.is_empty());
     assert!(decoded.also_known_as.is_empty());
+    assert!(decoded.avatar_decorations.is_empty());
+    assert_eq!(decoded.language, None);
+    assert_eq!(decoded.location, None);
+    assert_eq!(decoded.birthday, None);
+    assert_eq!(decoded.avatar_blurhash, None);
+    assert_eq!(decoded.banner_blurhash, None);
     assert_eq!(decoded.avatar_shape(), None);
 }
 
@@ -251,18 +295,34 @@ fn hydration_forwards_account_roles_and_defaults_them_empty() {
     let roles = json!([{
         "name": "18+",
         "color": "#ff0000",
-        "icon_url": null,
+        "icon_url": "https://remote.example/role/18.png",
+        "icon_blurhash": "L6PZfSi_.AyE_3t7t7R**0o#DgR4",
         "description": "Adults only",
         "badge": true
     }]);
     let forwarded = hydrated_account(&json!({
         "id": "1",
         "acct": "alice@remote.example",
-        "roles": roles
+        "roles": roles,
+        "avatar_decorations": [{
+            "id": "hat",
+            "url": "https://remote.example/hat.png",
+            "angle": 0.0,
+            "flip_h": false,
+            "offset_x": 0.0,
+            "offset_y": 0.1,
+            "show_below": false
+        }]
     }));
     let decoded: Account = serde_json::from_value(forwarded).expect("roles decode");
     assert_eq!(decoded.roles[0].name, "18+");
+    assert_eq!(
+        decoded.roles[0].icon_blurhash.as_deref(),
+        Some("L6PZfSi_.AyE_3t7t7R**0o#DgR4")
+    );
     assert!(decoded.roles[0].badge);
+    assert_eq!(decoded.avatar_decorations.len(), 1);
+    assert_eq!(decoded.avatar_decorations[0].id, "hat");
 
     let defaulted = hydrated_account(&json!({
         "id": "1",
@@ -270,6 +330,7 @@ fn hydration_forwards_account_roles_and_defaults_them_empty() {
     }));
     let decoded: Account = serde_json::from_value(defaulted).expect("empty roles decode");
     assert!(decoded.roles.is_empty());
+    assert!(decoded.avatar_decorations.is_empty());
 }
 
 #[test]

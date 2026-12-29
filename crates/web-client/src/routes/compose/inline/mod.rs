@@ -83,16 +83,53 @@ pub fn InlineComposer(
     /// Starting visibility, e.g. a direct parent when replying to a DM.
     #[prop(optional_no_strip)]
     initial_visibility: Option<Visibility>,
+    /// Starting draft text, e.g. pre-filled `@acct` mentions when replying to a DM.
+    #[prop(optional_no_strip)]
+    initial_text: Option<String>,
 ) -> impl IntoView {
     let alive = Alive::new();
+    let visibility_touched = RwSignal::new(false);
+    let reply_parent = reply_to.clone();
+    let initial_visibility_known = initial_visibility.is_some();
     let draft = Draft::new(
         which,
         set_reload,
         reply_to,
         on_posted,
         initial_visibility.unwrap_or(Visibility::Public),
+        initial_text.unwrap_or_default(),
         alive,
     );
+    // When replying to a post whose details were not yet in the store on mount, inherit
+    // its visibility (and DM participant mentions while the draft is still empty) as soon
+    // as the parent arrives — without ever overriding a visibility the user picked.
+    if let Some(parent_id) = reply_parent.filter(|_| !initial_visibility_known) {
+        let revision = crate::state::bridge::revision();
+        let visibility = draft.visibility;
+        let text = draft.text;
+        Effect::new(move |_| {
+            revision.get();
+            if visibility_touched.get_untracked() {
+                return;
+            }
+            let parent = crate::state::bridge::with_sdk(|sdk| sdk.read_status(&parent_id))
+                .or_else(|| crate::state::bridge::seed::painted_status(&parent_id))
+                .or_else(|| crate::state::runtime::find_public_status(&parent_id));
+            if let Some(parent) = parent {
+                visibility.set(parent.visibility);
+                if text.get_untracked().is_empty() {
+                    let viewer = actions::viewer_id();
+                    if let Some(prefix) = crate::routes::status::reply::direct_reply_prefix(
+                        &parent,
+                        viewer.as_deref(),
+                    ) {
+                        text.set(prefix);
+                    }
+                }
+                visibility_touched.set(true);
+            }
+        });
+    }
     {
         let alive = draft.alive;
         let limit = draft.limit;
@@ -281,6 +318,7 @@ pub fn InlineComposer(
         limit: draft.limit,
         at: draft.custom,
         schedule_open: schedule_open.read_only(),
+        place_event_open: draft.place_event_open.read_only(),
         poll_ready: Signal::derive(move || {
             draft.poll_open.get() && poll::ready(&draft.options.get())
         }),
@@ -291,7 +329,10 @@ pub fn InlineComposer(
         notice: draft.notice.into(),
         done,
         actions: Actions {
-            visibility: Callback::new(move |chosen: Visibility| draft.visibility.set(chosen)),
+            visibility: Callback::new(move |chosen: Visibility| {
+                visibility_touched.set(true);
+                draft.visibility.set(chosen);
+            }),
             add_media: Callback::new(move |()| attachments::request_pick()),
             add_poll: Callback::new(move |()| {
                 draft.poll_open.update(|open| *open = !*open);
@@ -340,6 +381,7 @@ struct LiveRuntime {
     limit: RwSignal<usize>,
     at: RwSignal<String>,
     schedule_open: ReadSignal<bool>,
+    place_event_open: ReadSignal<bool>,
     poll_ready: Signal<bool>,
     media_ready: Signal<bool>,
     catalogue: Signal<Vec<nodus_client_core::model::CustomEmoji>>,
@@ -382,6 +424,9 @@ impl ComposerRuntime for LiveRuntime {
     }
     fn schedule_open(&self) -> ReadSignal<bool> {
         self.schedule_open
+    }
+    fn place_event_open(&self) -> Option<Signal<bool>> {
+        Some(self.place_event_open.into())
     }
     fn poll_ready(&self) -> Signal<bool> {
         self.poll_ready
@@ -601,10 +646,11 @@ impl Draft {
         reply_to: Option<String>,
         on_posted: Option<Callback<Vec<Status>>>,
         initial_visibility: Visibility,
+        initial_text: String,
         alive: Alive,
     ) -> Self {
         Self {
-            text: RwSignal::new(String::new()),
+            text: RwSignal::new(initial_text),
             visibility: RwSignal::new(initial_visibility),
             busy: RwSignal::new(false),
             error: RwSignal::new(None),
@@ -722,27 +768,32 @@ impl Signals {
             ));
             return;
         }
-        let place = match place_event::place_from_fields(
-            &self.place_name.get_untracked(),
-            &self.place_latitude.get_untracked(),
-            &self.place_longitude.get_untracked(),
-        ) {
-            Ok(place) => place,
-            Err(message) => {
-                self.error.set(Some(message));
-                return;
-            }
-        };
-        let event = match place_event::event_from_fields(
-            &self.event_start.get_untracked(),
-            &self.event_end.get_untracked(),
-            custom_time,
-        ) {
-            Ok(event) => event,
-            Err(message) => {
-                self.error.set(Some(message));
-                return;
-            }
+        let (place, event) = if self.place_event_open.get_untracked() {
+            let place = match place_event::place_from_fields(
+                &self.place_name.get_untracked(),
+                &self.place_latitude.get_untracked(),
+                &self.place_longitude.get_untracked(),
+            ) {
+                Ok(place) => place,
+                Err(message) => {
+                    self.error.set(Some(message));
+                    return;
+                }
+            };
+            let event = match place_event::event_from_fields(
+                &self.event_start.get_untracked(),
+                &self.event_end.get_untracked(),
+                custom_time,
+            ) {
+                Ok(event) => event,
+                Err(message) => {
+                    self.error.set(Some(message));
+                    return;
+                }
+            };
+            (place, event)
+        } else {
+            (None, None)
         };
         let media = self.media.get_untracked();
         if !has_content(&[body.as_str()], !media.is_empty(), poll.is_some()) {

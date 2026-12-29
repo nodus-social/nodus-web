@@ -190,9 +190,12 @@ impl Sessions {
         self.guard().get(id).cloned()
     }
 
-    pub fn remove(&self, id: &str) {
-        self.guard().remove(id);
-        self.persist();
+    pub fn remove(&self, id: &str) -> Option<Session> {
+        let removed = self.guard().remove(id);
+        if removed.is_some() {
+            self.persist();
+        }
+        removed
     }
 
     /// Cached per-account session styling keyed by `(host, account_id)`.

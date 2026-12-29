@@ -35,6 +35,11 @@ fn account() -> Account {
         moved_to: None,
         emojis: Vec::new(),
         roles: Vec::new(),
+        avatar_decorations: Vec::new(),
+        is_cat: false,
+        online_status: None,
+        followers_visibility: None,
+        following_visibility: None,
     }
 }
 
@@ -138,7 +143,26 @@ fn the_shared_card_gates_sensitive_media_and_caps_the_fourth_tile() {
         attachment("m5", false),
     ];
 
-    let hidden = painted(status(media.clone()), false);
+    let mixed_hidden = painted(status(media.clone()), false);
+    assert!(mixed_hidden.contains("Sensitive content"), "{mixed_hidden}");
+    assert!(mixed_hidden.contains("Show attachment"), "{mixed_hidden}");
+    assert_eq!(
+        mixed_hidden.matches("filter: blur(18px)").count(),
+        1,
+        "{mixed_hidden}"
+    );
+    assert_eq!(
+        mixed_hidden
+            .matches("<li class=\"relative self-start")
+            .count(),
+        4,
+        "{mixed_hidden}"
+    );
+    assert!(mixed_hidden.contains("+1"), "{mixed_hidden}");
+
+    let mut flagged = status(media.clone());
+    flagged.sensitive = true;
+    let hidden = painted(flagged.clone(), false);
     assert!(hidden.contains("Sensitive content"), "{hidden}");
     assert!(hidden.contains("Show 5 attachments"), "{hidden}");
     assert_eq!(hidden.matches("filter: blur(18px)").count(), 4, "{hidden}");
@@ -149,7 +173,7 @@ fn the_shared_card_gates_sensitive_media_and_caps_the_fourth_tile() {
     );
     assert!(hidden.contains("+1"), "{hidden}");
 
-    let shown = painted(status(media), true);
+    let shown = painted(flagged, true);
     assert!(!shown.contains("Sensitive content"), "{shown}");
     assert!(!shown.contains("filter: blur(18px)"), "{shown}");
     assert!(shown.contains("+1"), "{shown}");

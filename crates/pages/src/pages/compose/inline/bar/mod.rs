@@ -35,6 +35,9 @@ pub fn ComposerBar(
     /// Whether the schedule panel is showing.
     #[prop(into)]
     schedule_open: Signal<bool>,
+    /// Whether the place and event panel is showing.
+    #[prop(into, default = Signal::stored(false))]
+    place_event_open: Signal<bool>,
     /// Picks who may see the post.
     #[prop(optional_no_strip)]
     on_visibility: Option<Callback<Visibility>>,
@@ -132,6 +135,7 @@ pub fn ComposerBar(
             <button
                 type="button"
                 class="btn btn-ghost btn-sm"
+                aria-expanded=move || place_event_open.get().to_string()
                 disabled=move || busy.get() || on_toggle_place_event.is_none()
                 on:click=move |_| {
                     if let Some(on_toggle_place_event) = on_toggle_place_event {

@@ -106,6 +106,8 @@ pub(crate) fn configured() -> bool {
 
 /// Translate one status fragment for a public link preview, without the HTTP layer.
 ///
+/// Uses a dedicated single-permit semaphore with `try_acquire()` and a short timeout so
+/// unauthenticated preview traffic cannot saturate interactive translations or stall SSR.
 /// Errors are the same messages the public endpoint reports; a preview treats any error as
 /// "no translation available" and falls back to the original post.
 pub(crate) async fn translate_preview(
@@ -114,7 +116,7 @@ pub(crate) async fn translate_preview(
     source: Option<&str>,
     target: &str,
 ) -> Result<TranslateResponse, String> {
-    translate_request(text, spoiler, source, Some(target))
+    translate_request_with_mode(text, spoiler, source, Some(target), true)
         .await
         .map_err(|(_, message)| message)
 }
@@ -124,11 +126,12 @@ pub async fn translate(
     State(_app): State<std::sync::Arc<App>>,
     Json(request): Json<TranslateRequest>,
 ) -> Response {
-    match translate_request(
+    match translate_request_with_mode(
         &request.text,
         request.spoiler.as_deref(),
         request.source.as_deref(),
         request.target.as_deref(),
+        false,
     )
     .await
     {
@@ -137,11 +140,12 @@ pub async fn translate(
     }
 }
 
-async fn translate_request(
+async fn translate_request_with_mode(
     raw_text: &str,
     raw_spoiler: Option<&str>,
     raw_source: Option<&str>,
     raw_target: Option<&str>,
+    preview: bool,
 ) -> Result<TranslateResponse, (StatusCode, String)> {
     let text = raw_text.trim();
     if text.is_empty() {
@@ -182,9 +186,19 @@ async fn translate_request(
         return Ok(cached);
     }
 
-    // Limit concurrent upstream LibreTranslate calls so auto-translating a full feed
-    // queues cleanly instead of overwhelming the 2-core translation container.
-    let _permit = translate_semaphore().acquire().await.ok();
+    // Preview traffic uses its own non-queueing permit so spoofed crawler requests cannot
+    // saturate the interactive semaphore or stall SSR behind slow upstream calls.
+    let _permit = if preview {
+        let permit = preview_translate_semaphore().try_acquire().map_err(|_| {
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                "Translation preview is busy.".to_owned(),
+            )
+        })?;
+        Some(permit)
+    } else {
+        translate_semaphore().acquire().await.ok()
+    };
     if let Some(cached) = cache_get(&cache_key) {
         return Ok(cached);
     }
@@ -203,10 +217,12 @@ async fn translate_request(
         ));
     }
 
-    let client = match reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-    {
+    let timeout = if preview {
+        PREVIEW_TIMEOUT
+    } else {
+        INTERACTIVE_TIMEOUT
+    };
+    let client = match reqwest::Client::builder().timeout(timeout).build() {
         Ok(client) => client,
         Err(build_error) => {
             tracing::error!(error = %build_error, "could not build translation client");
@@ -217,11 +233,41 @@ async fn translate_request(
         }
     };
 
+    let response_body = if preview {
+        match tokio::time::timeout(
+            PREVIEW_TIMEOUT,
+            run_upstream(&client, endpoint, text, spoiler, source, target),
+        )
+        .await
+        {
+            Ok(result) => result?,
+            Err(_) => {
+                return Err((
+                    StatusCode::GATEWAY_TIMEOUT,
+                    "The translation preview timed out.".to_owned(),
+                ));
+            }
+        }
+    } else {
+        run_upstream(&client, endpoint, text, spoiler, source, target).await?
+    };
+    cache_put(cache_key, response_body.clone());
+    Ok(response_body)
+}
+
+async fn run_upstream(
+    client: &reqwest::Client,
+    endpoint: &str,
+    text: &str,
+    spoiler: Option<&str>,
+    source: &str,
+    target: &str,
+) -> Result<TranslateResponse, (StatusCode, String)> {
     let parse_html = text.contains('<');
     let body_compiled = compile_fragment(text, parse_html);
     let effective_source = if source == "auto" && !body_compiled.segments.is_empty() {
         let plain = body_compiled.segments.join(" ");
-        detect_language(&client, endpoint, &plain)
+        detect_language(client, endpoint, &plain)
             .await
             .unwrap_or_else(|| "auto".to_owned())
     } else {
@@ -229,7 +275,7 @@ async fn translate_request(
     };
 
     let (content, detected_language) = match translate_compiled(
-        &client,
+        client,
         endpoint,
         body_compiled,
         &effective_source,
@@ -255,7 +301,7 @@ async fn translate_request(
 
     let spoiler = match spoiler {
         Some(spoiler) => {
-            match translate_fragment(&client, endpoint, spoiler, &effective_source, target, false)
+            match translate_fragment(client, endpoint, spoiler, &effective_source, target, false)
                 .await
             {
                 Ok((translated, _)) => Some(translated),
@@ -265,14 +311,12 @@ async fn translate_request(
         None => None,
     };
 
-    let response_body = TranslateResponse {
+    Ok(TranslateResponse {
         content,
         spoiler,
         detected_language,
         provider: "libretranslate",
-    };
-    cache_put(cache_key, response_body.clone());
-    Ok(response_body)
+    })
 }
 
 async fn translate_fragment(
@@ -335,6 +379,59 @@ async fn translate_compiled(
                 let translated_tail = translated_tail.trim();
                 if !translated_tail.is_empty() {
                     chosen[seg_idx] = format!("{prefix} {translated_tail}");
+                }
+            }
+        }
+    }
+
+    // Retry pass for segments where the provider hallucinated template syntax, markup, or
+    // identifier paths not present in the source (e.g. "{{{ data.variation.availability }}}").
+    // Falls back to the original segment if retry is skipped, fails, or still hallucinates.
+    let mut hallucinated: Vec<usize> = Vec::new();
+    for (i, src) in compiled.segments.iter().enumerate() {
+        if is_hallucinated_translation(src, &chosen[i]) {
+            hallucinated.push(i);
+        }
+    }
+    if !hallucinated.is_empty() {
+        let mut by_source: Vec<(&str, Vec<(usize, String)>)> = Vec::new();
+        for seg_idx in hallucinated {
+            let src = &compiled.segments[seg_idx];
+            chosen[seg_idx] = src.clone();
+
+            let cleaned = strip_decorative_symbols(src);
+            let retry_source = if source == "auto"
+                && src.chars().any(|c| ('\u{3040}'..='\u{30FF}').contains(&c))
+            {
+                "ja"
+            } else {
+                source
+            };
+            if !cleaned.is_empty() && (cleaned != *src || retry_source != source) {
+                if let Some((_, group)) = by_source.iter_mut().find(|(s, _)| *s == retry_source) {
+                    group.push((seg_idx, cleaned));
+                } else {
+                    by_source.push((retry_source, vec![(seg_idx, cleaned)]));
+                }
+            }
+        }
+        for (retry_source, group) in by_source {
+            let queries: Vec<String> = group.iter().map(|(_, q)| q.clone()).collect();
+            if let Ok((retry_primaries, retry_alts, _)) =
+                call_batch(client, endpoint, &queries, retry_source, target).await
+            {
+                for (r_idx, (seg_idx, cleaned)) in group.into_iter().enumerate() {
+                    let orig_src = &compiled.segments[seg_idx];
+                    let alts = retry_alts.get(r_idx).map(Vec::as_slice).unwrap_or(&[]);
+                    let cand = pick_best_candidate(&cleaned, &retry_primaries[r_idx], alts);
+                    let cand_t = cand.trim();
+                    if !cand_t.is_empty()
+                        && !is_hallucinated_translation(orig_src, cand_t)
+                        && !is_hallucinated_translation(&cleaned, cand_t)
+                        && is_sane_candidate(&cleaned, cand_t)
+                    {
+                        chosen[seg_idx] = cand_t.to_owned();
+                    }
                 }
             }
         }
@@ -780,25 +877,92 @@ fn is_sane_candidate(src: &str, cand: &str) -> bool {
     !words.windows(3).any(|w| w[0] == w[1] && w[1] == w[2])
 }
 
+fn is_hallucinated_translation(src: &str, out: &str) -> bool {
+    const TEMPLATE_TOKENS: [&str; 6] = ["{{{", "}}}", "{{", "}}", "%{", "${"];
+    if TEMPLATE_TOKENS
+        .iter()
+        .any(|tok| out.contains(tok) && !src.contains(tok))
+    {
+        return true;
+    }
+    if !src.contains('<')
+        && out
+            .as_bytes()
+            .windows(2)
+            .any(|w| w[0] == b'<' && (w[1].is_ascii_alphabetic() || w[1] == b'/'))
+    {
+        return true;
+    }
+    if !src.contains('.') && has_dot_identifier_path(out) {
+        return true;
+    }
+    false
+}
+
+fn has_dot_identifier_path(s: &str) -> bool {
+    s.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+        .any(|token| {
+            let segs: Vec<&str> = token.trim_matches('.').split('.').collect();
+            if segs.len() < 3 {
+                return false;
+            }
+            segs.iter().all(|seg| {
+                let mut bytes = seg.bytes();
+                match bytes.next() {
+                    Some(first) => {
+                        (first.is_ascii_alphabetic() || first == b'_')
+                            && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    }
+                    None => false,
+                }
+            }) && segs.iter().any(|seg| seg.len() >= 2)
+        })
+}
+
+fn strip_decorative_symbols(s: &str) -> String {
+    let filtered: String = s
+        .chars()
+        .filter(|&c| {
+            !matches!(
+                c,
+                '\u{200D}'
+                    | '\u{FE0E}'
+                    | '\u{FE0F}'
+                    | '\u{2600}'..='\u{27BF}'
+                    | '\u{2B50}'
+                    | '\u{2B55}'
+                    | '\u{1F300}'..='\u{1FAFF}'
+                    | '～'
+                    | '〜'
+            )
+        })
+        .collect();
+    filtered.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn pick_best_candidate(src: &str, primary: &str, alts: &[String]) -> String {
     let primary_t = primary.trim();
-    if !is_suspiciously_short(src, primary_t) || alts.is_empty() {
+    let primary_invalid =
+        is_hallucinated_translation(src, primary_t) || !is_sane_candidate(src, primary_t);
+    if !primary_invalid && (!is_suspiciously_short(src, primary_t) || alts.is_empty()) {
         return primary_t.to_owned();
     }
-    let mut best = primary_t;
-    let mut best_score = weighted_len(primary_t);
+    let mut best: Option<(&str, usize)> = if primary_invalid {
+        None
+    } else {
+        Some((primary_t, weighted_len(primary_t)))
+    };
     for alt in alts {
         let a = alt.trim();
-        if !is_sane_candidate(src, a) {
+        if is_hallucinated_translation(src, a) || !is_sane_candidate(src, a) {
             continue;
         }
         let score = weighted_len(a);
-        if score > best_score {
-            best = a;
-            best_score = score;
+        if best.is_none_or(|(_, best_score)| score > best_score) {
+            best = Some((a, score));
         }
     }
-    best.to_owned()
+    best.map_or(primary_t, |(cand, _)| cand).to_owned()
 }
 
 fn split_leading_ascii_token(src: &str) -> Option<(&str, &str)> {
@@ -848,12 +1012,19 @@ fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
 }
 
+const INTERACTIVE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+const PREVIEW_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(3600);
 const CACHE_MAX_ENTRIES: usize = 2000;
 
 fn translate_semaphore() -> &'static tokio::sync::Semaphore {
     static SEM: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
     SEM.get_or_init(|| tokio::sync::Semaphore::new(2))
+}
+
+fn preview_translate_semaphore() -> &'static tokio::sync::Semaphore {
+    static SEM: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SEM.get_or_init(|| tokio::sync::Semaphore::new(1))
 }
 
 fn translate_cache() -> &'static std::sync::Mutex<

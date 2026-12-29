@@ -460,7 +460,11 @@ impl NavItemConfig {
     /// does not match a built-in destination.
     #[must_use]
     pub fn icon(&self) -> Icon {
-        if self.pinned && matches!(icon_of(&self.label), Icon::Settings) && self.label != "Settings"
+        if self.path.starts_with("/remote/") {
+            Icon::Globe
+        } else if self.pinned
+            && matches!(icon_of(&self.label), Icon::Settings)
+            && self.label != "Settings"
         {
             Icon::Star
         } else {

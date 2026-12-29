@@ -444,6 +444,7 @@ mod tests {
             name: name.to_owned(),
             color: None,
             icon_url: None,
+            icon_blurhash: None,
             description: String::new(),
             badge,
         }

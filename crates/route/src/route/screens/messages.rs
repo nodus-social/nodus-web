@@ -105,7 +105,21 @@ pub fn MessagesScreen(runtime: Arc<dyn Runtime>) -> impl IntoView {
         let runtime = Arc::clone(&runtime);
         Callback::new(move |id: String| {
             read.run(id.clone());
-            runtime.navigate(format!("/status/{id}"));
+            let target_status_id =
+                runtime
+                    .page(&PageKind::Conversations)
+                    .and_then(|page| match page.items {
+                        PageItems::Conversations(items) => items
+                            .into_iter()
+                            .find(|conversation| conversation.id == id)
+                            .and_then(|conversation| {
+                                conversation.last_status.map(|status| status.id)
+                            }),
+                        _ => None,
+                    });
+            if let Some(status_id) = target_status_id {
+                runtime.navigate(format!("/status/{status_id}"));
+            }
         })
     };
     let on_more = Callback::new(move |after: String| load.run(Some(after)));

@@ -165,19 +165,51 @@ fn role_chip(role: &AccountRole, chip_class: &'static str) -> AnyView {
     };
     let style = role.color.as_deref().and_then(role_color_style);
     let icon = role.icon_url.as_deref().and_then(role_icon_src);
+    let icon_blurhash_style = role
+        .icon_blurhash
+        .as_deref()
+        .map(crate::blurhash::placeholder_style)
+        .filter(|style| !style.is_empty());
+    let has_icon_blurhash = icon_blurhash_style.is_some();
+    let icon_style = icon_blurhash_style.or_else(|| {
+        role.color
+            .as_deref()
+            .and_then(validated_hex_color)
+            .map(|hex| format!("background-color: color-mix(in srgb, {hex} 18%, transparent);"))
+    });
     let text = view! { <span class="min-w-0 truncate">{name}</span> }.into_any();
     let class = format!("{chip_class} max-w-full min-w-0 text-base-content");
     let picture = icon.map(|src| {
+        let on_load = move |event: leptos::ev::Event| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                use wasm_bindgen::JsCast as _;
+                if !has_icon_blurhash {
+                    return;
+                }
+                if let Some(element) = event
+                    .target()
+                    .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                {
+                    let _ = element.remove_attribute("style");
+                }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let _ = (&event, has_icon_blurhash);
+            }
+        };
         view! {
             <img
                 src=src
                 alt=""
                 width="14"
                 height="14"
+                style=icon_style
                 class="size-3.5 shrink-0 rounded-sm object-cover"
-                loading="lazy"
                 decoding="async"
                 referrerpolicy="no-referrer"
+                on:load=on_load
             />
         }
     });
@@ -223,6 +255,7 @@ mod tests {
             name: name.to_owned(),
             color: None,
             icon_url: None,
+            icon_blurhash: None,
             description: String::new(),
             badge,
         }
@@ -257,6 +290,7 @@ mod tests {
             name: "<b>18+</b>".to_owned(),
             color: None,
             icon_url: None,
+            icon_blurhash: None,
             description: "<script>alert(1)</script>".to_owned(),
             badge: true,
         };
@@ -326,6 +360,30 @@ mod tests {
         let html = render(vec![safe_icon], true, usize::MAX);
         assert!(html.contains("src=\"https://cdn.test/role.png\""), "{html}");
         assert!(html.contains("alt=\"\""), "{html}");
+        assert!(!html.contains("loading=\"lazy\""), "{html}");
+    }
+
+    #[test]
+    fn icons_render_blurhash_or_color_tint_placeholder_eagerly() {
+        let mut with_blurhash = role("Blurhash", true);
+        with_blurhash.icon_url = Some("https://cdn.test/role.png".to_owned());
+        with_blurhash.icon_blurhash = Some("LEHV6nWB2yk8pyo0adR*.7kCMdnj".to_owned());
+        with_blurhash.color = Some("#336699".to_owned());
+        let html = render(vec![with_blurhash], true, usize::MAX);
+        assert!(!html.contains("loading=\"lazy\""), "{html}");
+        assert!(html.contains("background-image: url("), "{html}");
+        assert!(html.contains("background-size: 100% 100%"), "{html}");
+
+        let mut with_tint = role("Tinted", true);
+        with_tint.icon_url = Some("https://cdn.test/role.png".to_owned());
+        with_tint.color = Some("#336699".to_owned());
+        let html = render(vec![with_tint], true, usize::MAX);
+        assert!(!html.contains("loading=\"lazy\""), "{html}");
+        assert!(!html.contains("background-image: url("), "{html}");
+        assert!(
+            html.contains("background-color: color-mix(in srgb, #336699 18%, transparent);"),
+            "{html}"
+        );
     }
 
     #[test]

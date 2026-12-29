@@ -18,6 +18,7 @@
 //! `Cross-Origin-Resource-Policy: same-origin`.
 
 use leptos::prelude::*;
+use nodus_client_core::model::AvatarDecoration;
 
 /// The same-origin path a remote profile picture is fetched through.
 const IMAGE_PROXY_PATH: &str = "/public-api/image";
@@ -289,11 +290,39 @@ pub fn Picture(
     let placeholder = blurhash
         .map(|hash| crate::blurhash::placeholder_style(&hash))
         .filter(|style| !style.is_empty());
+    let has_placeholder = placeholder.is_some();
+    let shape_only = shape_style.clone();
     let style = match (shape_style, placeholder) {
         (Some(shape), Some(placeholder)) => Some(format!("{shape} {placeholder}")),
         (Some(shape), None) => Some(shape),
         (None, Some(placeholder)) => Some(placeholder),
         (None, None) => None,
+    };
+    let on_load = move |event: leptos::ev::Event| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            use wasm_bindgen::JsCast as _;
+            if !has_placeholder {
+                return;
+            }
+            if let Some(element) = event
+                .target()
+                .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+            {
+                match shape_only.as_deref() {
+                    Some(shape) => {
+                        let _ = element.set_attribute("style", shape);
+                    }
+                    None => {
+                        let _ = element.remove_attribute("style");
+                    }
+                }
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (&event, &shape_only, has_placeholder);
+        }
     };
     view! {
         <picture>
@@ -312,19 +341,207 @@ pub fn Picture(
                 fetchpriority=if priority { "high" } else { "auto" }
                 decoding="async"
                 referrerpolicy="no-referrer"
+                on:load=on_load
             />
         </picture>
     }
 }
 
+/// The inline style for one avatar decoration overlay, matching Misskey's `MkAvatar.vue`.
+fn avatar_decoration_style(decoration: &AvatarDecoration, below: bool) -> String {
+    use std::fmt::Write as _;
+
+    let z_index = i32::from(!below);
+    let mut style = format!(
+        "position: absolute; top: -50%; left: -50%; width: 200%; height: 200%; \
+         max-width: none; object-fit: contain; pointer-events: none; user-select: none; \
+         z-index: {z_index};"
+    );
+    let offset_x = if decoration.offset_x.is_finite() {
+        decoration.offset_x.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    let offset_y = if decoration.offset_y.is_finite() {
+        decoration.offset_y.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    if offset_x != 0.0 || offset_y != 0.0 {
+        let x_pct = offset_x * 100.0;
+        let y_pct = offset_y * 100.0;
+        let _ = write!(style, " translate: {x_pct}% {y_pct}%;");
+    }
+    if decoration.angle.is_finite() && decoration.angle != 0.0 {
+        let deg = decoration.angle * 360.0;
+        let _ = write!(style, " rotate: {deg}deg;");
+    }
+    if decoration.flip_h {
+        style.push_str(" scale: -1 1;");
+    }
+    style
+}
+
+/// Avatar decoration overlays positioned relative to an unclipped avatar container.
+///
+/// Entries are filtered by `show_below == below` and iterated in order without
+/// deduplicating by `id`, because Misskey profiles may stack multiple copies of the
+/// same decoration at distinct offsets.
+#[component]
+pub fn AvatarDecorations(
+    /// Decorations attached to the account, in wire order.
+    decorations: Vec<AvatarDecoration>,
+    /// When true, draw only decorations layered behind the avatar (`show_below == true`).
+    #[prop(default = false)]
+    below: bool,
+) -> impl IntoView {
+    let items: Vec<AnyView> = decorations
+        .into_iter()
+        .filter_map(|decoration| {
+            if decoration.show_below != below {
+                return None;
+            }
+            let trimmed = decoration.url.trim();
+            if !crate::html::safe_url(trimmed) {
+                return None;
+            }
+            let src = remote_image(trimmed);
+            let style = avatar_decoration_style(&decoration, below);
+            Some(
+                view! {
+                    <img
+                        src=src
+                        style=style
+                        alt=""
+                        aria-hidden="true"
+                        draggable="false"
+                        decoding="async"
+                        referrerpolicy="no-referrer"
+                        data-avatar-decoration=""
+                    />
+                }
+                .into_any(),
+            )
+        })
+        .collect();
+    if items.is_empty() {
+        return ().into_any();
+    }
+    items.into_any()
+}
+
+/// Animated Misskey-style cat ears behind an avatar (`isCat: true`).
+///
+/// Sits inside an unclipped `relative` avatar wrapper behind the inner rounded image
+/// (`z-0` with inner avatar at `z-0`). Hovering `.avatar` wiggles both ears unless the
+/// user prefers reduced motion.
+#[component]
+pub fn CatEars(
+    /// Whether the account displays cat ears.
+    is_cat: bool,
+) -> AnyView {
+    if !is_cat {
+        return ().into_any();
+    }
+    view! {
+        <span
+            class="pointer-events-none absolute -top-[18%] left-0 right-0 z-0 flex justify-between"
+            aria-hidden="true"
+            data-cat-ears=""
+        >
+            <span
+                class="nodus-cat-ear-left relative block h-[46%] w-[46%] bg-base-content/85"
+                style="aspect-ratio: 1 / 1; border-radius: 25% 75% 75%; transform: rotate(37.5deg) skew(30deg); margin-left: 2%;"
+            >
+                <span
+                    class="block h-[60%] w-[60%] bg-[#df548f]"
+                    style="margin: 20%; border-radius: 25% 75% 75%;"
+                ></span>
+            </span>
+            <span
+                class="nodus-cat-ear-right relative block h-[46%] w-[46%] bg-base-content/85"
+                style="aspect-ratio: 1 / 1; border-radius: 75% 25% 75% 75%; transform: rotate(-37.5deg) skew(-30deg); margin-right: 2%;"
+            >
+                <span
+                    class="block h-[60%] w-[60%] bg-[#df548f]"
+                    style="margin: 20%; border-radius: 75% 25% 75% 75%;"
+                ></span>
+            </span>
+        </span>
+    }
+    .into_any()
+}
+
+fn online_status_meta(status: Option<&str>) -> Option<(&'static str, &'static str, &'static str)> {
+    match status?.trim().to_ascii_lowercase().as_str() {
+        "online" => Some(("online", "Online", "bg-success")),
+        "active" => Some(("active", "Active", "bg-warning")),
+        "offline" => Some(("offline", "Offline", "bg-base-content/40")),
+        _ => None,
+    }
+}
+
+/// Small presence indicator dot placed at the bottom-right corner of an avatar wrapper.
+#[component]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a Leptos component receives its props by value"
+)]
+pub fn OnlineIndicator(
+    /// Account presence state (`online`, `active`, `offline`, or `unknown`/`None`).
+    status: Option<String>,
+) -> AnyView {
+    let Some((key, label, dot_class)) = online_status_meta(status.as_deref()) else {
+        return ().into_any();
+    };
+    let class = format!(
+        "pointer-events-none absolute -bottom-0.5 -right-0.5 z-20 size-3 rounded-full ring-2 ring-base-100 {dot_class}"
+    );
+    view! {
+        <span
+            class=class
+            title=label
+            aria-label=label
+            data-online-status=key
+        ></span>
+    }
+    .into_any()
+}
+
+/// Compact presence badge pill for profile headers.
+#[component]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a Leptos component receives its props by value"
+)]
+pub fn OnlineBadge(
+    /// Account presence state (`online`, `active`, `offline`, or `unknown`/`None`).
+    status: Option<String>,
+) -> AnyView {
+    let Some((key, label, dot_class)) = online_status_meta(status.as_deref()) else {
+        return ().into_any();
+    };
+    let dot = format!("inline-block size-2 rounded-full {dot_class}");
+    view! {
+        <span
+            class="badge badge-outline badge-sm gap-1.5"
+            data-online-badge=key
+        >
+            <span class=dot aria-hidden="true"></span>
+            {label}
+        </span>
+    }
+    .into_any()
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use leptos::prelude::{Owner, RenderHtml as _};
-    use nodus_client_core::model::Account;
+    use nodus_client_core::model::{Account, AvatarDecoration};
 
     use super::{
-        Picture, PictureBox, PictureProps, avatar, avatar_box, avatar_still, banner_box,
-        banner_still, remote_picture_url, still_for,
+        AvatarDecorations, AvatarDecorationsProps, Picture, PictureBox, PictureProps, avatar,
+        avatar_box, avatar_still, banner_box, banner_still, remote_picture_url, still_for,
     };
     use crate::components::lists::account_row::{AccountRow, AccountRowProps};
 
@@ -452,7 +669,7 @@ mod tests {
             .to_html()
         });
         assert!(html.contains("background-image: url("), "{html}");
-        assert!(html.contains("background-size: cover"), "{html}");
+        assert!(html.contains("background-size: 100% 100%"), "{html}");
         assert!(html.contains("width=\"40\""), "{html}");
     }
 
@@ -594,6 +811,11 @@ mod tests {
             moved_to: None,
             emojis: Vec::new(),
             roles: Vec::new(),
+            avatar_decorations: Vec::new(),
+            is_cat: false,
+            online_status: None,
+            followers_visibility: None,
+            following_visibility: None,
         }
     }
 
@@ -695,5 +917,153 @@ mod tests {
             remote_picture_url("https://far.example/avatar.png", Some("  ")),
             "https://far.example/avatar.png"
         );
+    }
+
+    fn decoration(
+        id: &str,
+        url: &str,
+        angle: f64,
+        flip_h: bool,
+        offset_x: f64,
+        offset_y: f64,
+        show_below: bool,
+    ) -> AvatarDecoration {
+        AvatarDecoration {
+            id: id.to_owned(),
+            url: url.to_owned(),
+            angle,
+            flip_h,
+            offset_x,
+            offset_y,
+            show_below,
+        }
+    }
+
+    fn sample_decorations() -> Vec<AvatarDecoration> {
+        let deco = "https://cdn.test/deco.png";
+        vec![
+            decoration("dup", deco, 0.25, true, -0.2, 0.1, false),
+            decoration("dup", deco, 0.0, false, 0.0, 0.2, false),
+            decoration("dup", deco, 0.5, false, 1.5, -1.5, false),
+            decoration("dup", deco, f64::NAN, false, 0.3, f64::INFINITY, false),
+            decoration("dup", deco, 0.0, false, -0.1, -0.3, false),
+            decoration(
+                "below",
+                "https://cdn.test/below.png",
+                0.0,
+                false,
+                0.0,
+                0.0,
+                true,
+            ),
+            decoration("bad", "javascript:alert(1)", 0.0, false, 0.0, 0.0, false),
+        ]
+    }
+
+    #[test]
+    fn avatar_decorations_keep_duplicate_ids_and_match_misskey_geometry() {
+        let decorations = sample_decorations();
+
+        let above_html = Owner::new().with(|| {
+            AvatarDecorations(AvatarDecorationsProps {
+                decorations: decorations.clone(),
+                below: false,
+            })
+            .to_html()
+        });
+        assert_eq!(
+            above_html.matches("data-avatar-decoration=\"\"").count(),
+            5,
+            "all 5 duplicate-id above decorations must render: {above_html}"
+        );
+        for expected in [
+            "max-width: none;",
+            "z-index: 1;",
+            "translate: -20% 10%;",
+            "rotate: 90deg;",
+            "scale: -1 1;",
+            "translate: 0% 20%;",
+            "translate: 100% -100%;",
+            "rotate: 180deg;",
+            "translate: 30% 0%;",
+            "translate: -10% -30%;",
+        ] {
+            assert!(
+                above_html.contains(expected),
+                "missing {expected}: {above_html}"
+            );
+        }
+        for forbidden in ["javascript:", "below.png", "loading=\"lazy\"", "NaN"] {
+            assert!(
+                !above_html.contains(forbidden),
+                "unexpected {forbidden}: {above_html}"
+            );
+        }
+
+        let below_html = Owner::new().with(|| {
+            AvatarDecorations(AvatarDecorationsProps {
+                decorations,
+                below: true,
+            })
+            .to_html()
+        });
+        assert_eq!(
+            below_html.matches("data-avatar-decoration=\"\"").count(),
+            1,
+            "{below_html}"
+        );
+        assert!(below_html.contains("below.png"), "{below_html}");
+        assert!(below_html.contains("z-index: 0;"), "{below_html}");
+        assert!(!below_html.contains("deco.png"), "{below_html}");
+    }
+
+    #[test]
+    fn cat_ears_and_online_status_render_expected_markers() {
+        let no_ears =
+            Owner::new().with(|| super::CatEars(super::CatEarsProps { is_cat: false }).to_html());
+        assert!(!no_ears.contains("data-cat-ears"), "{no_ears}");
+
+        let ears =
+            Owner::new().with(|| super::CatEars(super::CatEarsProps { is_cat: true }).to_html());
+        assert!(ears.contains("data-cat-ears"), "{ears}");
+        assert!(ears.contains("nodus-cat-ear-left"), "{ears}");
+        assert!(ears.contains("nodus-cat-ear-right"), "{ears}");
+
+        let dot_online = Owner::new().with(|| {
+            super::OnlineIndicator(super::OnlineIndicatorProps {
+                status: Some("online".to_owned()),
+            })
+            .to_html()
+        });
+        assert!(
+            dot_online.contains("data-online-status=\"online\""),
+            "{dot_online}"
+        );
+        assert!(dot_online.contains("bg-success"), "{dot_online}");
+
+        let dot_active = Owner::new().with(|| {
+            super::OnlineIndicator(super::OnlineIndicatorProps {
+                status: Some("active".to_owned()),
+            })
+            .to_html()
+        });
+        assert!(dot_active.contains("bg-warning"), "{dot_active}");
+
+        let dot_unknown = Owner::new().with(|| {
+            super::OnlineIndicator(super::OnlineIndicatorProps {
+                status: Some("unknown".to_owned()),
+            })
+            .to_html()
+        });
+        assert!(!dot_unknown.contains("data-online-status"), "{dot_unknown}");
+
+        let badge = Owner::new().with(|| {
+            super::OnlineBadge(super::OnlineBadgeProps {
+                status: Some("online".to_owned()),
+            })
+            .to_html()
+        });
+        assert!(badge.contains("data-online-badge=\"online\""), "{badge}");
+        assert!(badge.contains("Online"), "{badge}");
     }
 }

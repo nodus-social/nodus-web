@@ -48,10 +48,10 @@ fn render_with_gallery(
     Owner::new().with(|| {
         MediaGrid(MediaGridProps {
             items: Signal::derive(move || items.clone()),
-            hidden,
+            hidden: Signal::stored(hidden),
             interactive,
             on_open: Some(Callback::new(move |_| ())),
-            revealed,
+            revealed: Signal::stored(revealed),
             gallery,
         })
         .to_html()
@@ -156,7 +156,11 @@ fn blurhash_placeholders_paint_for_image_and_video_tiles() {
         3,
         "image and both video poster tiles carry a blurhash: {html}"
     );
-    assert_eq!(html.matches("background-size: cover").count(), 3, "{html}");
+    assert_eq!(
+        html.matches("background-size: 100% 100%").count(),
+        3,
+        "{html}"
+    );
     assert!(html.contains("data:image/png;base64,"), "{html}");
 
     let passive = render(vec![video], false, false, false);
@@ -164,6 +168,22 @@ fn blurhash_placeholders_paint_for_image_and_video_tiles() {
         passive.matches("background-image: url(").count(),
         1,
         "a passive video tile keeps the blurhash behind its poster: {passive}"
+    );
+
+    let single_image = render(
+        vec![with_blurhash(attachment("single", MediaKind::Image, false))],
+        false,
+        false,
+        false,
+    );
+    let img_start = single_image.find("<img").expect("img tag");
+    assert!(
+        !single_image[..img_start].contains("background-image: url("),
+        "unblurred image blurhash lives on the img, not the wrapper: {single_image}"
+    );
+    assert!(
+        single_image[img_start..].contains("background-image: url("),
+        "unblurred image paints its blurhash on the img element: {single_image}"
     );
 }
 
@@ -186,6 +206,14 @@ fn hidden_media_paints_blurhash_placeholders_without_loading_image_previews() {
     assert!(
         !html.contains("https://files.test/m1.bin"),
         "a hidden image tile must not fetch its original before reveal: {html}"
+    );
+    assert!(
+        !html.contains("v1-preview.bin"),
+        "a hidden video tile must not fetch its poster before reveal: {html}"
+    );
+    assert!(
+        !html.contains("https://files.test/v1.bin"),
+        "a hidden video tile must not fetch its video before reveal: {html}"
     );
 
     let unrevealed = render(vec![image], false, false, false);
@@ -266,4 +294,52 @@ fn an_image_with_dimensions_sets_auto_ratio_and_size_on_the_img() {
     let wrapper = &html[..wrapper_end];
     assert!(!wrapper.contains("aspect-ratio:"), "{wrapper}");
     assert!(!wrapper.contains("max-h-[50rem]"), "{wrapper}");
+}
+
+#[test]
+fn blurred_and_unblurred_tiles_share_identical_frame_geometry() {
+    let mut sensitive = attachment("portrait-sens", MediaKind::Image, true);
+    sensitive.meta_width = Some(1078);
+    sensitive.meta_height = Some(1500);
+
+    let blurred_html = render(vec![sensitive.clone()], true, true, false);
+    assert!(
+        blurred_html.contains("aspect-ratio: 1078 / 1500; max-width: calc(50rem * 1078 / 1500);"),
+        "{blurred_html}"
+    );
+    assert!(
+        blurred_html.contains("mx-auto max-h-[50rem] w-full overflow-hidden"),
+        "{blurred_html}"
+    );
+    assert!(
+        !blurred_html.contains("<button"),
+        "blurred tile must stay non-interactive behind the veil: {blurred_html}"
+    );
+
+    let revealed_html = render(vec![sensitive], false, true, true);
+    assert!(
+        revealed_html
+            .contains("aspect-ratio: auto 1078 / 1500; max-width: calc(50rem * 1078 / 1500);"),
+        "{revealed_html}"
+    );
+    assert!(revealed_html.contains("max-h-[50rem]"), "{revealed_html}");
+}
+
+#[test]
+fn mixed_sensitivity_tiles_veil_only_sensitive_items_with_per_tile_overlay() {
+    let safe = attachment("safe-img", MediaKind::Image, false);
+    let nsfw = with_blurhash(attachment("nsfw-img", MediaKind::Image, true));
+    let html = render(vec![safe, nsfw], false, true, false);
+
+    assert!(
+        html.contains("src=\"https://files.test/safe-img-preview.bin\""),
+        "safe tile renders immediately: {html}"
+    );
+    assert!(
+        !html.contains("nsfw-img-preview.bin"),
+        "sensitive tile must not fetch its preview before reveal: {html}"
+    );
+    assert_eq!(html.matches("filter: blur(18px)").count(), 1, "{html}");
+    assert_eq!(html.matches("Sensitive content").count(), 1, "{html}");
+    assert_eq!(html.matches("Show attachment").count(), 1, "{html}");
 }

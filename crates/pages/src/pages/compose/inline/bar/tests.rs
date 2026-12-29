@@ -16,6 +16,7 @@ fn render(text: &str, poll_ready: bool, media_ready: bool) -> String {
             when: Signal::derive(String::new),
             limit: Signal::derive(|| 500_usize),
             schedule_open: Signal::derive(|| false),
+            place_event_open: Signal::derive(|| false),
             on_visibility: None,
             on_add_media: None,
             poll_ready: Signal::derive(move || poll_ready),
@@ -65,4 +66,11 @@ fn a_poll_or_text_still_makes_a_blank_body_postable() {
 fn a_blank_draft_with_nothing_attached_keeps_the_button_disabled() {
     let html = render("", false, false);
     assert!(post_button(&html).contains("disabled"), "{html}");
+}
+
+#[test]
+fn place_event_toggle_declares_aria_expanded() {
+    let html = render("", false, false);
+    assert!(html.contains(r#"aria-expanded="false""#), "{html}");
+    assert!(html.contains("Place &amp; event"), "{html}");
 }

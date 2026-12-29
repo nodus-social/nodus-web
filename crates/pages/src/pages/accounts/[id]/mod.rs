@@ -158,8 +158,19 @@ pub fn ProfilePage(
             let avatar = nodus_ui::picture::avatar(&a.avatar);
             let avatar_shape = nodus_ui::picture::avatar_box(a.avatar_shape());
             let avatar_blurhash = a.avatar_blurhash.clone();
+            let avatar_decorations = a.avatar_decorations.clone();
+            let is_cat = a.is_cat;
+            let online_status = a.online_status.clone();
             let has_header = !nodus_ui::picture::banner(&a.header).is_empty();
-            (avatar, avatar_shape, avatar_blurhash, has_header)
+            (
+                avatar,
+                avatar_shape,
+                avatar_blurhash,
+                avatar_decorations,
+                is_cat,
+                online_status,
+                has_header,
+            )
         })
     });
     let bio_state = Memo::new(move |_| {
@@ -242,8 +253,15 @@ pub fn ProfilePage(
                 <div class="card-body gap-3 p-4">
                     <div class="flex items-start gap-3">
                         {move || {
-                            let (avatar, avatar_shape, avatar_blurhash, has_header) =
-                                avatar_state.get();
+                            let (
+                                avatar,
+                                avatar_shape,
+                                avatar_blurhash,
+                                avatar_decorations,
+                                is_cat,
+                                online_status,
+                                has_header,
+                            ) = avatar_state.get();
                             let has_avatar = !avatar.is_empty();
                             let picture = StoredValue::new(avatar.clone());
                             face(
@@ -251,6 +269,9 @@ pub fn ProfilePage(
                                 avatar,
                                 avatar_shape,
                                 avatar_blurhash,
+                                avatar_decorations,
+                                is_cat,
+                                online_status,
                                 picture,
                                 on_avatar,
                                 !has_header,
@@ -299,8 +320,12 @@ pub fn ProfilePage(
                                     }
                                 })
                             }}
-                            <p class="truncate text-sm opacity-60">
-                                {move || account.with(|a| display_handle(&a.acct))}
+                            <p class="flex flex-wrap items-center gap-2 truncate text-sm opacity-60">
+                                <span>{move || account.with(|a| display_handle(&a.acct))}</span>
+                                {move || {
+                                    let status = account.with(|a| a.online_status.clone());
+                                    view! { <nodus_ui::picture::OnlineBadge status=status/> }
+                                }}
                             </p>
                             {move || {
                                 account
@@ -493,16 +518,25 @@ fn owner_door() -> AnyView {
 /// a callback the box is a `span` with the client's title and none of its affordance: the
 /// server paints the same rectangle the client boots in, and a picture that is not there
 /// would move the name by twelve units.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "renders the profile avatar with optional shape, blurhash, decorations, and expand handler"
+)]
 fn face(
     has_avatar: bool,
     avatar: String,
     shape: Option<nodus_ui::picture::PictureBox>,
     blurhash: Option<String>,
+    decorations: Vec<nodus_client_core::model::AvatarDecoration>,
+    is_cat: bool,
+    online_status: Option<String>,
     source: StoredValue<String>,
     on_avatar: Option<Callback<String>>,
     priority: bool,
 ) -> AnyView {
     let still = nodus_ui::picture::avatar_still(&avatar);
+    let decorations_below = decorations.clone();
+    let decorations_above = decorations;
     let picture = has_avatar.then(|| {
         view! {
             <nodus_ui::picture::Picture
@@ -520,22 +554,47 @@ fn face(
     if let Some(on_avatar) = on_avatar {
         return view! {
             <button
-                class="avatar cursor-zoom-in rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                class="avatar relative cursor-zoom-in overflow-visible rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 type="button"
                 title="Expand picture"
                 on:click=move |_| on_avatar.run(source.get_value())
             >
-                <div class="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-base-300">{picture}</div>
+                <nodus_ui::picture::CatEars is_cat=is_cat/>
+                <nodus_ui::picture::AvatarDecorations decorations=decorations_below below=true/>
+                <div class="relative z-0 h-16 w-16 shrink-0 overflow-hidden rounded-full bg-base-300">{picture}</div>
+                <nodus_ui::picture::AvatarDecorations decorations=decorations_above below=false/>
+                <nodus_ui::picture::OnlineIndicator status=online_status/>
             </button>
         }
         .into_any();
     }
     view! {
-        <span class="avatar cursor-default pointer-events-none" title="Expand picture">
-            <div class="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-base-300">{picture}</div>
+        <span class="avatar relative cursor-default overflow-visible pointer-events-none" title="Expand picture">
+            <nodus_ui::picture::CatEars is_cat=is_cat/>
+            <nodus_ui::picture::AvatarDecorations decorations=decorations_below below=true/>
+            <div class="relative z-0 h-16 w-16 shrink-0 overflow-hidden rounded-full bg-base-300">{picture}</div>
+            <nodus_ui::picture::AvatarDecorations decorations=decorations_above below=false/>
+            <nodus_ui::picture::OnlineIndicator status=online_status/>
         </span>
     }
     .into_any()
+}
+
+/// Formats a birthday string, stripping placeholder years (`< 1900`) that Misskey emits
+/// for yearless birthdays (e.g. `"0003-11-18"` -> `"11-18"`).
+fn format_birthday(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let bytes = trimmed.as_bytes();
+    let is_iso_date = bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[8..10].iter().all(u8::is_ascii_digit);
+    if is_iso_date && trimmed[..4].parse::<u16>().is_ok_and(|year| year < 1900) {
+        return trimmed[5..10].to_owned();
+    }
+    trimmed.to_owned()
 }
 
 /// Whether a profile member has text worth showing.
@@ -562,21 +621,22 @@ fn profile_facts(account: &Account) -> Vec<(&'static str, String)> {
         facts.push(("Location", location));
     }
     if let Some(birthday) = non_empty(account.birthday.as_deref()) {
-        facts.push(("Birthday", birthday));
+        facts.push(("Birthday", format_birthday(&birthday)));
     }
     facts
 }
 
 /// The compact facts row, absent when the account publishes none of them.
 fn facts(account: Signal<Account>) -> AnyView {
+    let rows = Memo::new(move |_| profile_facts(&account.get()));
     view! {
-        <Show when=move || !profile_facts(&account.get()).is_empty()>
+        <Show when=move || rows.with(|facts| !facts.is_empty())>
             <dl
                 class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs opacity-70"
                 data-profile-facts=""
             >
                 {move || {
-                    profile_facts(&account.get())
+                    rows.get()
                         .into_iter()
                         .map(|(label, value)| {
                             view! {
@@ -848,6 +908,11 @@ mod tests {
             moved_to: None,
             emojis: Vec::new(),
             roles: Vec::new(),
+            avatar_decorations: Vec::new(),
+            is_cat: false,
+            online_status: None,
+            followers_visibility: None,
+            following_visibility: None,
         }
     }
 
@@ -900,6 +965,11 @@ mod tests {
             moved_to: None,
             emojis: Vec::new(),
             roles: Vec::new(),
+            avatar_decorations: Vec::new(),
+            is_cat: false,
+            online_status: None,
+            followers_visibility: None,
+            following_visibility: None,
         };
         render_profile(account)
     }
@@ -935,6 +1005,11 @@ mod tests {
             moved_to: None,
             emojis: Vec::new(),
             roles: Vec::new(),
+            avatar_decorations: Vec::new(),
+            is_cat: false,
+            online_status: None,
+            followers_visibility: None,
+            following_visibility: None,
         };
         let html = render_profile(account.clone());
         assert_eq!(html.matches("<picture>").count(), 2, "{html}");
@@ -1124,6 +1199,7 @@ mod tests {
             name: name.to_owned(),
             color: color.map(str::to_owned),
             icon_url: icon_url.map(str::to_owned),
+            icon_blurhash: None,
             description: description.to_owned(),
             badge,
         }
@@ -1217,6 +1293,22 @@ mod tests {
         assert!(!html.contains("<b>Oslo</b>"), "{html}");
         assert!(html.contains("Birthday"), "{html}");
         assert!(html.contains("1990-04-12"), "{html}");
+    }
+
+    #[test]
+    fn yearless_misskey_birthdays_omit_placeholder_year() {
+        assert_eq!(super::format_birthday("0003-11-18"), "11-18");
+        assert_eq!(super::format_birthday("0000-01-02"), "01-02");
+        assert_eq!(super::format_birthday("1899-12-31"), "12-31");
+        assert_eq!(super::format_birthday("1900-01-01"), "1900-01-01");
+        assert_eq!(super::format_birthday("1990-04-12"), "1990-04-12");
+
+        let mut account = account_with_picture();
+        account.birthday = Some("0003-11-18".to_owned());
+        let html = render_profile(account);
+        assert!(html.contains("Birthday"), "{html}");
+        assert!(html.contains(">11-18<"), "{html}");
+        assert!(!html.contains("0003-11-18"), "{html}");
     }
 
     #[test]
@@ -1317,7 +1409,7 @@ mod tests {
         account.banner_blurhash = Some("LKO2?U%2Tw=w]~RBVZRi};RPxuwH".to_owned());
         let html = render_profile(account);
         assert!(html.contains("background-image: url("), "{html}");
-        assert!(html.contains("background-size: cover"), "{html}");
+        assert!(html.contains("background-size: 100% 100%"), "{html}");
         assert!(html.contains("data:image/png;base64,"), "{html}");
         assert_eq!(html.matches("background-image: url(").count(), 2, "{html}");
     }

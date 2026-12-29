@@ -883,6 +883,16 @@ pub fn RouteView(
             <TagScreen runtime name card/>
         }
         .into_any(),
+        Route::RemoteTimeline { host, .. } => view! {
+            <section class="flex flex-col gap-3">
+                <nodus_ui::components::page_header::PageHeader
+                    title=host
+                    description="Sign in to stream this remote Misskey live timeline."
+                />
+                <nodus_ui::StatusCardSkeletonList count=4/>
+            </section>
+        }
+        .into_any(),
         Route::Messages => view! {
             <MessagesScreen runtime/>
         }
@@ -924,7 +934,7 @@ pub fn RouteView(
                     description="Public and private groups with members, posts and channels"
                 />
                 <crate::Note>
-                    "Groups are read with your session, which this render does not have. 
+                    "Groups are read with your session, which this render does not have. \
                      Open this address in the app to browse groups."
                 </crate::Note>
             </crate::Screen>
@@ -1026,6 +1036,7 @@ fn surface_of(route: &Route) -> Option<nodus_ui::capabilities::Surface> {
         Route::Admin(_) => Some(Surface::Admin),
         Route::Moderation(_) => Some(Surface::Moderation),
         Route::Libraries | Route::Library(_) => Some(Surface::Libraries),
+        Route::Groups | Route::Group(_) => Some(Surface::Groups),
         Route::Lists | Route::List(_) => Some(Surface::Lists),
         Route::Saved(shelf) => match shelf.as_str() {
             "bookmarks" => Some(Surface::Bookmarks),
@@ -1310,6 +1321,11 @@ mod tests {
                 moved_to: None,
                 emojis: Vec::new(),
                 roles: Vec::new(),
+                avatar_decorations: Vec::new(),
+                is_cat: false,
+                online_status: None,
+                followers_visibility: None,
+                following_visibility: None,
             },
             favourites_count: 0,
             reblogs_count: 0,

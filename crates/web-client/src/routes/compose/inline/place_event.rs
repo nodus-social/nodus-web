@@ -22,6 +22,9 @@ pub(super) fn place_from_fields(
     if name.is_empty() {
         return Err("A place needs a name.".to_owned());
     }
+    if latitude.is_empty() != longitude.is_empty() {
+        return Err("Enter both latitude and longitude, or leave both blank.".to_owned());
+    }
     Ok(Some(Place {
         name: name.to_owned(),
         latitude: parse_coordinate(latitude, "Latitude", -90.0, 90.0)?,
@@ -59,18 +62,82 @@ pub(super) fn event_from_fields(
     }
     let start_time = to_iso(start)
         .ok_or_else(|| "That event start time is not one this browser can read.".to_owned())?;
-    let end_time =
-        if end.is_empty() {
-            None
-        } else {
-            Some(to_iso(end).ok_or_else(|| {
-                "That event end time is not one this browser can read.".to_owned()
-            })?)
-        };
+    let end_time = if end.is_empty() {
+        None
+    } else {
+        let parsed_end = to_iso(end)
+            .ok_or_else(|| "That event end time is not one this browser can read.".to_owned())?;
+        if let (Some(start_epoch), Some(end_epoch)) = (
+            rfc3339_epoch_millis(&start_time),
+            rfc3339_epoch_millis(&parsed_end),
+        ) {
+            if end_epoch < start_epoch {
+                return Err("Event end time cannot be before start time.".to_owned());
+            }
+        } else if parsed_end < start_time {
+            return Err("Event end time cannot be before start time.".to_owned());
+        }
+        Some(parsed_end)
+    };
     Ok(Some(EventDraft {
         start_time,
         end_time,
     }))
+}
+
+/// Parses an RFC 3339 timestamp into Unix epoch milliseconds for ordering comparisons.
+fn rfc3339_epoch_millis(value: &str) -> Option<i64> {
+    let trimmed = value.trim();
+    let (date, rest) = trimmed.split_once('T')?;
+    let mut date_parts = date.split('-');
+    let year: i64 = date_parts.next()?.parse().ok()?;
+    let month: u32 = date_parts.next()?.parse().ok()?;
+    let day: u32 = date_parts.next()?.parse().ok()?;
+    if date_parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+
+    let (clock, offset_ms) =
+        if let Some(clock) = rest.strip_suffix('Z').or_else(|| rest.strip_suffix('z')) {
+            (clock, 0_i64)
+        } else {
+            let idx = rest.rfind(['+', '-'])?;
+            let sign = if rest.as_bytes()[idx] == b'-' {
+                -1_i64
+            } else {
+                1_i64
+            };
+            let offset = rest.get(idx + 1..)?;
+            let (oh, om) = offset.split_once(':')?;
+            let oh: i64 = oh.parse().ok()?;
+            let om: i64 = om.parse().ok()?;
+            (rest.get(..idx)?, sign * (oh * 3600 + om * 60) * 1000)
+        };
+
+    let (hms, frac) = clock.split_once('.').unwrap_or((clock, ""));
+    let mut hms_parts = hms.split(':');
+    let hour: i64 = hms_parts.next()?.parse().ok()?;
+    let minute: i64 = hms_parts.next()?.parse().ok()?;
+    let second: i64 = hms_parts.next().unwrap_or("0").parse().ok()?;
+    let mut millis = 0_i64;
+    for (power, ch) in [100_i64, 10, 1].into_iter().zip(frac.bytes()) {
+        if !ch.is_ascii_digit() {
+            break;
+        }
+        millis += i64::from(ch - b'0') * power;
+    }
+
+    // Howard Hinnant's civil-from-days inverse (days since 1970-01-01).
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let m = i64::from(month);
+    let d = i64::from(day);
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+
+    Some((((days * 24 + hour) * 60 + minute) * 60 + second) * 1000 + millis - offset_ms)
 }
 
 #[component]
@@ -164,8 +231,10 @@ mod tests {
     #[test]
     fn a_place_without_a_name_or_with_an_invalid_coordinate_is_refused() {
         assert!(place_from_fields("", "59.91", "10.75").is_err());
-        assert!(place_from_fields("Rust Camp", "north", "").is_err());
-        assert!(place_from_fields("Rust Camp", "91", "").is_err());
+        assert!(place_from_fields("Rust Camp", "59.91", "").is_err());
+        assert!(place_from_fields("Rust Camp", "", "10.75").is_err());
+        assert!(place_from_fields("Rust Camp", "north", "10.75").is_err());
+        assert!(place_from_fields("Rust Camp", "91", "10.75").is_err());
     }
 
     #[test]
@@ -187,5 +256,31 @@ mod tests {
             .expect("valid event range")
             .expect("event present");
         assert_eq!(with_end.end_time.as_deref(), Some("2026-12-01T21:00:00Z"));
+
+        let same_end = event_from_fields("2026-12-01T18:00", "2026-12-01T18:00", fixed)
+            .expect("equal start and end allowed")
+            .expect("event present");
+        assert_eq!(same_end.end_time.as_deref(), Some("2026-12-01T18:00:00Z"));
+
+        assert!(event_from_fields("2026-12-01T21:00", "2026-12-01T18:00", fixed).is_err());
+
+        // Offset-aware comparison: 19:00+02:00 == 17:00Z < 18:00Z.
+        let identity = |value: &str| Some(value.to_owned());
+        assert!(
+            event_from_fields(
+                "2026-12-01T18:00:00Z",
+                "2026-12-01T19:00:00+02:00",
+                identity
+            )
+            .is_err()
+        );
+        assert!(
+            event_from_fields(
+                "2026-12-01T18:00:00Z",
+                "2026-12-01T21:00:00+02:00",
+                identity
+            )
+            .is_ok()
+        );
     }
 }

@@ -118,40 +118,71 @@ pub(crate) fn seed_public_status(host: &str, alias_id: Option<&str>, status: &St
     }
 }
 
+fn account_cache_keys(host: &str, account: &Account) -> Vec<(String, String)> {
+    let raw_host = host.trim();
+    let default_host = raw_host.to_ascii_lowercase();
+    let acct_norm = account
+        .acct
+        .trim()
+        .trim_start_matches('@')
+        .to_ascii_lowercase();
+    let (local_name, acct_host) = match acct_norm.split_once('@') {
+        Some((n, h)) if !h.is_empty() => (n.to_owned(), h.to_owned()),
+        _ => (acct_norm, default_host.clone()),
+    };
+    let mut keys = Vec::new();
+    let mut push = |h: &str, k: &str| {
+        if !h.is_empty() && !k.is_empty() {
+            let pair = (h.to_owned(), k.to_owned());
+            if !keys.contains(&pair) {
+                keys.push(pair);
+            }
+        }
+    };
+    push(raw_host, &account.id);
+    push(&default_host, &account.id);
+    push(raw_host, &local_name);
+    push(&default_host, &local_name);
+    push(&acct_host, &account.id);
+    push(&acct_host, &local_name);
+    keys
+}
+
 pub(crate) fn seed_public_account(
     host: &str,
     segment: &str,
     account: Account,
-    statuses: Vec<Status>,
+    statuses: Option<Vec<Status>>,
     pinned_statuses: Option<Vec<Status>>,
 ) {
     if !host.trim().is_empty() {
         cache_public_account(host, &account);
-        for s in &statuses {
-            cache_public_status(host, s);
+        if let Some(statuses) = statuses.as_ref() {
+            for s in statuses {
+                cache_public_status(host, s);
+            }
         }
         if let Some(pinned) = pinned_statuses.as_ref() {
             for s in pinned {
                 cache_public_status(host, s);
             }
         }
+        let mut keys = account_cache_keys(host, &account);
+        let segment_pair = (host.to_owned(), segment.to_owned());
+        if !segment.trim().is_empty() && !keys.contains(&segment_pair) {
+            keys.push(segment_pair);
+        }
         PUBLIC_ACCOUNT.with(|cache| {
             let mut map = cache.borrow_mut();
-            let entry = map
-                .entry((host.to_owned(), segment.to_owned()))
-                .or_default();
-            entry.account = Some(account.clone());
-            entry.statuses = Some(statuses.clone());
-            if pinned_statuses.is_some() {
-                entry.pinned = pinned_statuses.clone();
-            }
-            let by_id = map
-                .entry((host.to_owned(), account.id.clone()))
-                .or_default();
-            by_id.account = Some(account);
-            by_id.statuses = Some(statuses);
-            if pinned_statuses.is_some() {
-                by_id.pinned = pinned_statuses;
+            for key in keys {
+                let entry = map.entry(key).or_default();
+                entry.account = Some(account.clone());
+                if let Some(statuses) = statuses.as_ref() {
+                    entry.statuses = Some(statuses.clone());
+                }
+                if let Some(pinned) = pinned_statuses.as_ref() {
+                    entry.pinned = Some(pinned.clone());
+                }
             }
         });
     }
@@ -242,7 +273,7 @@ fn find_feed_status(id: &str) -> Option<Status> {
     })
 }
 
-fn find_public_status(id: &str) -> Option<Status> {
+pub(crate) fn find_public_status(id: &str) -> Option<Status> {
     let trimmed = id.trim().trim_end_matches('/');
     if trimmed.is_empty() {
         return None;
@@ -652,7 +683,20 @@ impl Runtime for ClientRuntime {
                 }
                 PUBLIC_ACCOUNT.with(|cache| {
                     let mut held_accounts = cache.borrow_mut();
+                    let known_account = held_accounts
+                        .get(&key)
+                        .and_then(|entry| entry.account.clone())
+                        .or_else(|| {
+                            held_accounts
+                                .get(&(key.0.to_ascii_lowercase(), key.1.clone()))
+                                .and_then(|entry| entry.account.clone())
+                        });
                     held_accounts.entry(key).or_default().pinned = Some(statuses.clone());
+                    if let Some(account) = known_account {
+                        for alias in account_cache_keys(&host, &account) {
+                            held_accounts.entry(alias).or_default().pinned = Some(statuses.clone());
+                        }
+                    }
                 });
                 revision().update(|n| *n += 1);
             }
@@ -676,12 +720,13 @@ impl Runtime for ClientRuntime {
                 for s in statuses {
                     cache_public_status(&host, s);
                 }
+                let mut changed = false;
                 PUBLIC_ACCOUNT.with(|cache| {
                     let mut held_accounts = cache.borrow_mut();
                     let held = held_accounts.entry(key).or_default();
                     let had_existing = held.statuses.as_ref().is_some_and(|held| !held.is_empty());
                     let mut merged = held.statuses.take().unwrap_or_default();
-                    live::append_unique_statuses(&mut merged, statuses.clone());
+                    changed = live::merge_newest_statuses(&mut merged, statuses.clone());
                     held.statuses = Some(merged);
                     let previous_next = held.meta.as_ref().and_then(|held| held.next.clone());
                     let next = if had_existing && previous_next.is_some() {
@@ -694,12 +739,18 @@ impl Runtime for ClientRuntime {
                             meta.backfill_pending,
                         )
                     };
-                    held.meta = Some(PageMeta {
+                    let new_meta = Some(PageMeta {
                         next,
                         backfill_pending: meta.backfill_pending,
                     });
+                    if held.meta != new_meta {
+                        changed = true;
+                        held.meta = new_meta;
+                    }
                 });
-                revision().update(|n| *n += 1);
+                if changed {
+                    revision().update(|n| *n += 1);
+                }
             }
             let result = result.map(|(statuses, _)| statuses);
             done.try_run(result);
@@ -780,14 +831,15 @@ impl Runtime for ClientRuntime {
                 for s in older {
                     cache_public_status(&host, s);
                 }
+                let mut changed = false;
                 PUBLIC_ACCOUNT.with(|cache| {
                     let mut held_accounts = cache.borrow_mut();
                     let held = held_accounts.entry(key).or_default();
                     let mut merged = held.statuses.take().unwrap_or_default();
-                    live::append_unique_statuses(&mut merged, older.clone());
+                    changed = live::merge_newest_statuses(&mut merged, older.clone());
                     held.statuses = Some(merged);
                     let previous_next = held.meta.as_ref().and_then(|held| held.next.clone());
-                    held.meta = Some(PageMeta {
+                    let new_meta = Some(PageMeta {
                         next: live::cursor_after_page(
                             previous_next,
                             meta.next.clone(),
@@ -796,8 +848,14 @@ impl Runtime for ClientRuntime {
                         ),
                         backfill_pending: meta.backfill_pending,
                     });
+                    if held.meta != new_meta {
+                        changed = true;
+                        held.meta = new_meta;
+                    }
                 });
-                revision().update(|n| *n += 1);
+                if changed {
+                    revision().update(|n| *n += 1);
+                }
             }
             let result = result.map(|(statuses, _)| statuses);
             done.try_run(result);

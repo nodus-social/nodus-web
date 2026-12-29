@@ -33,6 +33,11 @@ fn account() -> Account {
         moved_to: None,
         emojis: Vec::new(),
         roles: Vec::new(),
+        avatar_decorations: Vec::new(),
+        is_cat: false,
+        online_status: None,
+        followers_visibility: None,
+        following_visibility: None,
     }
 }
 
@@ -189,5 +194,30 @@ fn a_bare_reaction_key_resolves_through_a_host_qualified_declared_emoji() {
     assert!(
         html.contains("src=\"https://cdn.test/ferris.png\""),
         "{html}"
+    );
+}
+
+#[test]
+fn reactions_are_sorted_by_count_descending_and_capped_with_expand_toggle() {
+    let entries: Vec<ReactionCount> = (1..=14)
+        .map(|count| ReactionCount {
+            reaction: format!(":e{count}:"),
+            count,
+        })
+        .collect();
+    let html = render(status_with_reactions(entries));
+    assert_eq!(
+        html.matches("data-reaction-chip=\"\"").count(),
+        10,
+        "{html}"
+    );
+    assert!(html.contains("data-reaction-expand=\"\""), "{html}");
+    assert!(html.contains("+4"), "{html}");
+    let first = html.find(":e14:").expect("highest count present");
+    let tenth = html.find(":e5:").expect("10th highest count present");
+    assert!(first < tenth, "expected descending count order: {html}");
+    assert!(
+        !html.contains("title=\":e4: reaction, 4\""),
+        "11th reaction should be hidden until expanded: {html}"
     );
 }

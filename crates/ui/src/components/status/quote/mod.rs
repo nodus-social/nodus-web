@@ -12,7 +12,7 @@
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
-use crate::media::{attachments_label, has_sensitive_media};
+use crate::media::{attachments_label, gates_whole_gallery};
 use crate::media_grid::{GalleryMode, MediaGrid, MediaGridProps, Picture, SensitiveOverlay};
 use crate::status_footer::{ReactionChips, ReactionChipsProps};
 
@@ -52,6 +52,10 @@ pub fn QuoteCard(
     let avatar = crate::picture::avatar(&account.avatar);
     let still = crate::picture::avatar_still(&account.avatar);
     let shape = crate::picture::avatar_box(account.avatar_shape());
+    let decorations_below = account.avatar_decorations.clone();
+    let decorations_above = decorations_below.clone();
+    let is_cat = account.is_cat;
+    let online_status = account.online_status.clone();
     let has_avatar = !avatar.is_empty();
     let href = crate::links::status_path(&account.acct, &quote.id, quote.url.as_deref());
     let open_path = StoredValue::new(href.clone());
@@ -62,14 +66,14 @@ pub fn QuoteCard(
     let attachments = quote.media_attachments.clone();
     let has_media = !attachments.is_empty();
     let items = Signal::derive(move || attachments.clone());
-    let media_sensitive = has_sensitive_media(&quote);
+    let gallery_sensitive = gates_whole_gallery(&quote);
     let veil_label = StoredValue::new(attachments_label(&quote));
     let quote_id = StoredValue::new(quote.id.clone());
     let (revealed, set_revealed) =
         signal(revealed_init || crate::sensitive::is_revealed(&quote.id));
     // A quoted status's own warning gates its media the same way a status body does,
     // with the same cover and the same saved preference.
-    let hidden = move || media_sensitive && !revealed.get();
+    let hidden = move || gallery_sensitive && !revealed.get();
     let media_box = NodeRef::<leptos::html::Div>::new();
     let reveal_media = Callback::new(move |()| {
         crate::sensitive::reveal(&quote_id.get_value());
@@ -119,21 +123,27 @@ pub fn QuoteCard(
                         on_open.run(open_path.get_value());
                     }
                 >
-                    <span class="h-8 w-8 shrink-0 overflow-hidden rounded-full bg-base-300">
-                        {has_avatar
-                            .then(|| {
-                                view! {
-                                    <crate::picture::Picture
-                                        src=avatar
-                                        still=still
-                                        width=32
-                                        height=32
-                                        shape=shape
-                                        class="size-8 rounded-full object-cover"
-                                        alt=String::new()
-                                    />
-                                }
-                            })}
+                    <span class="relative h-8 w-8 shrink-0 overflow-visible">
+                        <crate::picture::CatEars is_cat=is_cat/>
+                        <crate::picture::AvatarDecorations decorations=decorations_below below=true/>
+                        <span class="relative z-0 block h-8 w-8 overflow-hidden rounded-full bg-base-300">
+                            {has_avatar
+                                .then(|| {
+                                    view! {
+                                        <crate::picture::Picture
+                                            src=avatar
+                                            still=still
+                                            width=32
+                                            height=32
+                                            shape=shape
+                                            class="size-8 rounded-full object-cover"
+                                            alt=String::new()
+                                        />
+                                    }
+                                })}
+                        </span>
+                        <crate::picture::AvatarDecorations decorations=decorations_above below=false/>
+                        <crate::picture::OnlineIndicator status=online_status/>
                     </span>
                     <span class="min-w-0 flex-1">
                         <span class="block truncate text-sm font-semibold">
@@ -173,32 +183,22 @@ pub fn QuoteCard(
                 .then(|| {
                     view! {
                         <div class="mt-2" node_ref=media_box>
-                            <Show when=move || hidden()>
-                                <div class="relative overflow-hidden rounded-box">
-                                    {MediaGrid(MediaGridProps {
-                                        items,
-                                        hidden: true,
-                                        interactive: false,
-                                        on_open: on_open_media,
-                                        revealed: false,
-                                        gallery: GalleryMode::Compact,
-                                    })}
+                            <div class="relative overflow-hidden rounded-box">
+                                {MediaGrid(MediaGridProps {
+                                    items,
+                                    hidden: Signal::derive(hidden),
+                                    interactive,
+                                    on_open: on_open_media,
+                                    revealed: Signal::derive(move || revealed.get()),
+                                    gallery: GalleryMode::Compact,
+                                })}
+                                <Show when=hidden>
                                     <SensitiveOverlay
                                         label=veil_label.get_value()
                                         on_reveal=reveal_media
                                     />
-                                </div>
-                            </Show>
-                            <Show when=move || !hidden()>
-                                {MediaGrid(MediaGridProps {
-                                    items,
-                                    hidden: false,
-                                    interactive,
-                                    on_open: on_open_media,
-                                    revealed: revealed.get(),
-                                    gallery: GalleryMode::Compact,
-                                })}
-                            </Show>
+                                </Show>
+                            </div>
                         </div>
                     }
                 })}

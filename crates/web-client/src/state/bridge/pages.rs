@@ -62,6 +62,9 @@ pub async fn ensure_after(kind: PageKind, cursor: Option<String>) -> Result<bool
             PageKind::FollowingFiltered(id, _) => {
                 return misskey_follow_list(kind.clone(), id, false, cursor.as_deref()).await;
             }
+            PageKind::Search(query) => {
+                return misskey_search(query).await;
+            }
             _ => {}
         }
     }
@@ -189,6 +192,53 @@ async fn misskey_follow_list(
         items: PageItems::Accounts(page.items),
         cursor: page.next_max_id,
         append: cursor.is_some(),
+        fetched_at: now,
+    });
+    Ok(true)
+}
+
+fn search_needs_resolve(query: &str) -> bool {
+    let trimmed = query.trim();
+    if trimmed.contains("://") {
+        return true;
+    }
+    let rest = match trimmed.get(..5) {
+        Some(prefix) if prefix.eq_ignore_ascii_case("acct:") => &trimmed[5..],
+        _ => trimmed,
+    };
+    let rest = rest.trim_start_matches('@');
+    let Some((user, host)) = rest.split_once('@') else {
+        return false;
+    };
+    !user.is_empty()
+        && !host.is_empty()
+        && host.contains('.')
+        && !host.contains('@')
+        && !user.contains(char::is_whitespace)
+        && !host.contains(char::is_whitespace)
+}
+
+async fn misskey_search(query: &str) -> Result<bool, String> {
+    let now = crate::platform::clock::now_ms();
+    let kind = PageKind::Search(query.to_owned());
+    if read(&kind).is_some_and(|held| held.is_fresh(now, TTL_MS) && held.items != PageItems::Empty)
+    {
+        return Ok(false);
+    }
+    let asked = super::session_identity();
+    let bridge = misskey::current().ok_or_else(|| "Misskey bridge is not installed".to_owned())?;
+    let results = bridge
+        .search(query, search_needs_resolve(query))
+        .await
+        .map_err(|error| error.to_string())?;
+    if !super::still_signed_in_as(asked.as_ref()) {
+        return Ok(false);
+    }
+    dispatch(Command::PageLoaded {
+        kind: PageKind::Search(query.to_owned()),
+        items: PageItems::Search(Box::new(results)),
+        cursor: None,
+        append: false,
         fetched_at: now,
     });
     Ok(true)

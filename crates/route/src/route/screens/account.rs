@@ -83,7 +83,17 @@ pub fn AccountScreen(
         }) => items,
         _ => Vec::new(),
     });
-    let pinned_requested = RwSignal::new(false);
+    let pinned_owner_key = Memo::new(move |_| {
+        runtime.get_value().revision().get();
+        let viewer = runtime
+            .get_value()
+            .session()
+            .map_or_else(String::new, |session| {
+                format!("{}::{}", session.host, session.account_id)
+            });
+        format!("{viewer}::{}", page_id_key.get_value())
+    });
+    let pinned_requested_for = RwSignal::new(None::<String>);
     let filtered_page = Memo::new(move |_| {
         let query = post_query.get();
         if query.is_default() || !server_queries {
@@ -128,7 +138,7 @@ pub fn AccountScreen(
     });
     let statuses_filtered = Signal::derive(move || posts_view.get().items);
     let pinned_statuses_view = Signal::derive(move || {
-        if matches!(tab.get(), Tab::Posts) {
+        if matches!(tab.get(), Tab::Posts) && post_query.get().is_default() {
             pinned_statuses.get()
         } else {
             Vec::new()
@@ -153,10 +163,11 @@ pub fn AccountScreen(
     let posts_pending = RwSignal::new(false);
 
     let load_pinned = Callback::new(move |()| {
-        if pinned_requested.get_untracked() {
+        let owner = pinned_owner_key.get_untracked();
+        if pinned_requested_for.get_untracked().as_deref() == Some(owner.as_str()) {
             return;
         }
-        pinned_requested.set(true);
+        pinned_requested_for.set(Some(owner));
         let key = nodus_state::page::PageKind::AccountStatuses(
             page_id_key.get_value(),
             super::post_controls::ProfilePostQuery::pinned(),
@@ -166,12 +177,15 @@ pub fn AccountScreen(
     });
 
     // Pinned posts live in their own page key and are loaded only when the Posts tab is
-    // on show and no seeded page already answers (SSR paint or SDK store).
+    // on show with default filters and no seeded page already answers for the active viewer.
     Effect::new(move |_| {
-        if !matches!(tab.get(), Tab::Posts) {
+        let owner = pinned_owner_key.get();
+        if !matches!(tab.get(), Tab::Posts) || !post_query.get().is_default() {
             return;
         }
-        if pinned_page.get().is_some() || pinned_requested.get_untracked() {
+        if pinned_page.get().is_some()
+            || pinned_requested_for.get_untracked().as_deref() == Some(owner.as_str())
+        {
             return;
         }
         load_pinned.run(());

@@ -30,6 +30,10 @@ pub fn NotificationCard(
     let avatar = crate::picture::avatar(&who.avatar);
     let still = crate::picture::avatar_still(&who.avatar);
     let avatar_blurhash = who.avatar_blurhash.clone();
+    let decorations_below = who.avatar_decorations.clone();
+    let decorations_above = decorations_below.clone();
+    let is_cat = who.is_cat;
+    let online_status = who.online_status.clone();
     let body = StoredValue::new(body);
     let extra = StoredValue::new(extra);
 
@@ -37,8 +41,10 @@ pub fn NotificationCard(
         <li class="card border border-base-300 bg-base-100 shadow-sm">
             <div class="card-body gap-2 p-4">
                 <div class="flex items-center gap-2">
-                    <a class="avatar" href=profile.clone()>
-                        <div class="h-8 w-8 shrink-0 overflow-hidden rounded-full bg-base-300">
+                    <a class="avatar relative overflow-visible" href=profile.clone()>
+                        <crate::picture::CatEars is_cat=is_cat/>
+                        <crate::picture::AvatarDecorations decorations=decorations_below below=true/>
+                        <div class="relative z-0 h-8 w-8 shrink-0 overflow-hidden rounded-full bg-base-300">
                             <crate::picture::Picture
                                 src=avatar
                                 still=still
@@ -48,6 +54,8 @@ pub fn NotificationCard(
                                 class="h-8 w-8 object-cover"
                             />
                         </div>
+                        <crate::picture::AvatarDecorations decorations=decorations_above below=false/>
+                        <crate::picture::OnlineIndicator status=online_status/>
                     </a>
                     <div class="min-w-0 flex-1 flex flex-wrap items-center gap-x-1 text-sm">
                         <a class="font-semibold hover:underline" href=profile>
@@ -120,6 +128,7 @@ mod tests {
                         name: "18+".to_owned(),
                         color: None,
                         icon_url: None,
+                        icon_blurhash: None,
                         description: "Adults only".to_owned(),
                         badge: true,
                     },
@@ -127,10 +136,16 @@ mod tests {
                         name: "<b>Host</b>".to_owned(),
                         color: None,
                         icon_url: None,
+                        icon_blurhash: None,
                         description: String::new(),
                         badge: true,
                     },
                 ],
+                avatar_decorations: Vec::new(),
+                is_cat: false,
+                online_status: None,
+                followers_visibility: None,
+                following_visibility: None,
             },
             status: None,
         };

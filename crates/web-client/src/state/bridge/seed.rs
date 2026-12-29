@@ -9,7 +9,8 @@
 //! static deployment, a reload of a client-side route) simply starts cold, as before.
 
 use nodus_client_core::model::{
-    Account, Context, List, ProfilePostQuery, Relationship, SearchResults, Status,
+    Account, Context, List, ProfilePostFilter, ProfilePostQuery, ProfilePostSort, Relationship,
+    SearchResults, Status,
 };
 use nodus_client_sdk::page::{PageItems, PageKind};
 use nodus_client_sdk::{Command, Timeline};
@@ -82,6 +83,9 @@ struct Island {
     /// Route handle or id segment for `public_account` islands.
     #[serde(default)]
     segment: Option<String>,
+    /// Active profile tab when the island carries an `account` or `public_account` page.
+    #[serde(default)]
+    tab: Option<String>,
 }
 
 /// The page the island carries, when it is one of the lists a screen reads from the store.
@@ -449,6 +453,7 @@ fn adopt(mut island: Island) {
             nodus_ui::html::sanitize_account(&mut account);
             let host = island.host.unwrap_or_default();
             let segment = island.segment.unwrap_or_else(|| account.id.clone());
+            let is_media = island.tab.as_deref() == Some("media");
             for status in &mut island.statuses {
                 nodus_ui::html::sanitize_status(status);
             }
@@ -458,13 +463,23 @@ fn adopt(mut island: Island) {
                 }
             }
             let pinned_statuses = island.pinned_statuses.take();
+            if is_media && !host.trim().is_empty() {
+                for status in &island.statuses {
+                    crate::state::runtime::seed_public_status(&host, None, status);
+                }
+            }
             crate::state::runtime::seed_public_account(
                 &host,
                 &segment,
                 account.clone(),
-                island.statuses.clone(),
+                if is_media {
+                    None
+                } else {
+                    Some(island.statuses.clone())
+                },
                 pinned_statuses.clone(),
             );
+            let account_id = account.id.clone();
             with_sdk(|sdk| {
                 sdk.dispatch(Command::AccountsUpserted {
                     accounts: vec![account],
@@ -474,8 +489,12 @@ fn adopt(mut island: Island) {
                         statuses: island.statuses,
                     });
                 }
-                if let Some(pinned) = pinned_statuses.filter(|pinned| !pinned.is_empty()) {
-                    sdk.dispatch(Command::StatusesUpserted { statuses: pinned });
+                if let Some(pinned) = pinned_statuses {
+                    sdk.adopt_items(
+                        PageKind::AccountStatuses(account_id, ProfilePostQuery::pinned()),
+                        PageItems::Statuses(pinned),
+                        None,
+                    );
                 }
             });
         }
@@ -485,6 +504,7 @@ fn adopt(mut island: Island) {
         if let Some(mut account) = island.account.take() {
             nodus_ui::html::sanitize_account(&mut account);
             let id = account.id.clone();
+            let is_media = island.tab.as_deref() == Some("media");
             for status in &mut island.statuses {
                 nodus_ui::html::sanitize_status(status);
             }
@@ -499,12 +519,27 @@ fn adopt(mut island: Island) {
                 sdk.dispatch(Command::AccountsUpserted {
                     accounts: vec![account],
                 });
-                sdk.adopt_page(
-                    Timeline::Account(id.clone()),
-                    None,
-                    island.statuses,
-                    island.cursor,
-                );
+                if is_media {
+                    sdk.adopt_items(
+                        PageKind::AccountStatuses(
+                            id.clone(),
+                            ProfilePostQuery {
+                                filter: ProfilePostFilter::MediaOnly,
+                                sort: ProfilePostSort::Newest,
+                                pinned: false,
+                            },
+                        ),
+                        PageItems::Statuses(island.statuses),
+                        island.cursor,
+                    );
+                } else {
+                    sdk.adopt_page(
+                        Timeline::Account(id.clone()),
+                        None,
+                        island.statuses,
+                        island.cursor,
+                    );
+                }
                 if let Some(pinned) = pinned_statuses {
                     sdk.adopt_items(
                         PageKind::AccountStatuses(id, ProfilePostQuery::pinned()),

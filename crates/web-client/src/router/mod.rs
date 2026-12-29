@@ -10,6 +10,7 @@
 //! serving `index.html` for every URL will produce anyway.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 use leptos::ev::MouseEvent;
 use leptos::prelude::*;
@@ -40,6 +41,66 @@ thread_local! {
     static POPSTATE: RefCell<Option<WindowListenerHandle>> = const { RefCell::new(None) };
     /// The delegated link listener, kept alive for the life of the page.
     static LINKS: RefCell<Option<LinkHandler>> = const { RefCell::new(None) };
+    /// The passive scroll listener, kept alive for the life of the page.
+    static SCROLL_LISTENER: RefCell<Option<WindowListenerHandle>> = const { RefCell::new(None) };
+    /// The most recently active URL, used to associate scroll offsets before navigation/popstate.
+    static LAST_URL: RefCell<String> = const { RefCell::new(String::new()) };
+    /// Saved vertical scroll offsets per URL for Back/Forward restoration (capped at 128).
+    static SCROLL_POSITIONS: RefCell<HashMap<String, f64>> = RefCell::new(HashMap::new());
+}
+
+const MAX_SAVED_SCROLL_POSITIONS: usize = 128;
+
+fn save_scroll_for_current() {
+    let url = LAST_URL.with_borrow(|s| s.clone());
+    if url.is_empty() {
+        return;
+    }
+    if let Some(window) = web_sys::window() {
+        if let Ok(y) = window.scroll_y() {
+            SCROLL_POSITIONS.with_borrow_mut(|map| {
+                if map.len() >= MAX_SAVED_SCROLL_POSITIONS && !map.contains_key(&url) {
+                    if let Some(key) = map.keys().next().cloned() {
+                        map.remove(&key);
+                    }
+                }
+                map.insert(url, y.max(0.0));
+            });
+        }
+    }
+}
+
+fn restore_scroll_for(url: &str) {
+    let target_y = SCROLL_POSITIONS
+        .with_borrow(|map| map.get(url).copied())
+        .unwrap_or(0.0);
+    if target_y <= 0.0 {
+        return;
+    }
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let attempt = move |allow_retry: bool| {
+        if let Some(window) = web_sys::window() {
+            window.scroll_to_with_x_and_y(0.0, target_y);
+            if allow_retry {
+                let needs_retry = window
+                    .document()
+                    .and_then(|doc| doc.document_element())
+                    .zip(window.inner_height().ok().and_then(|v| v.as_f64()))
+                    .is_some_and(|(el, vh)| f64::from(el.scroll_height()) < target_y + vh);
+                if needs_retry {
+                    request_animation_frame(move || {
+                        if let Some(w) = web_sys::window() {
+                            w.scroll_to_with_x_and_y(0.0, target_y);
+                        }
+                    });
+                }
+            }
+        }
+    };
+    let _ = window;
+    request_animation_frame(move || attempt(true));
 }
 
 /// The current route, initialised from `window.location.pathname`.
@@ -56,13 +117,32 @@ pub fn install() {
             *slot = Some(RwSignal::new(0));
         }
     });
+    if let Some(window) = web_sys::window() {
+        if let Ok(history) = window.history() {
+            let _ = js_sys::Reflect::set(&history, &"scrollRestoration".into(), &"manual".into());
+        }
+    }
+    if let Some(url) = current_url() {
+        LAST_URL.with_borrow_mut(|slot| *slot = url);
+    }
+    SCROLL_LISTENER.with_borrow_mut(|slot| {
+        if slot.is_some() {
+            return;
+        }
+        *slot = Some(window_event_listener_untyped("scroll", |_| {
+            save_scroll_for_current();
+        }));
+    });
     POPSTATE.with_borrow_mut(|slot| {
         if slot.is_some() {
             return;
         }
         *slot = Some(window_event_listener_untyped("popstate", |_| {
             NAV_SEQ.with(|seq| seq.set(seq.get().wrapping_add(1)));
+            let url = current_url().unwrap_or_else(current_pathname);
+            LAST_URL.with_borrow_mut(|slot| slot.clone_from(&url));
             route().set(Route::from_path(&current_pathname()));
+            restore_scroll_for(&url);
             if location_hash_is(REPLY_HASH) {
                 reply_intent().update(|count| *count += 1);
             }
@@ -236,6 +316,7 @@ fn reply_intent() -> RwSignal<u64> {
 
 fn commit_navigate(to: Route, url: &str) {
     let current = route();
+    save_scroll_for_current();
     if let Some(window) = web_sys::window() {
         if let Ok(history) = window.history() {
             let _ = history.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(url));
@@ -244,6 +325,8 @@ fn commit_navigate(to: Route, url: &str) {
         // halfway down a page they had not seen yet.
         window.scroll_to_with_x_and_y(0.0, 0.0);
     }
+    LAST_URL.with_borrow_mut(|slot| slot.clear());
+    LAST_URL.with_borrow_mut(|slot| slot.push_str(url));
     current.set(to);
     crate::ui::toast::dismiss();
     crate::state::epoch::bump();

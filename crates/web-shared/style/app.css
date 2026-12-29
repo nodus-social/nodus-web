@@ -87,8 +87,24 @@ html {
 .mfm-blur { display: inline-block; filter: blur(0.08em); }
 .mfm-font { display: inline; }
 
+@keyframes nodus-ear-wiggle-left {
+  0%, 100% { transform: rotate(37.5deg) skew(30deg); }
+  50% { transform: rotate(31deg) skew(30deg); }
+}
+@keyframes nodus-ear-wiggle-right {
+  0%, 100% { transform: rotate(-37.5deg) skew(-30deg); }
+  50% { transform: rotate(-31deg) skew(-30deg); }
+}
+.avatar:hover .nodus-cat-ear-left {
+  animation: nodus-ear-wiggle-left 1s infinite;
+}
+.avatar:hover .nodus-cat-ear-right {
+  animation: nodus-ear-wiggle-right 1s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .mfm-spin, .mfm-shake, .mfm-jelly, .mfm-jump, .mfm-bounce, .mfm-tada, .mfm-rainbow {
+  .mfm-spin, .mfm-shake, .mfm-jelly, .mfm-jump, .mfm-bounce, .mfm-tada, .mfm-rainbow,
+  .avatar:hover .nodus-cat-ear-left, .avatar:hover .nodus-cat-ear-right {
     animation: none;
   }
 }

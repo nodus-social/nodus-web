@@ -51,6 +51,11 @@ fn account(acct: &str, display_name: &str, emojis: Vec<CustomEmoji>) -> Account 
         moved_to: None,
         emojis,
         roles: Vec::new(),
+        avatar_decorations: Vec::new(),
+        is_cat: false,
+        online_status: None,
+        followers_visibility: None,
+        following_visibility: None,
     }
 }
 
@@ -237,6 +242,7 @@ fn a_quote_author_line_shows_badge_roles_escaped() {
             name: "18+".to_owned(),
             color: None,
             icon_url: None,
+            icon_blurhash: None,
             description: "Adults only".to_owned(),
             badge: true,
         },
@@ -244,6 +250,7 @@ fn a_quote_author_line_shows_badge_roles_escaped() {
             name: "<b>Host</b>".to_owned(),
             color: None,
             icon_url: None,
+            icon_blurhash: None,
             description: String::new(),
             badge: true,
         },

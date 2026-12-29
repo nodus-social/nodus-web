@@ -51,6 +51,12 @@ pub(super) const fn row(surface: Surface) -> Row {
             "Libraries",
             "This instance does not keep libraries.",
         ),
+        Surface::Groups => (
+            Feature::Groups,
+            "groups",
+            "Groups",
+            "This instance does not serve groups.",
+        ),
         Surface::Filters => (
             Feature::Filters,
             "filters",

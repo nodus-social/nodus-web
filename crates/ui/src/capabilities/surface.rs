@@ -5,7 +5,7 @@
 //! rather than in it so the mapping can grow a surface without the gate changing, and the
 //! prose a reader sees when a door is missing stays next to the row that decides it.
 //!
-//! Two kinds of row live here. The first fifteen are the areas a rail draws a door for. The
+//! Two kinds of row live here. The first sixteen are the areas a rail draws a door for. The
 //! rest are the pages inside the two staff areas: an instrument that serves `admin` may still
 //! not serve one of its screens, and the operator's rule is to omit that screen rather than
 //! the whole area. A page row is what lets one door stay while one tab goes.
@@ -37,6 +37,8 @@ pub enum Surface {
     Lists,
     /// The account's own ordered shelves of its posts.
     Libraries,
+    /// Public and private groups with members, posts and channels.
+    Groups,
     /// Filters over the reader's timeline.
     Filters,
     /// Saved posts.
@@ -165,6 +167,7 @@ impl Surface {
             "moderation" => Some(Self::Moderation),
             "lists" => Some(Self::Lists),
             "libraries" => Some(Self::Libraries),
+            "groups" => Some(Self::Groups),
             "filters" => Some(Self::Filters),
             "scheduled" => Some(Self::Scheduled),
             "notifications" => Some(Self::Notifications),
@@ -211,6 +214,7 @@ const ALL: &[Surface] = &[
     Surface::Moderation,
     Surface::Lists,
     Surface::Libraries,
+    Surface::Groups,
     Surface::Filters,
     Surface::Bookmarks,
     Surface::Favourites,

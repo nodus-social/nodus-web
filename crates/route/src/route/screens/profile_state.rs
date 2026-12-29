@@ -42,6 +42,11 @@ pub(super) fn rough_account(
         fields: Vec::new(),
         emojis: Vec::new(),
         roles: Vec::new(),
+        avatar_decorations: Vec::new(),
+        is_cat: false,
+        online_status: None,
+        followers_visibility: None,
+        following_visibility: None,
     }
 }
 

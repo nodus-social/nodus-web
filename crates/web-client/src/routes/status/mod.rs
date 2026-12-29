@@ -35,6 +35,10 @@ pub(crate) fn mark_hydrated() {
     HYDRATED.with(|hydrated| hydrated.set(true));
 }
 
+pub(super) fn is_hydrated() -> bool {
+    HYDRATED.with(std::cell::Cell::get)
+}
+
 /// Whether the thread route has this status open.
 ///
 /// The card for the post the page is already showing must not advertise opening it again.

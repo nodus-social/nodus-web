@@ -161,6 +161,7 @@ mod tests {
                     name: "18+".to_owned(),
                     color: None,
                     icon_url: None,
+                    icon_blurhash: None,
                     description: "Adults only".to_owned(),
                     badge: true,
                 },
@@ -168,10 +169,16 @@ mod tests {
                     name: "<b>Host</b>".to_owned(),
                     color: None,
                     icon_url: None,
+                    icon_blurhash: None,
                     description: String::new(),
                     badge: true,
                 },
             ],
+            avatar_decorations: Vec::new(),
+            is_cat: false,
+            online_status: None,
+            followers_visibility: None,
+            following_visibility: None,
         };
         let html = Owner::new().with(|| {
             RequestBanner(RequestBannerProps {

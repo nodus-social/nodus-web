@@ -70,15 +70,19 @@ pub fn ConversationRow(
 ) -> impl IntoView {
     let names = participants(&conversation);
     let unread = conversation.unread;
+    let href = conversation
+        .last_status
+        .as_ref()
+        .map_or_else(|| "#".to_owned(), |status| format!("/status/{}", status.id));
     let target = StoredValue::new(conversation.id.clone());
 
     view! {
         <li class="flex items-start gap-3 p-3">
-            // The address is a placeholder: a conversation is not a route yet, so the press
-            // is the whole interaction and the browser's default is cancelled when it runs.
+            // Links to the newest status when the conversation has one; otherwise keeps a
+            // placeholder `#` and lets the handler mark it read without navigating.
             <a
                 class="min-w-0 flex-1"
-                href="#"
+                href=href
                 on:click=move |event| open_conversation(&event, target, on_open)
             >
                 <p class="flex items-center gap-2 text-sm font-medium">
@@ -128,5 +132,64 @@ fn open_conversation(
         #[cfg(target_arch = "wasm32")]
         event.prevent_default();
         on_open.run(id.get_value());
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use leptos::prelude::{Owner, RenderHtml as _};
+    use nodus_client_core::model::Conversation;
+
+    use super::{ConversationRow, ConversationRowProps};
+
+    fn conversation_json(last_status: &str) -> Conversation {
+        let json = format!(
+            r#"{{
+                "id": "conv-1", "unread": true,
+                "accounts": [{{"id": "2", "username": "ash", "acct": "ash", "display_name": "Ash",
+                              "url": "https://stub/@ash", "note": "", "avatar": "", "header": "",
+                              "followers_count": 0, "following_count": 0, "statuses_count": 0,
+                              "created_at": "2026-01-01T00:00:00Z", "emojis": []}}],
+                "last_status": {last_status}
+            }}"#
+        );
+        serde_json::from_str(&json).expect("valid conversation fixture")
+    }
+
+    fn render(conversation: Conversation) -> String {
+        Owner::new().with(|| {
+            ConversationRow(ConversationRowProps {
+                conversation,
+                age: "2m".to_owned(),
+                muted: false,
+                on_open: None,
+                on_read: None,
+                after: None,
+                status: None,
+            })
+            .to_html()
+        })
+    }
+
+    #[test]
+    fn conversation_row_links_to_last_status_when_present() {
+        let last = r#"{"id": "status-9", "content": "<p>hi</p>", "created_at": "2026-01-01T00:00:00Z",
+                       "account": {"id": "2", "username": "ash", "acct": "ash", "display_name": "Ash",
+                                   "url": "https://stub/@ash", "note": "", "avatar": "", "header": "",
+                                   "followers_count": 0, "following_count": 0, "statuses_count": 0,
+                                   "created_at": "2026-01-01T00:00:00Z", "emojis": []},
+                       "reblog": null, "media_attachments": [], "mentions": [], "tags": [],
+                       "favourites_count": 0, "reblogs_count": 0, "replies_count": 0,
+                       "favourited": false, "reblogged": false, "bookmarked": false,
+                       "sensitive": false, "spoiler_text": "", "visibility": "direct",
+                       "edited_at": null, "pinned": null, "poll": null, "emojis": []}"#;
+        let html = render(conversation_json(last));
+        assert!(html.contains(r#"href="/status/status-9""#), "{html}");
+    }
+
+    #[test]
+    fn conversation_row_uses_hash_when_last_status_is_missing() {
+        let html = render(conversation_json("null"));
+        assert!(html.contains(r##"href="#""##), "{html}");
     }
 }

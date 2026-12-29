@@ -1,9 +1,11 @@
 //! What the account says about itself: display name, bio, profile picture and banner.
 
 mod card;
+mod social;
 mod tags;
 
 pub(crate) use card::ProfileCard;
+pub(crate) use social::SocialProfileCard;
 pub(crate) use tags::ProfileTagsCard;
 
 use std::sync::Arc;

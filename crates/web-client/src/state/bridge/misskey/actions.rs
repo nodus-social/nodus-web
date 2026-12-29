@@ -72,7 +72,11 @@ impl<T: Transport> StatusActions for MisskeyBridge<T> {
         core::future::ready(unsupported("voting"))
     }
 
-    fn attend(&self, _id: &str, _attendance: Attendance) -> impl Future<Output = Result<Status>> {
+    fn attend(
+        &self,
+        _id: &str,
+        _attendance: Option<Attendance>,
+    ) -> impl Future<Output = Result<Status>> {
         core::future::ready(unsupported("event attendance"))
     }
 

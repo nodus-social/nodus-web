@@ -14,6 +14,7 @@ pub mod libraries;
 #[cfg(feature = "admin")]
 pub mod moderation;
 pub mod notifications;
+pub mod remote_timeline;
 pub mod settings;
 pub mod sign_in;
 pub mod status;

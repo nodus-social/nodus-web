@@ -352,11 +352,13 @@ pub mod pages;
 mod posts;
 pub mod profile;
 pub mod push;
+pub mod remote_timeline;
 mod runtime;
 pub mod seed;
 pub mod session;
 pub mod settings;
 pub mod sidebar;
+pub mod social;
 pub mod stream;
 pub mod style;
 pub mod timeline;
@@ -987,6 +989,18 @@ pub fn admin_transport() -> Option<BrowserInstance> {
     let token = admin_token::load(&endpoint.host, &account)?;
     let instance = instance_for(&endpoint).ok()?;
     Some(BrowserInstance::new(&instance, &token))
+}
+
+/// The stored admin grant token for the signed-in account, when one was kept.
+pub(crate) fn current_admin_token() -> Option<String> {
+    let (host, account) = admin_scope()?;
+    let endpoint = oauth::normalise_host(&host).ok()?;
+    admin_token::load(&endpoint.host, &account)
+}
+
+/// The active account's id on its instance, when signed in.
+pub(crate) fn current_account_id() -> Option<String> {
+    handle().and_then(|sdk| sdk.state().session.get().map(|session| session.account_id))
 }
 
 /// The instance the active session was signed in on, when there is one.

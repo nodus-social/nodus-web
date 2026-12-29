@@ -68,7 +68,12 @@ pub fn ReactionRow(
 ) -> impl IntoView {
     // Taken apart rather than read through the struct: the row draws the tally and never
     // keeps it, so the parts belong to the row now.
-    let ReactionTally { entries, mine, .. } = tally;
+    let ReactionTally {
+        mut entries, mine, ..
+    } = tally;
+    super::forwarded::sort_reactions(&mut entries, mine.as_deref());
+    let total = entries.len();
+    let expanded = RwSignal::new(false);
     // Reaction keys name the emoji's host (`:name@host:`) while the account/status emoji
     // list may carry the shortcode bare. Aliasing each key's token to the declared picture
     // lets the chip draw the image instead of the literal key.
@@ -117,18 +122,72 @@ pub fn ReactionRow(
         })
         .collect();
     let origin_host = (!emoji_host.is_empty()).then_some(emoji_host.as_str());
-    let chips: Vec<AnyView> = entries
-        .iter()
-        .map(|(key, count)| {
-            let mine = mine.as_deref() == Some(key);
-            let glyph = StoredValue::new(super::forwarded::reaction_glyph(
-                key,
-                &declared,
-                origin_host,
-            ));
-            chip(key, *count, mine, on_react, on_unreact, glyph)
-        })
-        .collect();
+    let entries = StoredValue::new(entries);
+    let mine = StoredValue::new(mine);
+    let declared_stored = StoredValue::new(declared.clone());
+    let origin_host_stored = StoredValue::new(origin_host.map(str::to_owned));
+    let chips_view = move || {
+        let is_expanded = expanded.get();
+        let limit = if is_expanded || total <= super::forwarded::DEFAULT_VISIBLE_REACTIONS {
+            total
+        } else {
+            super::forwarded::DEFAULT_VISIBLE_REACTIONS
+        };
+        let hidden = total.saturating_sub(limit);
+        let chips = entries.with_value(|list| {
+            mine.with_value(|mine_key| {
+                declared_stored.with_value(|declared_list| {
+                    origin_host_stored.with_value(|host| {
+                        list.iter()
+                            .take(limit)
+                            .map(|(key, count)| {
+                                let is_mine = mine_key.as_deref() == Some(key.as_str());
+                                let glyph = StoredValue::new(super::forwarded::reaction_glyph(
+                                    key,
+                                    declared_list,
+                                    host.as_deref(),
+                                ));
+                                chip(key, *count, is_mine, on_react, on_unreact, glyph)
+                            })
+                            .collect::<Vec<AnyView>>()
+                    })
+                })
+            })
+        });
+        let toggle = (total > super::forwarded::DEFAULT_VISIBLE_REACTIONS).then(|| {
+            if is_expanded {
+                view! {
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-xs h-8 min-h-8 px-2 text-xs opacity-70"
+                        data-reaction-collapse=""
+                        aria-label="Show fewer reactions"
+                        on:click=move |_| expanded.set(false)
+                    >
+                        "Show less"
+                    </button>
+                }
+                .into_any()
+            } else {
+                view! {
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-xs h-8 min-h-8 px-2 text-xs tabular-nums opacity-70"
+                        data-reaction-expand=""
+                        aria-label=format!("Show all {total} reactions")
+                        on:click=move |_| expanded.set(true)
+                    >
+                        {format!("+{hidden}")}
+                    </button>
+                }
+                .into_any()
+            }
+        });
+        view! {
+            {chips}
+            {toggle}
+        }
+    };
     let picker_slot = picker.is_some();
     let picker = StoredValue::new(picker);
     let palette = if picker_slot {
@@ -192,7 +251,7 @@ pub fn ReactionRow(
     };
     view! {
         <div class="flex w-full flex-wrap items-center gap-1">
-            {chips}
+            {chips_view}
             {picker.with_value(|picker| picker.as_ref().map(|picker| picker()))}
             {palette}
             {note.map(|note| view! { <span class="text-xs opacity-60">{note}</span> })}
@@ -387,5 +446,36 @@ mod tests {
         );
         assert!(!rendered.contains("Add a reaction"), "{rendered}");
         assert!(!rendered.contains("Remove your reaction"), "{rendered}");
+    }
+
+    #[test]
+    fn reaction_row_caps_at_ten_and_keeps_viewer_reaction_visible() {
+        let mut entries: Vec<(String, u64)> = (1..=13)
+            .map(|count| (format!(":e{count}:"), count))
+            .collect();
+        entries.push(("❤️".to_owned(), 1));
+        let rendered = Owner::new().with(|| {
+            ReactionRow(ReactionRowProps {
+                emojis: Vec::new(),
+                emoji_host: String::new(),
+                picker: None,
+                tally: ReactionTally {
+                    entries,
+                    mine: Some("❤️".to_owned()),
+                    reacted: true,
+                },
+                on_react: Some(Callback::new(|_: String| ())),
+                on_unreact: Some(Callback::new(|(): ()| ())),
+                note: None,
+            })
+            .to_html()
+        });
+        assert!(rendered.contains("data-reaction-expand=\"\""), "{rendered}");
+        assert!(rendered.contains("+4"), "{rendered}");
+        assert!(
+            rendered.contains("Remove your reaction"),
+            "viewer's own reaction must stay visible: {rendered}"
+        );
+        assert!(rendered.contains(":e13:"), "{rendered}");
     }
 }

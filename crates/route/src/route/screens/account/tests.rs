@@ -43,6 +43,11 @@ fn profile_account(fields: Vec<SdkField>, statuses_count: u64) -> Account {
         moved_to: None,
         emojis: Vec::new(),
         roles: Vec::new(),
+        avatar_decorations: Vec::new(),
+        is_cat: false,
+        online_status: None,
+        followers_visibility: None,
+        following_visibility: None,
     }
 }
 

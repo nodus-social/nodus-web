@@ -328,6 +328,13 @@ pub async fn bookmark(id: &str, on: bool) -> Result<Status, String> {
 
 /// Pins or unpins a status on the author's profile.
 pub async fn pin(id: &str, on: bool) -> Result<Status, String> {
+    if let Some(bridge) = misskey_bridge().await {
+        return if on {
+            call(bridge.pin(id)).await
+        } else {
+            call(bridge.unpin(id)).await
+        };
+    }
     let transport = transport()?;
     if on {
         call(transport.pin(id)).await
@@ -542,8 +549,11 @@ pub async fn vote(poll_id: &str, choices: &[usize]) -> Result<Poll, String> {
     call(transport()?.vote(poll_id, choices)).await
 }
 
-/// Records the viewer's attendance answer and returns the updated status.
-pub async fn attend(id: &str, attendance: Attendance) -> Result<Status, String> {
+/// Records or clears the viewer's attendance answer and returns the updated status.
+pub async fn attend(id: &str, attendance: Option<Attendance>) -> Result<Status, String> {
+    if let Some(bridge) = misskey_bridge().await {
+        return call(bridge.attend(id, attendance)).await;
+    }
     call(transport()?.attend(id, attendance)).await
 }
 

@@ -53,7 +53,7 @@ use migration::MigrationCard;
 use moderation::ModerationLinks;
 use people::{SettingsPeople, Which};
 use preferences::PreferencesCard;
-use profile::ProfileCard;
+use profile::{ProfileCard, SocialProfileCard};
 use sensitive::SensitiveCard;
 use session::SessionCard;
 use sessions::SessionsCard;
@@ -97,6 +97,7 @@ pub fn SettingsBody(section: SettingsSection) -> impl IntoView {
 
             <Show when=move || section == SettingsSection::Profile>
                 <ProfileCard/>
+                <SocialProfileCard/>
                 <ClockCard/>
                 <SensitiveCard/>
             </Show>
@@ -106,6 +107,7 @@ pub fn SettingsBody(section: SettingsSection) -> impl IntoView {
                     "Appearance preferences here stay in this browser; they are not saved to your account."
                 </Note>
                 <LayoutEditorCard/>
+                <feeds::RemoteFeedsCard/>
                 <TranslationCard/>
             </Show>
 

@@ -471,14 +471,52 @@ async fn sign_in(
 }
 
 async fn sign_out(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
-    if let Some(id) = cookie_of(&headers) {
-        app.sessions.remove(&id);
+    if let Some(session) = cookie_of(&headers).and_then(|id| app.sessions.remove(&id)) {
+        if let Ok(http) = validate::shared_public_http_client() {
+            tokio::spawn(revoke_session_token(http, session));
+        }
     }
     let mut response = StatusCode::NO_CONTENT.into_response();
     if let Ok(value) = cleared_cookie().parse() {
         response.headers_mut().insert(header::SET_COOKIE, value);
     }
     response
+}
+
+/// Best-effort server-side revocation of a removed session's token.
+///
+/// Uses the same instance URL validation and SSRF-hardened HTTP client as sign-in, with
+/// a short timeout so an unresponsive remote host never lingers.
+async fn revoke_session_token(http: reqwest::Client, session: Session) {
+    if session.token.trim().is_empty() {
+        return;
+    }
+    let Ok(instance) = nodus_client_core::Instance::parse(&session.host) else {
+        return;
+    };
+    if validate::validate_instance_url(&instance.base).is_err() {
+        return;
+    }
+    let base = instance.base.as_str().trim_end_matches('/');
+    let timeout = std::time::Duration::from_secs(3);
+    let request = match session.protocol {
+        protocol::Protocol::Misskey => http
+            .post(format!("{base}/api/i/revoke-token"))
+            .timeout(timeout)
+            .json(&json!({ "i": session.token, "token": session.token })),
+        protocol::Protocol::Mastodon | protocol::Protocol::Nodus => {
+            let body = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("token", session.token.as_str())
+                .finish();
+            http.post(format!("{base}/oauth/revoke"))
+                .timeout(timeout)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(body)
+        }
+    };
+    if let Err(error) = request.send().await {
+        tracing::debug!(%error, host = %session.host, "best-effort token revocation failed");
+    }
 }
 
 async fn whoami(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
@@ -598,10 +636,11 @@ async fn public_thread_with_agent(
         None
     };
     let assets = app.bundle();
+    let web_host = document::instance_host();
     if translation.is_some() {
         return Some(pages::render_public_thread_with_options(
             &assets,
-            None,
+            web_host.as_deref(),
             &host,
             &id,
             status,
@@ -612,7 +651,12 @@ async fn public_thread_with_agent(
     }
     if explicit {
         return Some(pages::render_public_thread_explicit(
-            &assets, None, &host, &id, status, context,
+            &assets,
+            web_host.as_deref(),
+            &host,
+            &id,
+            status,
+            context,
         ));
     }
     Some(pages::render_public_thread(
@@ -622,20 +666,29 @@ async fn public_thread_with_agent(
 
 /// Translate a public post for a Discord link preview when translation is configured.
 ///
-/// The target is English; a post already detected as English, or one with no text, needs
-/// no translation block. Any provider error simply omits the translation and keeps the
-/// original preview.
+/// The target is English; a post already declared or detected as English, or one with no
+/// text, needs no translation block. Any provider error simply omits the translation and
+/// keeps the original preview.
 async fn discord_preview_translation(
     status: &nodus_client_core::model::Status,
 ) -> Option<pages::DiscordTranslation> {
     if !crate::translate::configured() || status.content.trim().is_empty() {
         return None;
     }
-    let spoiler =
-        (!status.spoiler_text.trim().is_empty()).then(|| status.spoiler_text.trim().to_owned());
+    if let Some(lang) = status.language.as_deref() {
+        let primary = lang
+            .trim()
+            .split(['-', '_'])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if primary == "en" {
+            return None;
+        }
+    }
     let response = crate::translate::translate_preview(
         &status.content,
-        spoiler.as_deref(),
+        None,
         status.language.as_deref(),
         "en",
     )
@@ -779,35 +832,40 @@ async fn read_account_direct(
         } else {
             format!("{segment}@{host}")
         };
-        let page = if by_id {
-            client.profile_page(segment, PAGE, filter).await
-        } else {
-            client
-                .profile_page_by_handle(&reference, PAGE, filter)
-                .await
+        let page_fut = async {
+            if by_id {
+                client.profile_page(segment, PAGE, filter).await
+            } else {
+                client
+                    .profile_page_by_handle(&reference, PAGE, filter)
+                    .await
+            }
         };
+        let pinned_fut = async {
+            if tab == nodus_web::shared::router::ProfileTab::Posts {
+                let pinned = if by_id {
+                    client.profile_page_pinned(segment, PAGE).await
+                } else {
+                    client.profile_page_by_handle_pinned(&reference, PAGE).await
+                };
+                match pinned {
+                    Ok(page) => Some(page.statuses),
+                    Err(message) => {
+                        tracing::warn!(%message, %host, %segment, "public pinned posts could not be read");
+                        None
+                    }
+                }
+            } else {
+                None
+            }
+        };
+        let (page, pinned_statuses) = tokio::join!(page_fut, pinned_fut);
         let page = match page {
             Ok(page) => page,
             Err(message) => {
                 tracing::warn!(%message, %host, %segment, "public account page could not be read");
                 return None;
             }
-        };
-        let pinned_statuses = if tab == nodus_web::shared::router::ProfileTab::Posts {
-            let pinned = if by_id {
-                client.profile_page_pinned(segment, PAGE).await
-            } else {
-                client.profile_page_by_handle_pinned(&reference, PAGE).await
-            };
-            match pinned {
-                Ok(page) => Some(page.statuses),
-                Err(message) => {
-                    tracing::warn!(%message, %host, %segment, "public pinned posts could not be read");
-                    None
-                }
-            }
-        } else {
-            None
         };
         return Some(AccountRead {
             id: page.account.id.clone(),
@@ -823,30 +881,36 @@ async fn read_account_direct(
             return None;
         }
     };
-    let account = match client.account(&id).await {
+    let (account, statuses, pinned_statuses) = tokio::join!(
+        client.account(&id),
+        client.account_statuses(&id, PAGE, filter),
+        async {
+            if tab == nodus_web::shared::router::ProfileTab::Posts {
+                match client.account_statuses_pinned(&id, PAGE).await {
+                    Ok((statuses, _)) => Some(statuses),
+                    Err(message) => {
+                        tracing::warn!(%message, %host, %id, "public pinned posts could not be read");
+                        None
+                    }
+                }
+            } else {
+                None
+            }
+        }
+    );
+    let account = match account {
         Ok(account) => account,
         Err(message) => {
             tracing::warn!(%message, %host, %id, "public account could not be read");
             return None;
         }
     };
-    let (statuses, _) = match client.account_statuses(&id, PAGE, filter).await {
+    let (statuses, _) = match statuses {
         Ok(page) => page,
         Err(message) => {
             tracing::warn!(%message, %host, %id, "public account posts could not be read");
             return None;
         }
-    };
-    let pinned_statuses = if tab == nodus_web::shared::router::ProfileTab::Posts {
-        match client.account_statuses_pinned(&id, PAGE).await {
-            Ok((statuses, _)) => Some(statuses),
-            Err(message) => {
-                tracing::warn!(%message, %host, %id, "public pinned posts could not be read");
-                None
-            }
-        }
-    } else {
-        None
     };
     Some(AccountRead {
         id,
@@ -908,46 +972,55 @@ async fn relayed_account(
     segment: &str,
     tab: nodus_web::shared::router::ProfileTab,
 ) -> Option<AccountRead> {
-    let account = relayed_json(
-        crate::public_api::account(
-            State(Arc::clone(app)),
-            HeaderMap::new(),
-            axum::extract::Path((host.to_owned(), segment.to_owned())),
-        )
-        .await,
-    )
-    .await?;
     let mut before = crate::public_api::Before::first();
     if tab == nodus_web::shared::router::ProfileTab::Media {
         before.only_media = Some(true);
     }
-    let statuses = relayed_json(
-        crate::public_api::account_statuses(
-            State(Arc::clone(app)),
-            HeaderMap::new(),
-            axum::extract::Path((host.to_owned(), segment.to_owned())),
-            axum::extract::Query(before),
+    let account_fut = async {
+        relayed_json(
+            crate::public_api::account(
+                State(Arc::clone(app)),
+                HeaderMap::new(),
+                axum::extract::Path((host.to_owned(), segment.to_owned())),
+            )
+            .await,
         )
-        .await,
-    )
-    .await?;
-    let pinned_statuses = if tab == nodus_web::shared::router::ProfileTab::Posts {
-        let mut pinned = crate::public_api::Before::first();
-        pinned.pinned = Some(true);
+        .await
+    };
+    let statuses_fut = async {
         relayed_json(
             crate::public_api::account_statuses(
                 State(Arc::clone(app)),
                 HeaderMap::new(),
                 axum::extract::Path((host.to_owned(), segment.to_owned())),
-                axum::extract::Query(pinned),
+                axum::extract::Query(before),
             )
             .await,
         )
         .await
-        .and_then(|value| serde_json::from_value(value).ok())
-    } else {
-        None
     };
+    let pinned_fut = async {
+        if tab == nodus_web::shared::router::ProfileTab::Posts {
+            let mut pinned = crate::public_api::Before::first();
+            pinned.pinned = Some(true);
+            relayed_json(
+                crate::public_api::account_statuses(
+                    State(Arc::clone(app)),
+                    HeaderMap::new(),
+                    axum::extract::Path((host.to_owned(), segment.to_owned())),
+                    axum::extract::Query(pinned),
+                )
+                .await,
+            )
+            .await
+            .and_then(|value| serde_json::from_value(value).ok())
+        } else {
+            None
+        }
+    };
+    let (account, statuses, pinned_statuses) = tokio::join!(account_fut, statuses_fut, pinned_fut);
+    let account = account?;
+    let statuses = statuses?;
     let account: nodus_client_core::model::Account = serde_json::from_value(account).ok()?;
     let statuses: Vec<nodus_client_core::model::Status> = serde_json::from_value(statuses).ok()?;
     Some(AccountRead {
@@ -1556,6 +1629,11 @@ mod tests {
                 moved_to: None,
                 emojis: Vec::new(),
                 roles: Vec::new(),
+                avatar_decorations: Vec::new(),
+                is_cat: false,
+                online_status: None,
+                followers_visibility: None,
+                following_visibility: None,
             },
             favourites_count: 0,
             reblogs_count: 0,
@@ -2297,5 +2375,58 @@ mod tests {
             .unwrap();
         assert!(!carol_html.contains("alice-1.png"));
         assert!(!carol_html.contains("bob-top.png"));
+    }
+
+    #[tokio::test]
+    async fn sign_out_removes_session_and_clears_cookie() {
+        let (base, app) = spawn_test_server_with_app().await;
+        let id = app.sessions.insert(Session {
+            host: "127.0.0.1".to_owned(),
+            token: "tok-signout".to_owned(),
+            account_id: "1".to_owned(),
+            acct: "alice@127.0.0.1".to_owned(),
+            protocol: protocol::Protocol::Mastodon,
+            display_name: String::new(),
+            avatar: String::new(),
+            admin: Some(false),
+            style: None,
+        });
+        assert!(app.sessions.get(&id).is_some());
+
+        let client = reqwest::Client::new();
+        let response = client
+            .delete(format!("{base}/api/session"))
+            .header("cookie", format!("{COOKIE}={id}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let set_cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        assert!(set_cookie.contains(&format!("{COOKIE}=")), "{set_cookie}");
+        assert!(set_cookie.contains("Max-Age=0"), "{set_cookie}");
+        assert!(app.sessions.get(&id).is_none());
+
+        // Also confirm `Sessions::remove` returns the removed session once.
+        let direct_id = app.sessions.insert(Session {
+            host: "example.test".to_owned(),
+            token: "tok-direct".to_owned(),
+            account_id: "2".to_owned(),
+            acct: "bob@example.test".to_owned(),
+            protocol: protocol::Protocol::Misskey,
+            display_name: String::new(),
+            avatar: String::new(),
+            admin: Some(false),
+            style: None,
+        });
+        let removed = app.sessions.remove(&direct_id);
+        assert_eq!(
+            removed.as_ref().map(|session| session.token.as_str()),
+            Some("tok-direct")
+        );
+        assert!(app.sessions.remove(&direct_id).is_none());
     }
 }

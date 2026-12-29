@@ -44,6 +44,10 @@ pub fn StatusHeader(
     let still = crate::picture::avatar_still(&status.account.avatar);
     let shape = crate::picture::avatar_box(status.account.avatar_shape());
     let blurhash = status.account.avatar_blurhash.clone();
+    let decorations_below = status.account.avatar_decorations.clone();
+    let decorations_above = decorations_below.clone();
+    let is_cat = status.account.is_cat;
+    let online_status = status.account.online_status.clone();
     let handle = display_handle(&status.account.acct);
     let pinned = status.pinned == Some(true);
     // The paths also live in stored values, because four click handlers read them: a
@@ -55,12 +59,14 @@ pub fn StatusHeader(
     view! {
         <header class="flex items-center gap-3">
             <a
-                class="avatar rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                class="avatar relative overflow-visible rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 aria-label=format!("View {}'s profile", name)
                 href=author_path.clone()
                 on:click=move |event| follow_click(&event, author, on_navigate)
             >
-                <div class="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-base-300">
+                <crate::picture::CatEars is_cat=is_cat/>
+                <crate::picture::AvatarDecorations decorations=decorations_below below=true/>
+                <div class="relative z-0 h-10 w-10 shrink-0 overflow-hidden rounded-full bg-base-300">
                     <crate::picture::Picture
                         src=avatar
                         still=still
@@ -71,6 +77,8 @@ pub fn StatusHeader(
                         class="h-10 w-10 rounded-full object-cover"
                     />
                 </div>
+                <crate::picture::AvatarDecorations decorations=decorations_above below=false/>
+                <crate::picture::OnlineIndicator status=online_status/>
             </a>
             <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1">
                 <a

@@ -142,6 +142,39 @@ fn hashtag_path(path: &str) -> Option<&str> {
     (!tag.is_empty() && !tag.contains('/')).then_some(tag)
 }
 
+/// Hosts that use `/@user` profile URLs without being Fediverse instances.
+fn is_non_fediverse_at_host(host: &str) -> bool {
+    let lower = host.to_ascii_lowercase();
+    let bare = lower.strip_prefix("www.").unwrap_or(&lower);
+    matches!(
+        bare,
+        "skeb.jp"
+            | "youtube.com"
+            | "tiktok.com"
+            | "medium.com"
+            | "threads.net"
+            | "threads.com"
+            | "instagram.com"
+            | "x.com"
+            | "twitter.com"
+            | "reddit.com"
+            | "twitch.tv"
+            | "vimeo.com"
+            | "pixiv.net"
+            | "github.com"
+            | "gitlab.com"
+            | "substack.com"
+            | "patreon.com"
+            | "ko-fi.com"
+            | "bsky.app"
+            | "flickr.com"
+            | "dribbble.com"
+            | "behance.net"
+            | "deviantart.com"
+            | "soundcloud.com"
+    )
+}
+
 /// Whether a link names a mention or a hashtag, read from its classes and canonical path.
 ///
 /// Remote servers send their own classes on some links and none on others, and a client
@@ -151,8 +184,10 @@ fn hashtag_path(path: &str) -> Option<&str> {
 /// `/tags/<tag>` paths add the matching token.
 fn link_role(class: &str, href: &str) -> (bool, bool) {
     let path = url_path(href);
+    let path_is_mention =
+        path.starts_with("/@") && url_host(href).is_none_or(|host| !is_non_fediverse_at_host(host));
     (
-        has_class_token(class, "mention") || path.starts_with("/@"),
+        has_class_token(class, "mention") || path_is_mention,
         has_class_token(class, "hashtag") || hashtag_path(path).is_some(),
     )
 }
@@ -1347,6 +1382,37 @@ mod tests {
             &remote_session,
         );
         assert!(remote.contains("href=\"/@bob@other.test\""), "{remote}");
+    }
+
+    #[test]
+    fn non_fediverse_at_links_stay_external() {
+        let skeb = body(
+            "<p><a href=\"https://skeb.jp/@tsumikisata\">https://skeb.jp/@tsumikisata</a></p>",
+        );
+        assert!(
+            skeb.contains("href=\"https://skeb.jp/@tsumikisata\""),
+            "{skeb}"
+        );
+        assert!(skeb.contains("target=\"_blank\""), "{skeb}");
+        assert!(!skeb.contains("/@tsumikisata@skeb.jp"), "{skeb}");
+        assert!(!skeb.contains("class=\"mention\""), "{skeb}");
+
+        let youtube = body("<p><a href=\"https://youtube.com/@channel\">@channel</a></p>");
+        assert!(
+            youtube.contains("href=\"https://youtube.com/@channel\""),
+            "{youtube}"
+        );
+        assert!(youtube.contains("target=\"_blank\""), "{youtube}");
+        assert!(!youtube.contains("/@channel@youtube.com"), "{youtube}");
+        assert!(!youtube.contains("class=\"mention\""), "{youtube}");
+
+        let misskey =
+            body("<p><a href=\"https://misskey.io/@123456seven89x\">@123456seven89x</a></p>");
+        assert!(
+            misskey.contains("href=\"/@123456seven89x@misskey.io\""),
+            "{misskey}"
+        );
+        assert!(!misskey.contains("target=\"_blank\""), "{misskey}");
     }
 
     #[test]

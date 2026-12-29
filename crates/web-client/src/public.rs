@@ -138,6 +138,16 @@ pub async fn account_statuses_page_query(
     query: &ProfilePostQuery,
     cursor: Option<&str>,
 ) -> Result<(Vec<Status>, PageMeta), PublicError> {
+    let path = account_statuses_query_path(host, id, query, cursor);
+    get_page(host, &path).await
+}
+
+fn account_statuses_query_path(
+    host: &str,
+    id: &str,
+    query: &ProfilePostQuery,
+    cursor: Option<&str>,
+) -> String {
     let mut path = format!("/account/{host}/{id}/statuses?limit=10");
     if let Some(cursor) = cursor.map(str::trim).filter(|s| !s.is_empty()) {
         append_cursor(&mut path, cursor);
@@ -154,11 +164,14 @@ pub async fn account_statuses_page_query(
     if query.filter.only_replies() {
         path.push_str("&only_replies=true");
     }
+    if query.pinned {
+        path.push_str("&pinned=true");
+    }
     if query.sort != ProfilePostSort::Newest {
         path.push_str("&sort=");
         path.push_str(query.sort.as_str());
     }
-    get_page(host, &path).await
+    path
 }
 
 fn append_cursor(path: &mut String, cursor: &str) {
@@ -251,4 +264,36 @@ pub async fn account_follow_page_query(
 ) -> Result<(Vec<Account>, PageMeta), PublicError> {
     let edge = if followers { "followers" } else { "following" };
     get_page(host, &graph_path(host, id, edge, cursor, query)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use nodus_client_core::model::{ProfilePostFilter, ProfilePostQuery, ProfilePostSort};
+
+    use super::account_statuses_query_path;
+
+    #[test]
+    fn account_statuses_query_path_appends_pinned_flag() {
+        let pinned =
+            account_statuses_query_path("example.org", "42", &ProfilePostQuery::pinned(), None);
+        assert_eq!(
+            pinned,
+            "/account/example.org/42/statuses?limit=10&pinned=true"
+        );
+
+        let combined = account_statuses_query_path(
+            "example.org",
+            "42",
+            &ProfilePostQuery {
+                filter: ProfilePostFilter::MediaOnly,
+                sort: ProfilePostSort::MostLiked,
+                pinned: false,
+            },
+            Some("offset:10"),
+        );
+        assert_eq!(
+            combined,
+            "/account/example.org/42/statuses?limit=10&offset=10&only_media=true&sort=liked"
+        );
+    }
 }

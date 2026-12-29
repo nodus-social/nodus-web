@@ -126,6 +126,30 @@ pub fn GroupsPage(
                 <p class="text-error text-xs" role="alert">{move || error.get().unwrap_or_default()}</p>
             </Show>
 
+            <Show when=move || loading.get() && groups.get().is_empty()>
+                <ul class="flex flex-col gap-2" aria-hidden="true" data-skeleton-list="group">
+                    {(0..3)
+                        .map(|_| {
+                            view! {
+                                <li
+                                    class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-100 p-3"
+                                    aria-hidden="true"
+                                    data-skeleton="group"
+                                >
+                                    <div class="flex items-center gap-2">
+                                        <div class="h-4 w-36 animate-pulse rounded bg-base-300/70"></div>
+                                        <div class="h-4 w-14 animate-pulse rounded bg-base-300/50"></div>
+                                        <div class="ml-auto h-3 w-16 animate-pulse rounded bg-base-300/40"></div>
+                                    </div>
+                                    <div class="h-3 w-24 animate-pulse rounded bg-base-300/50"></div>
+                                    <div class="h-3.5 w-3/4 animate-pulse rounded bg-base-300/60"></div>
+                                </li>
+                            }
+                        })
+                        .collect_view()}
+                </ul>
+            </Show>
+
             <ul class="flex flex-col gap-2">
                 <For each=move || groups.get() key=|group| group.id.clone() let:group>
                     {
@@ -227,5 +251,21 @@ mod tests {
             .to_html()
         });
         assert!(html.contains("No groups yet"), "{html}");
+    }
+
+    #[test]
+    fn a_loading_screen_renders_skeleton_rows() {
+        let html = Owner::new().with(|| {
+            GroupsPage(GroupsPageProps {
+                groups: Signal::derive(Vec::new),
+                loading: Signal::derive(|| true),
+                error: Signal::derive(|| None),
+                form: form(),
+            })
+            .to_html()
+        });
+        assert!(html.contains("data-skeleton-list=\"group\""), "{html}");
+        assert!(html.contains("aria-hidden=\"true\""), "{html}");
+        assert!(!html.contains("No groups yet"), "{html}");
     }
 }

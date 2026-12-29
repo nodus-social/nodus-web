@@ -16,13 +16,25 @@ use super::super::Runtime;
 pub fn SearchScreen(runtime: Arc<dyn Runtime>, card: CardRenderer) -> impl IntoView {
     let revision = runtime.revision();
     let seed = runtime.query("q").unwrap_or_default();
-    let asked = RwSignal::new(
-        if seed.trim().is_empty() || runtime.page(&search(&seed)).is_none() {
-            String::new()
-        } else {
-            seed.clone()
+    let cached = (!seed.trim().is_empty())
+        .then(|| runtime.page(&search(&seed)))
+        .flatten();
+    let cached_empty = match &cached {
+        Some(entry) => match &entry.items {
+            PageItems::Search(r) => {
+                r.accounts.is_empty() && r.statuses.is_empty() && r.hashtags.is_empty()
+            }
+            _ => false,
         },
-    );
+        None => false,
+    };
+    let should_ask = !seed.trim().is_empty()
+        && (cached.is_none() || (query_looks_resolvable(&seed) && cached_empty));
+    let asked = RwSignal::new(if cached.is_none() {
+        String::new()
+    } else {
+        seed.clone()
+    });
     let query = RwSignal::new(seed.clone());
     let loading = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
@@ -70,7 +82,7 @@ pub fn SearchScreen(runtime: Arc<dyn Runtime>, card: CardRenderer) -> impl IntoV
         }
     });
 
-    if !seed.trim().is_empty() && runtime.page(&search(&seed)).is_none() {
+    if should_ask {
         ask.run(());
     }
 
@@ -102,6 +114,27 @@ pub fn SearchScreen(runtime: Arc<dyn Runtime>, card: CardRenderer) -> impl IntoV
 
 fn search(query: &str) -> PageKind {
     PageKind::Search(query.to_owned())
+}
+
+fn query_looks_resolvable(query: &str) -> bool {
+    let trimmed = query.trim();
+    if trimmed.contains("://") {
+        return true;
+    }
+    let rest = match trimmed.get(..5) {
+        Some(prefix) if prefix.eq_ignore_ascii_case("acct:") => &trimmed[5..],
+        _ => trimmed,
+    };
+    let rest = rest.trim_start_matches('@');
+    let Some((user, host)) = rest.split_once('@') else {
+        return false;
+    };
+    !user.is_empty()
+        && !host.is_empty()
+        && host.contains('.')
+        && !host.contains('@')
+        && !user.contains(char::is_whitespace)
+        && !host.contains(char::is_whitespace)
 }
 
 #[cfg(test)]

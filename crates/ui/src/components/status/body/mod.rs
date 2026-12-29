@@ -14,7 +14,7 @@
 use leptos::prelude::*;
 use nodus_client_core::model::{Attendance, MediaAttachment, Status};
 
-use crate::media::{attachments_label, has_sensitive_media};
+use crate::media::{attachments_label, gates_whole_gallery};
 use crate::media_grid::{GalleryMode, Picture};
 use crate::mfm;
 
@@ -59,10 +59,10 @@ pub fn StatusBody(
     /// all, and forwards its own `Option` unchanged rather than wrapping it.
     #[prop(optional_no_strip)]
     on_vote: Option<Callback<(String, Vec<usize>)>>,
-    /// Sends the viewer's attendance answer for an event status; absent where there is
-    /// nowhere to send it or the reader is not signed in.
+    /// Sends the viewer's attendance answer for an event status (`None` clears it); absent
+    /// where there is nowhere to send it or the reader is not signed in.
     #[prop(optional_no_strip)]
-    on_attendance: Option<Callback<(String, Attendance)>>,
+    on_attendance: Option<Callback<(String, Option<Attendance>)>>,
     /// Whether media offers a player or a gallery; false for the server paint.
     #[prop(default = true)]
     interactive: bool,
@@ -89,14 +89,15 @@ pub fn StatusBody(
     // own.
     let attempted = StoredValue::new(None::<String>);
 
-    let media_sensitive = has_sensitive_media(&status);
+    let gallery_sensitive = gates_whole_gallery(&status);
     let spoiler = StoredValue::new(status.spoiler_text.trim().to_owned());
     let warned = !status.spoiler_text.trim().is_empty();
     // A warning hides the post the same way sensitivity does. Leaving the text behind a
     // <details> while the media grid stayed below it showed the part most people use a
-    // warning for before they had consented to it. Either the status or an individual
-    // attachment can make the media sensitive, and both share this one gate.
-    let hidden = move || media_sensitive && !revealed.get();
+    // warning for before they had consented to it. When the status itself or every
+    // attachment is sensitive, the whole gallery shares one reveal gate; mixed Misskey
+    // posts let each sensitive tile carry its own reveal button.
+    let hidden = move || gallery_sensitive && !revealed.get();
     let opened = move || !warned || revealed.get();
 
     let content = status.content.clone();
@@ -216,9 +217,9 @@ pub fn StatusBody(
     });
     let poll = StoredValue::new(status.poll.clone());
     let preview_card = status.card.clone();
-    let place = status.place.clone();
-    let event = status.event.clone();
-    let event_status_id = status.id.clone();
+    let place = StoredValue::new(status.place.clone());
+    let event = StoredValue::new(status.event.clone());
+    let event_status_id = StoredValue::new(status.id.clone());
 
     view! {
         <Show when=move || warned>
@@ -276,34 +277,47 @@ pub fn StatusBody(
 
         {preview_card.map(|card| PreviewCard(PreviewCardProps { card }))}
 
-        {place.map(|place| PlaceBlock(PlaceBlockProps { place }))}
-
-        {event.map(|event| {
-            EventBlock(EventBlockProps {
-                status_id: event_status_id.clone(),
-                event,
-                on_attendance,
-            })
-        })}
-
         <Show when=move || opened()>
+            {move || {
+                place
+                    .with_value(|place| place.clone().map(|place| PlaceBlock(PlaceBlockProps { place })))
+            }}
+
+            {move || {
+                event.with_value(|event| {
+                    event.clone().map(|event| {
+                        EventBlock(EventBlockProps {
+                            status_id: event_status_id.get_value(),
+                            event,
+                            on_attendance,
+                        })
+                    })
+                })
+            }}
+
             <div node_ref=media_box>
-                <Show when=move || hidden()>
+                <Show when=move || has_media>
                     // Blurred *and* labelled: a blur alone leaves the reader guessing whether the
                     // hidden thing is a photo, a chart or a joke, which is worse than a warning.
-                    // The background grid is non-interactive while hidden so keyboard focus lands
-                    // on SensitiveOverlay first and never dives behind the veil.
+                    // Keeping one MediaGrid mounted across reveal avoids unmount/remount layout
+                    // shift; blurred tiles stay non-interactive so keyboard focus lands on
+                    // SensitiveOverlay first and never dives behind the veil.
                     <div class="relative overflow-hidden rounded-box">
-                        {grid(items, true, false, on_open_media, false, gallery)}
-                        <crate::media_grid::SensitiveOverlay
-                            label=veil_label.get_value()
-                            on_reveal=reveal_media
-                        />
+                        {grid(
+                            items,
+                            Signal::derive(hidden),
+                            interactive,
+                            on_open_media,
+                            Signal::derive(move || revealed.get()),
+                            gallery,
+                        )}
+                        <Show when=hidden>
+                            <crate::media_grid::SensitiveOverlay
+                                label=veil_label.get_value()
+                                on_reveal=reveal_media
+                            />
+                        </Show>
                     </div>
-                </Show>
-
-                <Show when=move || has_media && !hidden()>
-                    {grid(items, false, interactive, on_open_media, revealed.get(), gallery)}
                 </Show>
             </div>
 
@@ -340,10 +354,10 @@ pub fn StatusBody(
 /// would have to invent one.
 fn grid(
     items: Signal<Vec<MediaAttachment>>,
-    hidden: bool,
+    hidden: Signal<bool>,
     interactive: bool,
     on_open: Option<Callback<(Vec<Picture>, usize)>>,
-    revealed: bool,
+    revealed: Signal<bool>,
     gallery: GalleryMode,
 ) -> AnyView {
     crate::media_grid::MediaGrid(crate::media_grid::MediaGridProps {
