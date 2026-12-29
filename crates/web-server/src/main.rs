@@ -733,29 +733,35 @@ async fn public_account(app: &Arc<App>, path: &str) -> Option<String> {
     if !validate::host_valid(&host) || !validate::id_valid(&segment) {
         return None;
     }
-    let (id, account, statuses) = match read_account_direct(&host, &segment, tab).await {
-        Some(triple) => triple,
+    let read = match read_account_direct(&host, &segment, tab).await {
+        Some(read) => read,
         None => relayed_account(app, &host, &segment, tab).await?,
     };
-    Some(pages::render_public_account_tab(
+    Some(pages::render_public_account_tab_pinned(
         &app.bundle(),
         &host,
-        &id,
-        account,
-        statuses,
+        &read.id,
+        read.account,
+        read.statuses,
+        read.pinned_statuses,
         tab,
     ))
+}
+
+/// One public account read: the account, its regular posts, and (on the Posts tab) the
+/// pinned posts already fetched from the instance's pinned filter.
+struct AccountRead {
+    id: String,
+    account: nodus_client_core::model::Account,
+    statuses: Vec<nodus_client_core::model::Status>,
+    pinned_statuses: Option<Vec<nodus_client_core::model::Status>>,
 }
 
 async fn read_account_direct(
     host: &str,
     segment: &str,
     tab: nodus_web::shared::router::ProfileTab,
-) -> Option<(
-    String,
-    nodus_client_core::model::Account,
-    Vec<nodus_client_core::model::Status>,
-)> {
+) -> Option<AccountRead> {
     let by_id = crate::public_api::looks_like_id(segment);
     let filter = pages::profile_tab_filter(tab);
     let client = match Client::new(host, "") {
@@ -768,20 +774,47 @@ async fn read_account_direct(
     let hydrated =
         capabilities::resolve_host(host).await.is_some() && capabilities::serves_pages(host);
     if hydrated {
+        let reference = if by_id {
+            segment.to_owned()
+        } else {
+            format!("{segment}@{host}")
+        };
         let page = if by_id {
             client.profile_page(segment, PAGE, filter).await
         } else {
             client
-                .profile_page_by_handle(&format!("{segment}@{host}"), PAGE, filter)
+                .profile_page_by_handle(&reference, PAGE, filter)
                 .await
         };
-        return match page {
-            Ok(page) => Some((page.account.id.clone(), page.account, page.statuses)),
+        let page = match page {
+            Ok(page) => page,
             Err(message) => {
                 tracing::warn!(%message, %host, %segment, "public account page could not be read");
-                None
+                return None;
             }
         };
+        let pinned_statuses = if tab == nodus_web::shared::router::ProfileTab::Posts {
+            let pinned = if by_id {
+                client.profile_page_pinned(segment, PAGE).await
+            } else {
+                client.profile_page_by_handle_pinned(&reference, PAGE).await
+            };
+            match pinned {
+                Ok(page) => Some(page.statuses),
+                Err(message) => {
+                    tracing::warn!(%message, %host, %segment, "public pinned posts could not be read");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        return Some(AccountRead {
+            id: page.account.id.clone(),
+            account: page.account,
+            statuses: page.statuses,
+            pinned_statuses,
+        });
     }
     let id = match crate::public_api::resolve_account_ref(host, segment, None).await {
         Some(id) => id,
@@ -804,7 +837,23 @@ async fn read_account_direct(
             return None;
         }
     };
-    Some((id, account, statuses))
+    let pinned_statuses = if tab == nodus_web::shared::router::ProfileTab::Posts {
+        match client.account_statuses_pinned(&id, PAGE).await {
+            Ok((statuses, _)) => Some(statuses),
+            Err(message) => {
+                tracing::warn!(%message, %host, %id, "public pinned posts could not be read");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    Some(AccountRead {
+        id,
+        account,
+        statuses,
+        pinned_statuses,
+    })
 }
 
 const RELAYED_BYTES: usize = 8 * 1024 * 1024;
@@ -858,11 +907,7 @@ async fn relayed_account(
     host: &str,
     segment: &str,
     tab: nodus_web::shared::router::ProfileTab,
-) -> Option<(
-    String,
-    nodus_client_core::model::Account,
-    Vec<nodus_client_core::model::Status>,
-)> {
+) -> Option<AccountRead> {
     let account = relayed_json(
         crate::public_api::account(
             State(Arc::clone(app)),
@@ -886,9 +931,31 @@ async fn relayed_account(
         .await,
     )
     .await?;
+    let pinned_statuses = if tab == nodus_web::shared::router::ProfileTab::Posts {
+        let mut pinned = crate::public_api::Before::first();
+        pinned.pinned = Some(true);
+        relayed_json(
+            crate::public_api::account_statuses(
+                State(Arc::clone(app)),
+                HeaderMap::new(),
+                axum::extract::Path((host.to_owned(), segment.to_owned())),
+                axum::extract::Query(pinned),
+            )
+            .await,
+        )
+        .await
+        .and_then(|value| serde_json::from_value(value).ok())
+    } else {
+        None
+    };
     let account: nodus_client_core::model::Account = serde_json::from_value(account).ok()?;
     let statuses: Vec<nodus_client_core::model::Status> = serde_json::from_value(statuses).ok()?;
-    Some((account.id.clone(), account, statuses))
+    Some(AccountRead {
+        id: account.id.clone(),
+        account,
+        statuses,
+        pinned_statuses,
+    })
 }
 
 /// The canonical page address for a handle-shaped path.
@@ -1224,14 +1291,14 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
                     && validate::host_valid(host)
                     && validate::id_valid(segment)
                 {
-                    let triple = match read_account_direct(
+                    let read = match read_account_direct(
                         host,
                         segment,
                         nodus_web::shared::router::ProfileTab::Posts,
                     )
                     .await
                     {
-                        Some(triple) => Some(triple),
+                        Some(read) => Some(read),
                         None => {
                             relayed_account(
                                 &app,
@@ -1242,7 +1309,7 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
                             .await
                         }
                     };
-                    triple.map(|(_resolved_id, account, statuses)| {
+                    read.map(|read| {
                         pages::render_signed_in_remote_account(
                             &assets,
                             &reader,
@@ -1250,8 +1317,9 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
                             host,
                             segment,
                             nodus_web::shared::router::ProfileTab::Posts,
-                            &account,
-                            &statuses,
+                            &read.account,
+                            &read.statuses,
+                            read.pinned_statuses.as_deref(),
                             Some(&style),
                         )
                     })
@@ -1264,11 +1332,11 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
                     && validate::host_valid(host)
                     && validate::id_valid(segment)
                 {
-                    let triple = match read_account_direct(host, segment, tab).await {
-                        Some(triple) => Some(triple),
+                    let read = match read_account_direct(host, segment, tab).await {
+                        Some(read) => Some(read),
                         None => relayed_account(&app, host, segment, tab).await,
                     };
-                    triple.map(|(_resolved_id, account, statuses)| {
+                    read.map(|read| {
                         pages::render_signed_in_remote_account(
                             &assets,
                             &reader,
@@ -1276,8 +1344,9 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
                             host,
                             segment,
                             tab,
-                            &account,
-                            &statuses,
+                            &read.account,
+                            &read.statuses,
+                            read.pinned_statuses.as_deref(),
                             Some(&style),
                         )
                     })

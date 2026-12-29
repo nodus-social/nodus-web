@@ -53,6 +53,7 @@ pub fn AccountScreen(
     let post_query = Signal::derive(move || super::post_controls::ProfilePostQuery {
         filter: post_filter.get(),
         sort: post_sort.get(),
+        pinned: false,
     });
     let (loading, set_loading) = signal(false);
     let (filtered_loading, set_filtered_loading) = signal(false);
@@ -67,6 +68,22 @@ pub fn AccountScreen(
         runtime.get_value().timeline(&kind.get_value())
     });
     let statuses = Memo::new(move |_| snapshot.get().items);
+    let pinned_page = Memo::new(move |_| {
+        runtime.get_value().revision().get();
+        let key = nodus_state::page::PageKind::AccountStatuses(
+            page_id_key.get_value(),
+            super::post_controls::ProfilePostQuery::pinned(),
+        );
+        runtime.get_value().page(&key)
+    });
+    let pinned_statuses = Memo::new(move |_| match pinned_page.get() {
+        Some(nodus_state::page::PageEntry {
+            items: nodus_state::page::PageItems::Statuses(items),
+            ..
+        }) => items,
+        _ => Vec::new(),
+    });
+    let pinned_requested = RwSignal::new(false);
     let filtered_page = Memo::new(move |_| {
         let query = post_query.get();
         if query.is_default() || !server_queries {
@@ -110,6 +127,13 @@ pub fn AccountScreen(
         }
     });
     let statuses_filtered = Signal::derive(move || posts_view.get().items);
+    let pinned_statuses_view = Signal::derive(move || {
+        if matches!(tab.get(), Tab::Posts) {
+            pinned_statuses.get()
+        } else {
+            Vec::new()
+        }
+    });
     let count_label = Signal::derive(move || {
         posts_view.with(super::post_controls::ProfilePostsView::count_label)
     });
@@ -127,6 +151,31 @@ pub fn AccountScreen(
     );
     let posts_retryable = !initial_posts.unavailable;
     let posts_pending = RwSignal::new(false);
+
+    let load_pinned = Callback::new(move |()| {
+        if pinned_requested.get_untracked() {
+            return;
+        }
+        pinned_requested.set(true);
+        let key = nodus_state::page::PageKind::AccountStatuses(
+            page_id_key.get_value(),
+            super::post_controls::ProfilePostQuery::pinned(),
+        );
+        let done = Callback::new(move |_result: Result<(), String>| {});
+        runtime.get_value().load_page(key, None, done);
+    });
+
+    // Pinned posts live in their own page key and are loaded only when the Posts tab is
+    // on show and no seeded page already answers (SSR paint or SDK store).
+    Effect::new(move |_| {
+        if !matches!(tab.get(), Tab::Posts) {
+            return;
+        }
+        if pinned_page.get().is_some() || pinned_requested.get_untracked() {
+            return;
+        }
+        load_pinned.run(());
+    });
 
     let load_filtered = Callback::new(
         move |(query, after): (super::post_controls::ProfilePostQuery, Option<String>)| {
@@ -559,6 +608,7 @@ pub fn AccountScreen(
                 account=profile_signal
                 relationship=relationship
                 statuses=statuses_filtered
+                pinned_statuses=pinned_statuses_view
                 show_statuses=show_statuses
                 // Nobody follows, mutes or blocks themselves: the instance's answer
                 // about a relationship with one's own account is not an offer to act.

@@ -1099,6 +1099,8 @@ pub struct Before {
     #[serde(default)]
     pub(crate) only_replies: Option<bool>,
     #[serde(default)]
+    pub(crate) pinned: Option<bool>,
+    #[serde(default)]
     pub(crate) sort: Option<String>,
 }
 
@@ -1134,6 +1136,9 @@ impl Before {
         }
         if self.only_replies == Some(true) {
             parts.push("only_replies=true".to_owned());
+        }
+        if self.pinned == Some(true) {
+            parts.push("pinned=true".to_owned());
         }
         if let Some(sort) = self.sort.as_deref()
             && matches!(sort, "newest" | "oldest" | "liked" | "boosted")
@@ -1226,6 +1231,7 @@ pub async fn account_statuses(
     ))
     .await;
     if let (Some(account), Some(posts)) = (account, posts) {
+        let wanted_pinned = before.pinned == Some(true);
         let items: Vec<Value> = posts
             .get("items")
             .and_then(Value::as_array)
@@ -1233,6 +1239,10 @@ pub async fn account_statuses(
                 items
                     .iter()
                     .map(|post| hydrated_status(post, &account))
+                    .filter(|status| {
+                        !wanted_pinned
+                            || status.get("pinned").and_then(Value::as_bool) == Some(true)
+                    })
                     .collect()
             })
             .unwrap_or_default();

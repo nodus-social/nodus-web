@@ -929,6 +929,12 @@ fn a_relayed_page_query_keeps_the_cursor_and_limit() {
     };
     assert_eq!(paged.query(None), "?limit=10&max_id=01HZY9");
     assert_eq!(paged.query(Some(20)), "?limit=10&max_id=01HZY9");
+
+    let pinned = Before {
+        pinned: Some(true),
+        ..Before::default()
+    };
+    assert_eq!(pinned.query(Some(10)), "?limit=10&pinned=true");
 }
 
 #[test]

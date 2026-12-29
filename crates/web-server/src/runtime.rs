@@ -9,7 +9,7 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use nodus_client_core::model::{Account, Context, List, Relationship, Status};
 use nodus_route::route::{Runtime, SessionView, TimelineKind, TimelineReply};
-use nodus_state::page::{PageEntry, PageKind};
+use nodus_state::page::{PageEntry, PageItems, PageKind};
 use nodus_ui::session_style::SessionStyle;
 
 /// One prefetched timeline page.
@@ -24,6 +24,7 @@ pub struct StaticRuntime {
     accounts: HashMap<String, Account>,
     relationships: HashMap<String, Relationship>,
     profile_statuses: Option<(Vec<Status>, Option<String>)>,
+    profile_pinned_statuses: Option<Vec<Status>>,
     lists: Option<Vec<List>>,
     session: Option<SessionView>,
     style: SessionStyle,
@@ -147,14 +148,31 @@ impl StaticRuntime {
         relationship: Option<Relationship>,
         statuses: Vec<Status>,
         cursor: Option<String>,
+        pinned_statuses: Option<Vec<Status>>,
     ) -> Arc<dyn Runtime> {
+        let mut pages = HashMap::new();
+        if let Some(pinned) = pinned_statuses.as_ref() {
+            pages.insert(
+                PageKind::AccountStatuses(
+                    account.id.clone(),
+                    nodus_client_core::model::ProfilePostQuery::pinned(),
+                ),
+                PageEntry {
+                    items: PageItems::Statuses(pinned.clone()),
+                    cursor: None,
+                    fetched_at: None,
+                },
+            );
+        }
         Arc::new(Self {
             relationships: relationship
                 .map(|relationship| (relationship.id.0.clone(), relationship))
                 .into_iter()
                 .collect(),
             accounts: HashMap::from([(account.id.clone(), account)]),
+            pages,
             profile_statuses: Some((statuses, cursor)),
+            profile_pinned_statuses: pinned_statuses,
             ..Self::default()
         })
     }
@@ -171,14 +189,31 @@ impl StaticRuntime {
         relationship: Option<Relationship>,
         statuses: Vec<Status>,
         cursor: Option<String>,
+        pinned_statuses: Option<Vec<Status>>,
     ) -> Arc<dyn Runtime> {
+        let mut pages = HashMap::new();
+        if let Some(pinned) = pinned_statuses.as_ref() {
+            pages.insert(
+                PageKind::AccountStatuses(
+                    account.id.clone(),
+                    nodus_client_core::model::ProfilePostQuery::pinned(),
+                ),
+                PageEntry {
+                    items: PageItems::Statuses(pinned.clone()),
+                    cursor: None,
+                    fetched_at: None,
+                },
+            );
+        }
         Arc::new(Self {
             relationships: relationship
                 .map(|relationship| (relationship.id.0.clone(), relationship))
                 .into_iter()
                 .collect(),
             accounts: HashMap::from([(account.id.clone(), account)]),
+            pages,
             profile_statuses: Some((statuses, cursor)),
+            profile_pinned_statuses: pinned_statuses,
             session: Some(session_of(reader)),
             ..Self::default()
         })
@@ -373,6 +408,14 @@ impl Runtime for StaticRuntime {
 
     fn public_account_statuses_loaded(&self, _host: &str, _id: &str) -> bool {
         self.profile_statuses.is_some()
+    }
+
+    fn public_account_pinned_statuses(&self, _host: &str, _id: &str) -> Vec<Status> {
+        self.profile_pinned_statuses.clone().unwrap_or_default()
+    }
+
+    fn public_account_pinned_statuses_loaded(&self, _host: &str, _id: &str) -> bool {
+        self.profile_pinned_statuses.is_some()
     }
 
     fn load_profile(

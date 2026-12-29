@@ -53,6 +53,9 @@ pub fn ProfilePage(
     relationship: Signal<Option<Relationship>>,
     /// The posts, as a signal so the client can append a page without rebuilding the header.
     statuses: Signal<Vec<Status>>,
+    /// Posts the account pinned to its profile, drawn above the regular list.
+    #[prop(into, default = Signal::stored(Vec::new()))]
+    pinned_statuses: Signal<Vec<Status>>,
     /// Whether the status list is the tab on show.
     #[prop(into)]
     show_statuses: Signal<bool>,
@@ -174,7 +177,22 @@ pub fn ProfilePage(
     let after = StoredValue::new(after);
     let custom = StoredValue::new(card);
 
-    let rows = move || statuses.get();
+    let pinned_rows = move || pinned_statuses.get();
+    let pinned_ids = Memo::new(move |_| {
+        pinned_statuses
+            .get()
+            .into_iter()
+            .map(|status| status.id)
+            .collect::<std::collections::HashSet<_>>()
+    });
+    let rows = move || {
+        let skip = pinned_ids.get();
+        statuses
+            .get()
+            .into_iter()
+            .filter(|status| !skip.contains(&status.id))
+            .collect::<Vec<_>>()
+    };
     let render = move |status: Status| {
         custom.with_value(|custom| match custom.as_ref() {
             Some(card) => card(status, nodus_ui::media_grid::GalleryMode::Compact),
@@ -428,6 +446,16 @@ pub fn ProfilePage(
 
             {tabs.with_value(|tabs| tabs.as_ref().map(|tabs| tabs()))}
             <Show when=move || show_statuses.get()>
+                <Show when=move || !pinned_rows().is_empty()>
+                    <section class="flex flex-col gap-2" aria-label="Pinned posts" data-profile-pinned="">
+                        <h2 class="text-sm font-semibold opacity-70">"Pinned"</h2>
+                        <ul class="flex flex-col gap-3">
+                            <For each=pinned_rows key=|status| status.id.clone() let:status>
+                                {render(status)}
+                            </For>
+                        </ul>
+                    </section>
+                </Show>
                 <ul class="flex flex-col gap-3">
                     <For each=rows key=|status| status.id.clone() let:status>
                         {render(status)}
@@ -694,8 +722,8 @@ fn default_card(status: Status, age_of: Option<Callback<String, String>>) -> Any
 
 #[cfg(test)]
 mod tests {
-    use leptos::prelude::{Owner, RenderHtml as _, Signal};
-    use nodus_client_core::model::{Account, AccountRole, MovedAccount};
+    use leptos::prelude::{CustomAttribute as _, IntoAny, Owner, RenderHtml as _, Signal};
+    use nodus_client_core::model::{Account, AccountRole, MovedAccount, Status, Visibility};
 
     use super::{ProfilePage, ProfilePageProps};
 
@@ -706,6 +734,7 @@ mod tests {
                 account: Signal::stored(account),
                 relationship: Signal::stored(None),
                 statuses,
+                pinned_statuses: Signal::stored(Vec::new()),
                 show_statuses: Signal::stored(true),
                 tabs: None,
                 after: None,
@@ -732,6 +761,7 @@ mod tests {
                 account: Signal::stored(account_with_picture()),
                 relationship: Signal::stored(None),
                 statuses,
+                pinned_statuses: Signal::stored(Vec::new()),
                 show_statuses: Signal::stored(false),
                 tabs: None,
                 after: None,
@@ -763,6 +793,7 @@ mod tests {
                 account: Signal::stored(account),
                 relationship: Signal::stored(None),
                 statuses,
+                pinned_statuses: Signal::stored(Vec::new()),
                 show_statuses: Signal::stored(false),
                 tabs: None,
                 after: None,
@@ -935,6 +966,7 @@ mod tests {
                 account: Signal::stored(account),
                 relationship: Signal::stored(None),
                 statuses,
+                pinned_statuses: Signal::stored(Vec::new()),
                 show_statuses: Signal::stored(false),
                 tabs: None,
                 after: None,
@@ -1192,6 +1224,90 @@ mod tests {
         let html = render_profile(account_with_picture());
         assert!(!html.contains("data-profile-facts"), "{html}");
         assert!(!html.contains("Joined"), "{html}");
+    }
+
+    fn test_status(id: &str, pinned: bool) -> Status {
+        Status {
+            id: id.to_owned(),
+            created_at: "2026-01-01T00:00:00Z".to_owned(),
+            content: format!("<p>{id}</p>"),
+            visibility: Visibility::Public,
+            account: account_with_picture(),
+            favourites_count: 0,
+            reblogs_count: 0,
+            replies_count: 0,
+            favourited: false,
+            reblogged: false,
+            bookmarked: false,
+            reblog: None,
+            quote: None,
+            in_reply_to_id: None,
+            group_id: None,
+            emojis: Vec::new(),
+            url: None,
+            sensitive: false,
+            spoiler_text: String::new(),
+            language: None,
+            content_format: None,
+            content_source: None,
+            media_attachments: Vec::new(),
+            mentions: Vec::new(),
+            tags: Vec::new(),
+            poll: None,
+            edited_at: None,
+            pinned: pinned.then_some(true),
+            card: None,
+            reactions: Vec::new(),
+            viewer_reaction: None,
+            place: None,
+            event: None,
+        }
+    }
+
+    #[test]
+    fn profile_draws_pinned_statuses_above_the_timeline_without_duplicating_them() {
+        let card: crate::components::CardRenderer = std::sync::Arc::new(|status, _| {
+            leptos::view! { <div data-card-status=status.id.clone()></div> }.into_any()
+        });
+        let html = Owner::new().with(|| {
+            ProfilePage(ProfilePageProps {
+                account: Signal::stored(account_with_picture()),
+                relationship: Signal::stored(None),
+                statuses: Signal::stored(vec![test_status("p1", true), test_status("r1", false)]),
+                pinned_statuses: Signal::stored(vec![test_status("p1", true)]),
+                show_statuses: Signal::stored(true),
+                tabs: None,
+                after: None,
+                card: Some(card),
+                age_of: None,
+                on_follow: None,
+                on_mute: None,
+                on_block: None,
+                on_avatar: None,
+                show_verbs: Signal::stored(false),
+                fields: None,
+                owner: Signal::stored(false),
+                banners: None,
+                loading: Signal::stored(false),
+            })
+            .to_html()
+        });
+        let pinned_at = html.find("data-profile-pinned").expect("pinned section");
+        let pinned_card = html.find(r#"data-card-status="p1""#).expect("pinned card");
+        let regular_card = html.find(r#"data-card-status="r1""#).expect("regular card");
+        assert!(
+            pinned_at < pinned_card,
+            "pinned card sits under the pinned section: {html}"
+        );
+        assert!(
+            pinned_card < regular_card,
+            "pinned card precedes regular cards: {html}"
+        );
+        assert_eq!(
+            html.matches(r#"data-card-status="p1""#).count(),
+            1,
+            "the pinned status is not repeated in the regular list: {html}"
+        );
     }
 
     #[test]

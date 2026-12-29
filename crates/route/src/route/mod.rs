@@ -421,6 +421,26 @@ pub trait Runtime: Send + Sync + 'static {
         let _ = (host, id, done);
     }
 
+    /// The public posts already read as pinned for an account with no session.
+    fn public_account_pinned_statuses(&self, _host: &str, _id: &str) -> Vec<Status> {
+        Vec::new()
+    }
+
+    /// Whether an account's public pinned posts have already been read.
+    fn public_account_pinned_statuses_loaded(&self, host: &str, id: &str) -> bool {
+        !self.public_account_pinned_statuses(host, id).is_empty()
+    }
+
+    /// Loads the public pinned posts of an account with no session.
+    fn load_public_account_pinned_statuses(
+        &self,
+        host: String,
+        id: String,
+        done: Callback<Result<Vec<Status>, String>>,
+    ) {
+        let _ = (host, id, done);
+    }
+
     /// The public followers already read for an account with no session.
     fn public_account_followers(&self, _host: &str, _id: &str) -> Option<Vec<Account>> {
         None

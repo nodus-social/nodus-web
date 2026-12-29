@@ -35,6 +35,7 @@ use crate::state::bridge::{
 struct PublicAccount {
     account: Option<Account>,
     statuses: Option<Vec<Status>>,
+    pinned: Option<Vec<Status>>,
     meta: Option<PageMeta>,
 }
 
@@ -122,11 +123,17 @@ pub(crate) fn seed_public_account(
     segment: &str,
     account: Account,
     statuses: Vec<Status>,
+    pinned_statuses: Option<Vec<Status>>,
 ) {
     if !host.trim().is_empty() {
         cache_public_account(host, &account);
         for s in &statuses {
             cache_public_status(host, s);
+        }
+        if let Some(pinned) = pinned_statuses.as_ref() {
+            for s in pinned {
+                cache_public_status(host, s);
+            }
         }
         PUBLIC_ACCOUNT.with(|cache| {
             let mut map = cache.borrow_mut();
@@ -135,11 +142,17 @@ pub(crate) fn seed_public_account(
                 .or_default();
             entry.account = Some(account.clone());
             entry.statuses = Some(statuses.clone());
+            if pinned_statuses.is_some() {
+                entry.pinned = pinned_statuses.clone();
+            }
             let by_id = map
                 .entry((host.to_owned(), account.id.clone()))
                 .or_default();
             by_id.account = Some(account);
             by_id.statuses = Some(statuses);
+            if pinned_statuses.is_some() {
+                by_id.pinned = pinned_statuses;
+            }
         });
     }
 }
@@ -594,6 +607,58 @@ impl Runtime for ClientRuntime {
     fn public_account_meta(&self, host: &str, id: &str) -> Option<PageMeta> {
         let key = (host.to_owned(), id.to_owned());
         PUBLIC_ACCOUNT.with(|cache| cache.borrow().get(&key).and_then(|held| held.meta.clone()))
+    }
+
+    fn public_account_pinned_statuses(&self, host: &str, id: &str) -> Vec<Status> {
+        let key = (host.to_owned(), id.to_owned());
+        PUBLIC_ACCOUNT.with(|cache| {
+            cache
+                .borrow()
+                .get(&key)
+                .and_then(|held| held.pinned.clone())
+                .unwrap_or_default()
+        })
+    }
+
+    fn public_account_pinned_statuses_loaded(&self, host: &str, id: &str) -> bool {
+        let key = (host.to_owned(), id.to_owned());
+        PUBLIC_ACCOUNT.with(|cache| {
+            cache
+                .borrow()
+                .get(&key)
+                .is_some_and(|held| held.pinned.is_some())
+        })
+    }
+
+    fn load_public_account_pinned_statuses(
+        &self,
+        host: String,
+        id: String,
+        done: Callback<Result<Vec<Status>, String>>,
+    ) {
+        let key = (host.clone(), id.clone());
+        spawn_local(async move {
+            let result = crate::public::account_statuses_page_query(
+                &host,
+                &id,
+                &ProfilePostQuery::pinned(),
+                None,
+            )
+            .await
+            .map_err(|failure| failure.message());
+            if let Ok((statuses, _)) = &result {
+                for s in statuses {
+                    cache_public_status(&host, s);
+                }
+                PUBLIC_ACCOUNT.with(|cache| {
+                    let mut held_accounts = cache.borrow_mut();
+                    held_accounts.entry(key).or_default().pinned = Some(statuses.clone());
+                });
+                revision().update(|n| *n += 1);
+            }
+            let result = result.map(|(statuses, _)| statuses);
+            done.try_run(result);
+        });
     }
 
     fn load_public_account_statuses(

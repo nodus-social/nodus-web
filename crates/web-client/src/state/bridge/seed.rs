@@ -8,7 +8,9 @@
 //! Nothing here is required for the app to work — a bundle served without the island (the
 //! static deployment, a reload of a client-side route) simply starts cold, as before.
 
-use nodus_client_core::model::{Account, Context, List, Relationship, SearchResults, Status};
+use nodus_client_core::model::{
+    Account, Context, List, ProfilePostQuery, Relationship, SearchResults, Status,
+};
 use nodus_client_sdk::page::{PageItems, PageKind};
 use nodus_client_sdk::{Command, Timeline};
 use nodus_route::route::ThreadTarget;
@@ -43,6 +45,9 @@ struct Island {
     kind: String,
     #[serde(default)]
     statuses: Vec<Status>,
+    /// Pinned posts painted into a profile island, when the paint fetched them.
+    #[serde(default)]
+    pinned_statuses: Option<Vec<Status>>,
     #[serde(default)]
     items: Option<serde_json::Value>,
     #[serde(default)]
@@ -447,11 +452,18 @@ fn adopt(mut island: Island) {
             for status in &mut island.statuses {
                 nodus_ui::html::sanitize_status(status);
             }
+            if let Some(pinned) = island.pinned_statuses.as_mut() {
+                for status in pinned {
+                    nodus_ui::html::sanitize_status(status);
+                }
+            }
+            let pinned_statuses = island.pinned_statuses.take();
             crate::state::runtime::seed_public_account(
                 &host,
                 &segment,
                 account.clone(),
                 island.statuses.clone(),
+                pinned_statuses.clone(),
             );
             with_sdk(|sdk| {
                 sdk.dispatch(Command::AccountsUpserted {
@@ -461,6 +473,9 @@ fn adopt(mut island: Island) {
                     sdk.dispatch(Command::StatusesUpserted {
                         statuses: island.statuses,
                     });
+                }
+                if let Some(pinned) = pinned_statuses.filter(|pinned| !pinned.is_empty()) {
+                    sdk.dispatch(Command::StatusesUpserted { statuses: pinned });
                 }
             });
         }
@@ -473,12 +488,30 @@ fn adopt(mut island: Island) {
             for status in &mut island.statuses {
                 nodus_ui::html::sanitize_status(status);
             }
+            if let Some(pinned) = island.pinned_statuses.as_mut() {
+                for status in pinned {
+                    nodus_ui::html::sanitize_status(status);
+                }
+            }
+            let pinned_statuses = island.pinned_statuses.take();
             super::dynamic::remember_account_pending(&id, island.backfill_pending);
             with_sdk(|sdk| {
                 sdk.dispatch(Command::AccountsUpserted {
                     accounts: vec![account],
                 });
-                sdk.adopt_page(Timeline::Account(id), None, island.statuses, island.cursor);
+                sdk.adopt_page(
+                    Timeline::Account(id.clone()),
+                    None,
+                    island.statuses,
+                    island.cursor,
+                );
+                if let Some(pinned) = pinned_statuses {
+                    sdk.adopt_items(
+                        PageKind::AccountStatuses(id, ProfilePostQuery::pinned()),
+                        PageItems::Statuses(pinned),
+                        None,
+                    );
+                }
             });
         }
         return;

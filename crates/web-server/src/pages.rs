@@ -402,18 +402,23 @@ pub(crate) fn render_signed_in_remote_account(
     tab: nodus_web::shared::router::ProfileTab,
     account: &nodus_client_core::model::Account,
     statuses: &[nodus_client_core::model::Status],
+    pinned_statuses: Option<&[nodus_client_core::model::Status]>,
     style: Option<&SessionStyle>,
 ) -> String {
     let mut account = account.clone();
     nodus_ui::html::sanitize_account(&mut account);
-    let statuses: Vec<_> = statuses
-        .iter()
-        .cloned()
-        .map(|mut status| {
-            nodus_ui::html::sanitize_status(&mut status);
-            status
-        })
-        .collect();
+    let sanitized = |items: &[nodus_client_core::model::Status]| {
+        items
+            .iter()
+            .cloned()
+            .map(|mut status| {
+                nodus_ui::html::sanitize_status(&mut status);
+                status
+            })
+            .collect::<Vec<_>>()
+    };
+    let statuses = sanitized(statuses);
+    let pinned_statuses = pinned_statuses.map(sanitized);
     let path = format!("/accounts/{host}/{segment}{}", tab.suffix());
     let title = format!("{} · {}", account.acct, reader.acct);
     let route = if tab == nodus_web::shared::router::ProfileTab::Posts {
@@ -430,10 +435,18 @@ pub(crate) fn render_signed_in_remote_account(
         "segment": segment,
         "account": &account,
         "statuses": &statuses,
+        "pinned_statuses": &pinned_statuses,
     });
     let image_preloads = profile_image_preloads(&account);
     let reader_owned = reader.clone();
-    let runtime = StaticRuntime::profile_for(&reader_owned, account, None, statuses, None);
+    let runtime = StaticRuntime::profile_for(
+        &reader_owned,
+        account,
+        None,
+        statuses,
+        None,
+        pinned_statuses,
+    );
     let inner = painted_shell(&reader_owned, || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime,
@@ -686,6 +699,7 @@ pub fn render_account(
     )
 }
 
+#[cfg(test)]
 #[must_use]
 #[expect(
     clippy::too_many_arguments,
@@ -708,6 +722,7 @@ pub fn render_account_with_style(
         account,
         relationship,
         statuses,
+        None,
         cursor,
         false,
         ProfileTab::Posts,
@@ -728,6 +743,7 @@ pub(crate) fn render_account_page_with_style(
     account: &nodus_client_core::model::Account,
     relationship: Option<&nodus_client_core::model::Relationship>,
     statuses: &[nodus_client_core::model::Status],
+    pinned_statuses: Option<&[nodus_client_core::model::Status]>,
     cursor: Option<&str>,
     backfill_pending: bool,
     tab: ProfileTab,
@@ -735,14 +751,18 @@ pub(crate) fn render_account_page_with_style(
 ) -> String {
     let mut account = account.clone();
     nodus_ui::html::sanitize_account(&mut account);
-    let statuses: Vec<_> = statuses
-        .iter()
-        .cloned()
-        .map(|mut status| {
-            nodus_ui::html::sanitize_status(&mut status);
-            status
-        })
-        .collect();
+    let sanitized = |items: &[nodus_client_core::model::Status]| {
+        items
+            .iter()
+            .cloned()
+            .map(|mut status| {
+                nodus_ui::html::sanitize_status(&mut status);
+                status
+            })
+            .collect::<Vec<_>>()
+    };
+    let statuses = sanitized(statuses);
+    let pinned_statuses = pinned_statuses.map(sanitized);
     let path = format!("/accounts/{}{}", account.id, tab.suffix());
     let title = format!("{} · {}", account.acct, reader.acct);
     let route = if tab == ProfileTab::Posts {
@@ -761,6 +781,7 @@ pub(crate) fn render_account_page_with_style(
         relationship.cloned(),
         statuses.clone(),
         cursor.map(std::borrow::ToOwned::to_owned),
+        pinned_statuses.clone(),
     );
     let painted = painted_shell(reader, || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
@@ -776,6 +797,7 @@ pub(crate) fn render_account_page_with_style(
         "account": account,
         "relationship": relationship,
         "statuses": statuses,
+        "pinned_statuses": pinned_statuses,
         "cursor": cursor,
         "backfill_pending": backfill_pending,
     });
@@ -1051,6 +1073,11 @@ pub(crate) trait EntityReads {
         limit: u16,
         filter: ProfilePostFilter,
     ) -> Result<(Vec<nodus_client_core::model::Status>, Option<String>), String>;
+    async fn account_statuses_pinned(
+        &self,
+        id: &str,
+        limit: u16,
+    ) -> Result<(Vec<nodus_client_core::model::Status>, Option<String>), String>;
     async fn status(&self, id: &str) -> Result<nodus_client_core::model::Status, String>;
     async fn context(&self, id: &str) -> Result<nodus_client_core::model::Context, String>;
     async fn profile_page(
@@ -1059,11 +1086,17 @@ pub(crate) trait EntityReads {
         limit: u16,
         filter: ProfilePostFilter,
     ) -> Result<ProfilePage, String>;
+    async fn profile_page_pinned(&self, id: &str, limit: u16) -> Result<ProfilePage, String>;
     async fn profile_page_by_handle(
         &self,
         handle: &str,
         limit: u16,
         filter: ProfilePostFilter,
+    ) -> Result<ProfilePage, String>;
+    async fn profile_page_by_handle_pinned(
+        &self,
+        handle: &str,
+        limit: u16,
     ) -> Result<ProfilePage, String>;
     async fn status_page(&self, id: &str) -> Result<StatusPage, String>;
 }
@@ -1086,6 +1119,14 @@ impl EntityReads for Client {
         Client::account_statuses(self, id, limit, filter).await
     }
 
+    async fn account_statuses_pinned(
+        &self,
+        id: &str,
+        limit: u16,
+    ) -> Result<(Vec<nodus_client_core::model::Status>, Option<String>), String> {
+        Client::account_statuses_pinned(self, id, limit).await
+    }
+
     async fn status(&self, id: &str) -> Result<nodus_client_core::model::Status, String> {
         Client::status(self, id).await
     }
@@ -1103,6 +1144,10 @@ impl EntityReads for Client {
         Client::profile_page(self, id, limit, filter).await
     }
 
+    async fn profile_page_pinned(&self, id: &str, limit: u16) -> Result<ProfilePage, String> {
+        Client::profile_page_pinned(self, id, limit).await
+    }
+
     async fn profile_page_by_handle(
         &self,
         handle: &str,
@@ -1110,6 +1155,14 @@ impl EntityReads for Client {
         filter: ProfilePostFilter,
     ) -> Result<ProfilePage, String> {
         Client::profile_page_by_handle(self, handle, limit, filter).await
+    }
+
+    async fn profile_page_by_handle_pinned(
+        &self,
+        handle: &str,
+        limit: u16,
+    ) -> Result<ProfilePage, String> {
+        Client::profile_page_by_handle_pinned(self, handle, limit).await
     }
 
     async fn status_page(&self, id: &str) -> Result<StatusPage, String> {
@@ -1188,14 +1241,27 @@ async fn read_entity_with<R: EntityReads>(
         if pages {
             // A handle is resolved by the instance inside the page read itself, so the
             // name never costs a second round trip. The id form is unchanged.
+            let reference = if by_id {
+                segment.to_owned()
+            } else {
+                format!("{segment}@{instance_host}")
+            };
             let page = if by_id {
                 reads.profile_page(segment, PAGE, filter).await
             } else {
-                reads
-                    .profile_page_by_handle(&format!("{segment}@{instance_host}"), PAGE, filter)
-                    .await
+                reads.profile_page_by_handle(&reference, PAGE, filter).await
             }
             .ok()?;
+            let pinned_statuses = if tab == ProfileTab::Posts {
+                let pinned = if by_id {
+                    reads.profile_page_pinned(segment, PAGE).await
+                } else {
+                    reads.profile_page_by_handle_pinned(&reference, PAGE).await
+                };
+                pinned.ok().map(|page| page.statuses)
+            } else {
+                None
+            };
             return Some(render_account_page_with_style(
                 assets,
                 reader,
@@ -1203,6 +1269,7 @@ async fn read_entity_with<R: EntityReads>(
                 &page.account,
                 page.relationship.as_ref(),
                 &page.statuses,
+                pinned_statuses.as_deref(),
                 page.page.next.as_deref(),
                 page.backfill_pending,
                 tab,
@@ -1332,32 +1399,28 @@ async fn read_entity_pre_pages<R: EntityReads>(
             let account = reads.account(id).await.ok()?;
             let filter = profile_tab_filter(tab);
             let (statuses, cursor) = reads.account_statuses(id, PAGE, filter).await.ok()?;
-            let rendered = if tab == ProfileTab::Posts {
-                render_account_with_style(
-                    assets,
-                    reader,
-                    staff,
-                    &account,
-                    None,
-                    &statuses,
-                    cursor.as_deref(),
-                    style,
-                )
+            let pinned_statuses = if tab == ProfileTab::Posts {
+                reads
+                    .account_statuses_pinned(id, PAGE)
+                    .await
+                    .ok()
+                    .map(|(items, _)| items)
             } else {
-                render_account_page_with_style(
-                    assets,
-                    reader,
-                    staff,
-                    &account,
-                    None,
-                    &statuses,
-                    cursor.as_deref(),
-                    false,
-                    tab,
-                    style,
-                )
+                None
             };
-            Some(rendered)
+            Some(render_account_page_with_style(
+                assets,
+                reader,
+                staff,
+                &account,
+                None,
+                &statuses,
+                pinned_statuses.as_deref(),
+                cursor.as_deref(),
+                false,
+                tab,
+                style,
+            ))
         }
         PrePages::Status(id) => {
             let status = reads.status(id).await.ok()?;
@@ -2139,6 +2202,7 @@ pub fn render_public_account(
 }
 
 /// An account reached from a public post, opened on a specific profile tab.
+#[cfg(test)]
 pub fn render_public_account_tab(
     assets: &document::Assets,
     host: &str,
@@ -2147,13 +2211,27 @@ pub fn render_public_account_tab(
     statuses: Vec<nodus_client_core::model::Status>,
     tab: nodus_web::shared::router::ProfileTab,
 ) -> String {
-    render_public_account_with_web_tab(
+    render_public_account_tab_pinned(assets, host, id, account, statuses, None, tab)
+}
+
+/// An account reached from a public post, with the pinned posts already read.
+pub fn render_public_account_tab_pinned(
+    assets: &document::Assets,
+    host: &str,
+    id: &str,
+    account: nodus_client_core::model::Account,
+    statuses: Vec<nodus_client_core::model::Status>,
+    pinned_statuses: Option<Vec<nodus_client_core::model::Status>>,
+    tab: nodus_web::shared::router::ProfileTab,
+) -> String {
+    render_public_account_with_web_tab_pinned(
         assets,
         document::instance_host().as_deref(),
         host,
         id,
         account,
         statuses,
+        pinned_statuses,
         tab,
     )
 }
@@ -2179,18 +2257,43 @@ pub(crate) fn render_public_account_with_web(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn render_public_account_with_web_tab(
+    assets: &document::Assets,
+    web_host: Option<&str>,
+    host: &str,
+    id: &str,
+    account: nodus_client_core::model::Account,
+    statuses: Vec<nodus_client_core::model::Status>,
+    tab: nodus_web::shared::router::ProfileTab,
+) -> String {
+    render_public_account_with_web_tab_pinned(
+        assets, web_host, host, id, account, statuses, None, tab,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one public profile renderer needs the target, fetched lists, tab and web host"
+)]
+pub(crate) fn render_public_account_with_web_tab_pinned(
     assets: &document::Assets,
     web_host: Option<&str>,
     host: &str,
     id: &str,
     mut account: nodus_client_core::model::Account,
     mut statuses: Vec<nodus_client_core::model::Status>,
+    mut pinned_statuses: Option<Vec<nodus_client_core::model::Status>>,
     tab: nodus_web::shared::router::ProfileTab,
 ) -> String {
     nodus_ui::html::sanitize_account(&mut account);
     for status in &mut statuses {
         nodus_ui::html::sanitize_status(status);
+    }
+    if let Some(pinned) = pinned_statuses.as_mut() {
+        for status in pinned {
+            nodus_ui::html::sanitize_status(status);
+        }
     }
     let path = format!("/accounts/{host}/{id}{}", tab.suffix());
     let route = if tab == nodus_web::shared::router::ProfileTab::Posts {
@@ -2207,10 +2310,11 @@ pub(crate) fn render_public_account_with_web_tab(
         "segment": id,
         "account": &account,
         "statuses": &statuses,
+        "pinned_statuses": &pinned_statuses,
     });
     let inner = painted_with_web_host(web_host, Some(host), || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
-            runtime: StaticRuntime::profile(account.clone(), None, statuses, None),
+            runtime: StaticRuntime::profile(account.clone(), None, statuses, None, pinned_statuses),
             route,
             card: public_card_with_web(web_host, host),
             header: None,
@@ -3037,6 +3141,7 @@ mod painting {
     struct CountingReads {
         account: nodus_client_core::model::Account,
         statuses: Vec<nodus_client_core::model::Status>,
+        pinned_statuses: Vec<nodus_client_core::model::Status>,
         relationship: Option<nodus_client_core::model::Relationship>,
         context: nodus_client_core::model::Context,
         backfill_pending: bool,
@@ -3045,7 +3150,11 @@ mod painting {
         lookups: std::cell::Cell<usize>,
         page_reads: std::cell::Cell<usize>,
         handle_reads: std::cell::Cell<usize>,
+        pinned_page_reads: std::cell::Cell<usize>,
+        pinned_handle_reads: std::cell::Cell<usize>,
+        pinned_status_reads: std::cell::Cell<usize>,
         handles: std::cell::RefCell<Vec<String>>,
+        pinned_handles: std::cell::RefCell<Vec<String>>,
         filters: std::cell::RefCell<Vec<ProfilePostFilter>>,
         handle_error: Option<String>,
     }
@@ -3058,6 +3167,7 @@ mod painting {
             Self {
                 account,
                 statuses,
+                pinned_statuses: Vec::new(),
                 relationship: None,
                 context: nodus_client_core::model::Context::default(),
                 backfill_pending: false,
@@ -3066,7 +3176,11 @@ mod painting {
                 lookups: std::cell::Cell::new(0),
                 page_reads: std::cell::Cell::new(0),
                 handle_reads: std::cell::Cell::new(0),
+                pinned_page_reads: std::cell::Cell::new(0),
+                pinned_handle_reads: std::cell::Cell::new(0),
+                pinned_status_reads: std::cell::Cell::new(0),
                 handles: std::cell::RefCell::new(Vec::new()),
+                pinned_handles: std::cell::RefCell::new(Vec::new()),
                 filters: std::cell::RefCell::new(Vec::new()),
                 handle_error: None,
             }
@@ -3103,6 +3217,19 @@ mod painting {
                 backfill_pending: self.backfill_pending,
             }
         }
+
+        fn pinned_page(&self) -> super::ProfilePage {
+            super::ProfilePage {
+                account: self.account.clone(),
+                statuses: self.pinned_statuses.clone(),
+                relationship: self.relationship.clone(),
+                page: crate::mastodon::PageCursors {
+                    next: None,
+                    prev: None,
+                },
+                backfill_pending: false,
+            }
+        }
     }
 
     impl super::EntityReads for CountingReads {
@@ -3134,6 +3261,17 @@ mod painting {
             Ok((self.filtered_statuses(filter), None))
         }
 
+        async fn account_statuses_pinned(
+            &self,
+            _id: &str,
+            _limit: u16,
+        ) -> Result<(Vec<nodus_client_core::model::Status>, Option<String>), String> {
+            self.hit();
+            self.pinned_status_reads
+                .set(self.pinned_status_reads.get() + 1);
+            Ok((self.pinned_statuses.clone(), None))
+        }
+
         async fn status(&self, _id: &str) -> Result<nodus_client_core::model::Status, String> {
             self.hit();
             self.statuses
@@ -3159,6 +3297,16 @@ mod painting {
             Ok(self.page(filter))
         }
 
+        async fn profile_page_pinned(
+            &self,
+            _id: &str,
+            _limit: u16,
+        ) -> Result<super::ProfilePage, String> {
+            self.hit();
+            self.pinned_page_reads.set(self.pinned_page_reads.get() + 1);
+            Ok(self.pinned_page())
+        }
+
         async fn profile_page_by_handle(
             &self,
             handle: &str,
@@ -3173,6 +3321,21 @@ mod painting {
                 return Err(error.clone());
             }
             Ok(self.page(filter))
+        }
+
+        async fn profile_page_by_handle_pinned(
+            &self,
+            handle: &str,
+            _limit: u16,
+        ) -> Result<super::ProfilePage, String> {
+            self.hit();
+            self.pinned_handle_reads
+                .set(self.pinned_handle_reads.get() + 1);
+            self.pinned_handles.borrow_mut().push(handle.to_owned());
+            if let Some(error) = &self.handle_error {
+                return Err(error.clone());
+            }
+            Ok(self.pinned_page())
         }
 
         async fn status_page(&self, _id: &str) -> Result<super::StatusPage, String> {
@@ -3230,8 +3393,17 @@ mod painting {
         .await
         .expect("the pages profile paints");
 
-        assert_eq!(reads.count(), 1, "one request per profile render");
+        assert_eq!(
+            reads.count(),
+            2,
+            "one profile render reads the page and its pinned statuses"
+        );
         assert_eq!(reads.page_reads.get(), 1, "the id form is one page read");
+        assert_eq!(
+            reads.pinned_page_reads.get(),
+            1,
+            "the Posts tab also reads the pinned page"
+        );
         assert_eq!(reads.handle_reads.get(), 0, "an id is not a handle");
         assert_eq!(reads.lookups.get(), 0, "an id needs no lookup");
         assert!(html.contains("Alice Example"), "{html}");
@@ -3241,6 +3413,59 @@ mod painting {
         assert!(
             html.contains("\"backfill_pending\":true"),
             "the profile island carries the origin's pending state: {html}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pages_profile_paints_pinned_posts_above_the_timeline_without_duplicates() {
+        crate::capabilities::remember_for_test(
+            "pages.example",
+            nodus_ui::capabilities::Capabilities::from_published(&[
+                nodus_ui::capabilities::Feature::Pages.as_str().to_owned(),
+            ]),
+        );
+        let alice = test_account("1", "Alice Example", "Writer of things");
+        let mut pinned = test_status("10", "Pinned post body", &alice);
+        pinned.pinned = Some(true);
+        let regular = test_status("11", "Regular post body", &alice);
+        let mut reads = CountingReads::new(alice, vec![pinned.clone(), regular]);
+        reads.pinned_statuses = vec![pinned];
+
+        let html = super::read_entity_with(
+            &reads,
+            &test_assets(),
+            &reader("viewer@pages.example"),
+            false,
+            "/accounts/1",
+            None,
+        )
+        .await
+        .expect("the pages profile paints pinned posts");
+
+        assert_eq!(reads.pinned_page_reads.get(), 1, "pinned idle read once");
+        let body = html
+            .split("<script id=\"nodus-page\"")
+            .next()
+            .unwrap_or(&html);
+        let pinned_section = body
+            .find("data-profile-pinned")
+            .expect("pinned section painted");
+        let pinned_body = body
+            .find("Pinned post body")
+            .expect("pinned status painted");
+        let regular_body = body
+            .find("Regular post body")
+            .expect("regular status painted");
+        assert!(pinned_section < pinned_body, "{body}");
+        assert!(pinned_body < regular_body, "pinned posts lead: {body}");
+        assert_eq!(
+            body.matches("Pinned post body").count(),
+            1,
+            "pinned status must not repeat in the regular list: {body}"
+        );
+        assert!(
+            html.contains("\"pinned_statuses\""),
+            "island carries pinned statuses for hydration: {html}"
         );
     }
 
@@ -3282,6 +3507,11 @@ mod painting {
         .expect("the pages media profile paints");
 
         assert_eq!(reads.count(), 1, "one request for the media tab paint");
+        assert_eq!(
+            reads.pinned_page_reads.get(),
+            0,
+            "the Media tab does not read the pinned page"
+        );
         assert_eq!(
             reads.filters.borrow().as_slice(),
             &[ProfilePostFilter::MediaOnly],
@@ -3330,6 +3560,11 @@ mod painting {
 
         assert_eq!(reads.count(), 1, "one request for a handle media paint");
         assert_eq!(
+            reads.pinned_handle_reads.get(),
+            0,
+            "the Media tab does not read pinned posts"
+        );
+        assert_eq!(
             reads.filters.borrow().as_slice(),
             &[ProfilePostFilter::MediaOnly]
         );
@@ -3363,7 +3598,11 @@ mod painting {
         .await
         .expect("the pages handle profile paints");
 
-        assert_eq!(reads.count(), 1, "one request for a handle profile");
+        assert_eq!(
+            reads.count(),
+            2,
+            "a handle profile reads the page and its pinned statuses"
+        );
         assert_eq!(
             reads.lookups.get(),
             0,
@@ -3371,6 +3610,15 @@ mod painting {
         );
         assert_eq!(reads.page_reads.get(), 0, "a handle is not read by id");
         assert_eq!(reads.handle_reads.get(), 1, "one handle-shaped page read");
+        assert_eq!(
+            reads.pinned_handle_reads.get(),
+            1,
+            "the pinned handle read resolves through the same handle"
+        );
+        assert_eq!(
+            reads.pinned_handles.borrow().first().map(String::as_str),
+            Some("alice@pages.example")
+        );
         assert_eq!(
             reads.handles.borrow().first().map(String::as_str),
             Some("alice@pages.example"),
@@ -3405,7 +3653,16 @@ mod painting {
             "the fallback has no handle read"
         );
         assert_eq!(reads.page_reads.get(), 0, "the fallback has no page read");
-        assert_eq!(reads.count(), 3, "lookup plus the account and posts reads");
+        assert_eq!(
+            reads.pinned_status_reads.get(),
+            1,
+            "the fallback reads pinned posts too"
+        );
+        assert_eq!(
+            reads.count(),
+            4,
+            "lookup plus the account, posts and pinned reads"
+        );
         assert!(html.contains("First post body"), "{html}");
     }
 
@@ -3516,8 +3773,8 @@ mod painting {
 
         assert_eq!(
             reads.count(),
-            2,
-            "the fallback still reads account and page"
+            3,
+            "the fallback still reads account, posts and pinned posts"
         );
         assert!(html.contains("Alice Example"), "{html}");
         assert!(html.contains("First post body"), "{html}");
@@ -3584,6 +3841,49 @@ mod painting {
         assert_eq!(parsed["segment"], "1");
         assert!(parsed.get("relationship").is_none(), "{island}");
         assert!(html.contains("First post body"), "{html}");
+    }
+
+    #[test]
+    fn public_profile_paints_pinned_posts_above_the_timeline_without_duplicates() {
+        let alice = test_account("1", "Alice Example", "Writer of things");
+        let mut pinned = test_status("10", "Pinned public body", &alice);
+        pinned.pinned = Some(true);
+        let regular = test_status("11", "Regular public body", &alice);
+        let html = super::render_public_account_tab_pinned(
+            &test_assets(),
+            "pages.example",
+            "1",
+            alice,
+            vec![pinned.clone(), regular],
+            Some(vec![pinned]),
+            nodus_web::shared::router::ProfileTab::Posts,
+        );
+        let body = html
+            .split("<script id=\"nodus-page\"")
+            .next()
+            .unwrap_or(&html);
+        let pinned_section = body
+            .find("data-profile-pinned")
+            .expect("pinned section painted");
+        let pinned_text = body
+            .find("Pinned public body")
+            .expect("pinned status painted");
+        let regular_text = body
+            .find("Regular public body")
+            .expect("regular status painted");
+        assert!(pinned_section < pinned_text, "{body}");
+        assert!(pinned_text < regular_text, "pinned leads regular: {body}");
+        assert_eq!(
+            body.matches("Pinned public body").count(),
+            1,
+            "the pinned status is not repeated in the regular list: {body}"
+        );
+        let (_, after) = html
+            .split_once("<script id=\"nodus-page\" type=\"application/json\">")
+            .expect("public profile island");
+        let (island, _) = after.split_once("</script>").expect("island closes");
+        let parsed: serde_json::Value = serde_json::from_str(island).expect("valid island");
+        assert_eq!(parsed["pinned_statuses"][0]["id"], "10");
     }
 
     #[test]

@@ -385,3 +385,84 @@ fn a_visitor_media_tab_paints_only_posts_with_media() {
     assert!(html.contains(r#"href="/@bob/media""#), "{html}");
     assert!(html.contains("Media only"), "{html}");
 }
+
+/// A visitor runtime with a pinned page already read, mirroring the SSR/seed state.
+struct PinnedVisitorRuntime {
+    inner: VisitorRuntime,
+}
+
+impl Runtime for PinnedVisitorRuntime {
+    fn revision(&self) -> Signal<u64> {
+        self.inner.revision()
+    }
+
+    fn now_millis(&self) -> f64 {
+        0.0
+    }
+
+    fn timeline(&self, kind: &TimelineKind) -> TimelineReply {
+        self.inner.timeline(kind)
+    }
+
+    fn load_timeline(
+        &self,
+        kind: TimelineKind,
+        cursor: Option<String>,
+        done: Callback<Result<(), String>>,
+    ) {
+        self.inner.load_timeline(kind, cursor, done);
+    }
+
+    fn public_account(&self, host: &str, id: &str) -> Option<Account> {
+        self.inner.public_account(host, id)
+    }
+
+    fn public_account_statuses(&self, host: &str, id: &str) -> Vec<Status> {
+        self.inner.public_account_statuses(host, id)
+    }
+
+    fn public_account_statuses_loaded(&self, host: &str, id: &str) -> bool {
+        self.inner.public_account_statuses_loaded(host, id)
+    }
+
+    fn public_account_pinned_statuses(&self, _host: &str, _id: &str) -> Vec<Status> {
+        let mut pinned = visitor_status("90");
+        pinned.pinned = Some(true);
+        vec![pinned]
+    }
+
+    fn public_account_pinned_statuses_loaded(&self, _host: &str, _id: &str) -> bool {
+        true
+    }
+
+    fn infinite_more(&self, active: Signal<bool>, on_load: Callback<()>) -> Option<ChildrenFn> {
+        self.inner.infinite_more(active, on_load)
+    }
+}
+
+#[test]
+fn a_visitor_profile_paints_pinned_posts_above_the_timeline_without_duplicates() {
+    let card: CardRenderer = Arc::new(|status: Status, _gallery| {
+        view! { <div data-card-status=status.id.clone()></div> }.into_any()
+    });
+    let html = Owner::new().with(|| {
+        PublicAccountScreen(PublicAccountScreenProps {
+            runtime: Arc::new(PinnedVisitorRuntime {
+                inner: VisitorRuntime::paged(),
+            }),
+            host: "mastodon.test".to_owned(),
+            id: "7".to_owned(),
+            initial_tab: nodus_web::shared::router::ProfileTab::Posts,
+            card,
+        })
+        .to_html()
+    });
+    let pinned_section = html.find("data-profile-pinned").expect("pinned section");
+    let pinned_card = html.find(r#"data-card-status="90""#).expect("pinned card");
+    assert!(pinned_section < pinned_card, "{html}");
+    assert_eq!(
+        html.matches(r#"data-card-status="90""#).count(),
+        1,
+        "pinned post must not repeat in the regular list: {html}"
+    );
+}

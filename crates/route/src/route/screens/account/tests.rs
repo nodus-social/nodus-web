@@ -684,3 +684,79 @@ fn media_tab_reads_the_server_backed_media_only_page() {
     assert!(html.contains(r#"data-card-status="media-1""#), "{html}");
     assert!(!html.contains(r#"data-card-status="plain-2""#), "{html}");
 }
+
+/// A profile whose server-backed pinned page holds one post that also appears in the
+/// regular timeline, so the screen's dedup and ordering can be checked in SSR/CSR paint.
+struct PinnedProfileRuntime;
+
+impl Runtime for PinnedProfileRuntime {
+    fn revision(&self) -> Signal<u64> {
+        Signal::derive(|| 0)
+    }
+
+    fn now_millis(&self) -> f64 {
+        0.0
+    }
+
+    fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
+        let mut pinned = status_with_media("pinned-1", false);
+        pinned.pinned = Some(true);
+        TimelineReply {
+            items: vec![pinned, status_with_media("regular-2", false)],
+            cursor: Some("older-cursor".to_owned()),
+            held: true,
+            unavailable: false,
+        }
+    }
+
+    fn load_timeline(
+        &self,
+        _kind: TimelineKind,
+        _cursor: Option<String>,
+        _done: Callback<Result<(), String>>,
+    ) {
+    }
+
+    fn account(&self, id: &str) -> Option<Account> {
+        (id == "42").then(|| profile_account(Vec::new(), 2))
+    }
+
+    fn page(&self, kind: &nodus_state::page::PageKind) -> Option<nodus_state::page::PageEntry> {
+        match kind {
+            nodus_state::page::PageKind::AccountStatuses(id, query)
+                if id == "42" && query.pinned =>
+            {
+                let mut pinned = status_with_media("pinned-1", false);
+                pinned.pinned = Some(true);
+                Some(nodus_state::page::PageEntry {
+                    items: nodus_state::page::PageItems::Statuses(vec![pinned]),
+                    cursor: None,
+                    fetched_at: None,
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+#[test]
+fn profile_pinned_page_paints_above_the_timeline_without_duplicates() {
+    let html = render_tab_with(
+        Arc::new(PinnedProfileRuntime),
+        nodus_web::shared::router::ProfileTab::Posts,
+    );
+    let pinned_section = html.find("data-profile-pinned").expect("pinned section");
+    let pinned_card = html
+        .find(r#"data-card-status="pinned-1""#)
+        .expect("pinned card");
+    let regular_card = html
+        .find(r#"data-card-status="regular-2""#)
+        .expect("regular card");
+    assert!(pinned_section < pinned_card, "{html}");
+    assert!(pinned_card < regular_card, "{html}");
+    assert_eq!(
+        html.matches(r#"data-card-status="pinned-1""#).count(),
+        1,
+        "pinned post must not repeat in the regular list: {html}"
+    );
+}

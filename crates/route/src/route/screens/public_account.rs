@@ -34,11 +34,21 @@ pub fn PublicAccountScreen(
     let runtime = StoredValue::new(runtime);
     let account = RwSignal::new(runtime.get_value().public_account(&host, &id));
     let statuses = RwSignal::new(runtime.get_value().public_account_statuses(&host, &id));
+    let pinned = RwSignal::new(
+        runtime
+            .get_value()
+            .public_account_pinned_statuses(&host, &id),
+    );
     let account_loaded = RwSignal::new(account.get_untracked().is_some());
     let statuses_loaded = RwSignal::new(
         runtime
             .get_value()
             .public_account_statuses_loaded(&host, &id),
+    );
+    let pinned_loaded = RwSignal::new(
+        runtime
+            .get_value()
+            .public_account_pinned_statuses_loaded(&host, &id),
     );
     let account_error = RwSignal::new(None::<String>);
     let statuses_error = RwSignal::new(None::<String>);
@@ -78,10 +88,12 @@ pub fn PublicAccountScreen(
     let post_query = Signal::derive(move || super::post_controls::ProfilePostQuery {
         filter: post_filter.get(),
         sort: post_sort.get(),
+        pinned: false,
     });
     let initial_query = super::post_controls::ProfilePostQuery {
         filter: post_filter.get_untracked(),
         sort: post_sort.get_untracked(),
+        pinned: false,
     };
     // A server-painted Media tab already fetched only_media statuses, and a cached
     // Posts page may hold media rows: seed the filtered view from them (filtered locally
@@ -196,12 +208,38 @@ pub fn PublicAccountScreen(
             .load_public_account_statuses(statuses_host.clone(), wanted, done);
     });
 
+    let pinned_host = host.clone();
+    let pinned_pending = RwSignal::new(false);
+    let load_pinned = Callback::new(move |()| {
+        if pinned_loaded.get_untracked() || pinned_pending.get_untracked() {
+            return;
+        }
+        pinned_pending.set(true);
+        let wanted = resolved.get_untracked();
+        let done = Callback::new(move |result: Result<Vec<Status>, String>| {
+            alive.if_alive(|| {
+                pinned_pending.set(false);
+                pinned_loaded.set(true);
+                match result {
+                    Ok(found) => pinned.set(found),
+                    Err(_) => pinned.set(Vec::new()),
+                }
+            });
+        });
+        runtime
+            .get_value()
+            .load_public_account_pinned_statuses(pinned_host.clone(), wanted, done);
+    });
+
     Effect::new(move |_| {
         if !account_loaded.get_untracked() {
             load_account.run(());
         }
         if !statuses_loaded.get_untracked() {
             load_statuses.run(());
+        }
+        if matches!(tab.get(), Tab::Posts) && !pinned_loaded.get_untracked() {
+            load_pinned.run(());
         }
     });
 
@@ -453,6 +491,13 @@ pub fn PublicAccountScreen(
         }
     });
     let statuses_view = Signal::derive(move || posts_view.get().items);
+    let pinned_statuses_view = Signal::derive(move || {
+        if matches!(tab.get(), Tab::Posts) {
+            pinned.get()
+        } else {
+            Vec::new()
+        }
+    });
     let count_label = Signal::derive(move || {
         posts_view.with(super::post_controls::ProfilePostsView::count_label)
     });
@@ -728,6 +773,7 @@ pub fn PublicAccountScreen(
                 account=profile_signal
                 relationship=Signal::stored(None)
                 statuses=statuses_view
+                pinned_statuses=pinned_statuses_view
                 show_statuses=show_statuses
                 show_verbs=Signal::stored(false)
                 tabs=tabs.get_value()

@@ -261,6 +261,25 @@ impl Client {
             filter,
             ..ProfilePostQuery::default()
         };
+        self.account_statuses_query(id, limit, query).await
+    }
+
+    /// One account's pinned posts, read through the profile `pinned` filter.
+    pub async fn account_statuses_pinned(
+        &self,
+        id: &str,
+        limit: u16,
+    ) -> Result<(Vec<Status>, Option<String>), String> {
+        self.account_statuses_query(id, limit, ProfilePostQuery::pinned())
+            .await
+    }
+
+    async fn account_statuses_query(
+        &self,
+        id: &str,
+        limit: u16,
+        query: ProfilePostQuery,
+    ) -> Result<(Vec<Status>, Option<String>), String> {
         let page = self
             .instance
             .account_statuses_query(&LocalId(id.to_owned()), &query, PageParams::first(limit))
@@ -297,7 +316,13 @@ impl Client {
         limit: u16,
         filter: ProfilePostFilter,
     ) -> Result<ProfilePage, String> {
-        self.profile_page_at(id, limit, filter).await
+        self.profile_page_at(id, limit, filter, false).await
+    }
+
+    /// A profile page narrowed to the statuses its author pinned.
+    pub async fn profile_page_pinned(&self, id: &str, limit: u16) -> Result<ProfilePage, String> {
+        self.profile_page_at(id, limit, ProfilePostFilter::All, true)
+            .await
     }
 
     /// A profile page addressed by `name@host`, resolved by the instance in the same
@@ -312,7 +337,17 @@ impl Client {
         limit: u16,
         filter: ProfilePostFilter,
     ) -> Result<ProfilePage, String> {
-        self.profile_page_at(handle, limit, filter).await
+        self.profile_page_at(handle, limit, filter, false).await
+    }
+
+    /// A handle-addressed profile page narrowed to the statuses its author pinned.
+    pub async fn profile_page_by_handle_pinned(
+        &self,
+        handle: &str,
+        limit: u16,
+    ) -> Result<ProfilePage, String> {
+        self.profile_page_at(handle, limit, ProfilePostFilter::All, true)
+            .await
     }
 
     async fn profile_page_at(
@@ -320,6 +355,7 @@ impl Client {
         reference: &str,
         limit: u16,
         filter: ProfilePostFilter,
+        pinned: bool,
     ) -> Result<ProfilePage, String> {
         // `reference` is one path segment, and `limit` is a query parameter: `url` pushes
         // each segment through `path_segments_mut().push`, which percent-encodes `?`, so a
@@ -335,6 +371,9 @@ impl Client {
             .map_err(|error| error.to_string())?;
         if filter.only_media() {
             url.query_pairs_mut().append_pair("only_media", "true");
+        }
+        if pinned {
+            url.query_pairs_mut().append_pair("pinned", "true");
         }
         self.instance
             .fetch(self.instance.get(url))
@@ -627,6 +666,9 @@ mod tests {
                         if let Some(only_media) = params.get("only_media") {
                             recorded.push_str(&format!("&only_media={only_media}"));
                         }
+                        if let Some(pinned) = params.get("pinned") {
+                            recorded.push_str(&format!("&pinned={pinned}"));
+                        }
                         recorder.lock().unwrap().push(recorded);
                         Json(serde_json::json!({
                             "account": { "id": reference, "acct": "grace" },
@@ -667,6 +709,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(media.account.id, "01M7YZM0KN5V1STTJDR6D5EGAW");
+        let pinned = client
+            .profile_page_pinned("01M7YZM0KN5V1STTJDR6D5EGAW", 20)
+            .await
+            .unwrap();
+        assert_eq!(pinned.account.id, "01M7YZM0KN5V1STTJDR6D5EGAW");
+        let pinned_handle = client
+            .profile_page_by_handle_pinned("grace@nodus.test", 20)
+            .await
+            .unwrap();
+        assert_eq!(pinned_handle.account.acct, "grace");
 
         assert_eq!(
             seen.lock().unwrap().clone(),
@@ -674,8 +726,45 @@ mod tests {
                 "01M7YZM0KN5V1STTJDR6D5EGAW?limit=20".to_owned(),
                 "grace@nodus.test?limit=20".to_owned(),
                 "01M7YZM0KN5V1STTJDR6D5EGAW?limit=20&only_media=true".to_owned(),
+                "01M7YZM0KN5V1STTJDR6D5EGAW?limit=20&pinned=true".to_owned(),
+                "grace@nodus.test?limit=20&pinned=true".to_owned(),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn pinned_account_statuses_send_the_pinned_filter() {
+        use std::sync::{Arc, Mutex};
+
+        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let recorder = Arc::clone(&seen);
+        let app = Router::new().route(
+            "/api/v1/accounts/{id}/statuses",
+            get(
+                move |axum::extract::Path(_id): axum::extract::Path<String>,
+                      Query(params): Query<BTreeMap<String, String>>| {
+                    let recorder = Arc::clone(&recorder);
+                    async move {
+                        let pinned = params.get("pinned").cloned().unwrap_or_default();
+                        recorder.lock().unwrap().push(format!("pinned={pinned}"));
+                        Json(serde_json::json!([]))
+                    }
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = Client::for_test(&format!("http://{addr}"), "test-token");
+        let (pinned, _) = client
+            .account_statuses_pinned("01M7YZM0KN5V1STTJDR6D5EGAW", 20)
+            .await
+            .unwrap();
+        assert!(pinned.is_empty());
+        assert_eq!(seen.lock().unwrap().clone(), vec!["pinned=true".to_owned()]);
     }
 
     #[tokio::test]
