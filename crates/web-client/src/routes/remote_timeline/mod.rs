@@ -166,6 +166,22 @@ pub fn RemoteTimelineScreen(host: String, channel: String) -> impl IntoView {
                 },
             );
 
+            let on_delete = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(
+                move |ev: web_sys::MessageEvent| {
+                    let Some(text) = ev.data().as_string() else {
+                        return;
+                    };
+                    let deleted_id = text.trim().to_owned();
+                    if deleted_id.is_empty() {
+                        return;
+                    }
+                    alive.if_alive(|| {
+                        items.update(|list| list.retain(|s| s.id != deleted_id));
+                        pending_new.update(|buf| buf.retain(|s| s.id != deleted_id));
+                    });
+                },
+            );
+
             let on_error = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
                 alive.if_alive(|| {
                     if !paused.get_untracked() {
@@ -178,12 +194,14 @@ pub fn RemoteTimelineScreen(host: String, channel: String) -> impl IntoView {
                 es.add_event_listener_with_callback("status", on_status.as_ref().unchecked_ref());
             let _ =
                 es.add_event_listener_with_callback("update", on_update.as_ref().unchecked_ref());
+            let _ =
+                es.add_event_listener_with_callback("delete", on_delete.as_ref().unchecked_ref());
             let _ = es.add_event_listener_with_callback("error", on_error.as_ref().unchecked_ref());
 
             // Keep closures alive for the lifetime of the EventSource and close cleanly on cleanup.
-            let handle = StoredValue::new_local((es, on_status, on_update, on_error));
+            let handle = StoredValue::new_local((es, on_status, on_update, on_delete, on_error));
             on_cleanup(move || {
-                handle.with_value(|(es, _, _, _)| es.close());
+                handle.with_value(|(es, _, _, _, _)| es.close());
                 handle.dispose();
             });
         });
