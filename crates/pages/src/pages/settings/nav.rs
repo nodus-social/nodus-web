@@ -117,7 +117,7 @@ impl SettingsSection {
             Self::TwoFactor => "A second proof when you sign in.",
             Self::Export => "A copy of what this instance holds about you.",
             Self::Media => "Every picture you uploaded, and what still holds each one.",
-            Self::Instance => "What this server says about itself, and this app’s sync and feeds.",
+            Self::Instance => "What this server says about itself, and this app’s settings.",
         }
     }
 
@@ -163,9 +163,10 @@ impl SettingsSection {
 
     /// Whether the strip offers this section as a tab.
     ///
-    /// Every section is offered: each one either names its gate or is a form this shell
-    /// owns, and [`Self::drawn`] is the only filter left — a known answer that omits the
-    /// name withholds the tab while the section keeps its address.
+    /// Every section but the Media library is offered: each one either names its gate or
+    /// is a form this shell owns, and [`Self::drawn`] is the only filter left — a known
+    /// answer that omits the name withholds the tab while the section keeps its address.
+    /// The Media library stays reachable by direct address but is withdrawn from the strip.
     #[must_use]
     pub const fn offered(self) -> bool {
         !matches!(self, Self::Media)

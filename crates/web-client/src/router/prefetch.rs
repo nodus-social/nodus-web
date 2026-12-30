@@ -15,9 +15,7 @@ use nodus_client_sdk::Timeline;
 use nodus_client_sdk::page::PageKind;
 
 use crate::shared::router::Route;
-use crate::state::bridge::{
-    actions, ensure_posts_loaded, notifications, pages, patience, timeline, with_sdk,
-};
+use crate::state::bridge::{actions, notifications, pages, patience, timeline, with_sdk};
 use crate::state::runtime;
 
 const PREFETCH_TIMEOUT: Duration = Duration::from_millis(2500);
@@ -89,7 +87,6 @@ pub(super) fn is_core_ready(to: &Route) -> bool {
         Route::Scheduled => !is_signed_in() || pages::read(&PageKind::Scheduled).is_some(),
         Route::Directory => !is_signed_in() || pages::read(&PageKind::Directory(true)).is_some(),
         Route::Notifications => !is_signed_in() || notifications::loaded().get_untracked(),
-        Route::Feed => !is_signed_in() || !with_sdk(|sdk| sdk.state().posts.get().items.is_empty()),
         _ => true,
     }
 }
@@ -176,11 +173,6 @@ async fn fetch_inner(to: &Route) {
         }
         Route::Notifications if is_signed_in() => {
             notifications::ensure_loaded_async().await;
-        }
-        Route::Feed
-            if is_signed_in() && crate::state::bridge::feature("feed_accounts").get_untracked() =>
-        {
-            ensure_posts_loaded().await;
         }
         _ => {}
     }

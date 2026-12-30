@@ -1,7 +1,7 @@
 //! Fixtures for the end-to-end tests.
 //!
 //! The client is the thing under test, so every response here is a constant: no
-//! instance, no recommendation service, no database. That is what makes these tests
+//! instance, no server process, no database. That is what makes these tests
 //! cheap enough to run on every commit — and honest, because a test that needed a live
 //! instance would be measuring the instance.
 
@@ -117,9 +117,6 @@ export const CORS = {
  * is a fully-equipped Nodus instance: a test that wants a narrower one passes `features`.
  */
 export const FEATURES = [
-  'feed_accounts',
-  'events',
-  'sync_token',
   'admin',
   'moderation',
   'scanners',
@@ -266,19 +263,6 @@ export function instanceRule(overrides = {}) {
   }
 }
 
-/** An empty recommendation feed, in the envelope the discovery API uses. */
-export function emptyFeed() {
-  return {
-    feed_id: 'stub-feed',
-    generated_at: '2026-11-07T12:00:00.000Z',
-    contract: '0.1.0',
-    model_version: 1,
-    similarity_age_hours: 0,
-    items: [],
-    next_cursor: null,
-  }
-}
-
 export async function stubApi(
   page,
   {
@@ -395,22 +379,6 @@ export async function stubApi(
   await page.route('**/api/v1/notifications**', (route) =>
     route.fulfill({ headers: CORS, json: notifications }),
   )
-  await page.route('**/api/v1/me', (route) =>
-    route.fulfill({ headers: CORS, json: {
-        acct: 'ada',
-        instance_host: HOST,
-        sync_enabled: false,
-        telemetry_opt_in: false,
-        contract: '0.1.0',
-      },
-    }),
-  )
-  // The recommendation feed is its own service behind the same origin, so it is stubbed on
-  // this origin rather than on the instance's.
-  await page.route('**/api/v1/feed/accounts**', (route) => route.fulfill({ headers: CORS, json: emptyFeed() }))
-  await page.route('**/api/v1/feed/posts**', (route) => route.fulfill({ headers: CORS, json: emptyFeed() }))
-  await page.route('**/api/v1/events**', (route) => route.fulfill({ status: 204, headers: CORS }))
-  await page.route('**/api/v1/sync/token**', (route) => route.fulfill({ status: 204, headers: CORS }))
   await page.route('**/api/v1/blocks**', (route) => route.fulfill({ headers: CORS, json: [] }))
   await page.route('**/api/v1/mutes**', (route) => route.fulfill({ headers: CORS, json: [] }))
   // Registered last: Playwright consults handlers newest-first, so this sees the preflight

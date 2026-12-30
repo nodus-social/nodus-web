@@ -39,7 +39,7 @@ impl Initial {
         };
         Self {
             editing: Some(status.id.clone()),
-            text: crate::routes::feed::posts::plain_text(&status.content),
+            text: crate::routes::format::plain_text(&status.content),
             visibility: status.visibility,
             media: status.media_attachments.clone(),
             language: status.language.clone().unwrap_or_default(),

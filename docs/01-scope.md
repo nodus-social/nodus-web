@@ -2,20 +2,18 @@
 
 Status: draft · Last revised: 2026-11-06 (decisions D5, D6)
 
-A **complete Mastodon web client** written in Rust and compiled to WebAssembly,
-plus the discovery views that are the reason it exists. "Complete" means a user
-can switch to it as their daily client, not that it has a settings toggle for
-every instance feature.
+A **complete Mastodon web client** written in Rust and compiled to WebAssembly.
+"Complete" means a user can switch to it as their daily client, not that it has a
+settings toggle for every instance feature.
 
 ## Why Leptos
 
 - **Fine-grained reactivity.** Signals, not VDOM diffing: a 300-post timeline
   re-renders the one post that changed. This is the structural difference that
   matters for dense lists, and the main reason not to use Yew here.
-- **One language end to end.** `nodus-shared` (DTOs) and
-  `nodus-client-core` (instance client) are compiled into the browser, the
-  API and the worker, so a wrong field is a compile error on every side at once
-  instead of a runtime 500 in production.
+- **One language end to end.** `nodus-protocol`, `nodus-client-core` and
+  `nodus-client-sdk` are compiled into the browser, so a wrong field is a compile
+  error at build time instead of a runtime 500 in production.
 - **Hydration available later** without changing the app model — relevant only if
   some public, unauthenticated page ever needs SEO ([05-quality.md](05-quality.md),
   decision D8).
@@ -42,8 +40,7 @@ daily-driver parity, M4 adds the long tail.
 | Notifications | paginated, grouped types, mark-as-read, filter by type |
 | Profiles | header, fields, tabs (posts, replies, media), follow/unfollow/block/mute, moved-to banner |
 | Compose | text, CW, visibility, media upload, poll; local draft persistence |
-| **Feed tab** | recommended accounts + posts, reasons, follow in place, dismiss, feedback |
-| Settings | theme, instance, sync consent, data export/delete, sign out + revoke |
+| Settings | theme, instance, data export/delete, sign out + revoke |
 
 ### M3 — daily-driver parity
 
@@ -75,17 +72,5 @@ VAPID per instance), quote posts when the instance advertises them.
   degrade gracefully; they are not targets.
 - **Storing passwords.** Credentials only ever touch the instance's own login
   page during the `authorize` redirect.
-- **Ranking math.** The client renders ranked items with reasons; it never
-  recomputes scores ([02-architecture.md](02-architecture.md)).
-
-## The Feed tab is part of M2
-
-Deliberately, the recommender's surface ships in the *first* usable client
-rather than after parity. The reason is sequencing risk: if the Feed arrives only
-after months of parity work, we learn nothing about whether recommendations work
-until the expensive part is finished. The feed API exists from recommender M2, so
-the tab has something real to render.
-
-Contract dependency: the Feed tab consumes `GET /api/v1/feed/accounts` and
-`/feed/posts` from our API while the rest of the client talks to the instance
-directly — two different origins, two different failure modes, one app.
+- **Recommendation ranking.** The client renders timelines from the instance's
+  own API; it does not rank accounts or posts.

@@ -1,9 +1,4 @@
-//! Settings: the instance this browser holds a session for, the sync consent, and
-//! sign-out.
-//!
-//! Background sync lives in [`sync`]: it is the one card here that talks to the
-//! server, and keeping it beside the session card would make this screen the place
-//! where two unrelated questions are answered.
+//! Settings: the instance this browser holds a session for, and sign-out.
 
 use leptos::prelude::*;
 use nodus_pages::Note;
@@ -12,7 +7,6 @@ use nodus_pages::pages::settings::nav::SettingsSection;
 use nodus_pages::pages::settings::two_factor::TwoFactorCard;
 
 use crate::routes::settings::notifications::NotificationsCard;
-use crate::routes::settings::sync::SyncCard;
 use crate::state::bridge::{revision, with_sdk};
 
 mod accounts;
@@ -29,23 +23,21 @@ mod refusal;
 #[cfg(feature = "admin")]
 pub(crate) mod admin;
 pub(crate) mod clock;
-mod feeds;
 pub(crate) mod filters;
 pub(crate) mod instance;
 mod moderation;
 mod notifications;
 mod profile;
+mod remote_timeline;
 pub(crate) mod sensitive;
 mod session;
 mod sessions;
-pub(crate) mod sync;
 pub(crate) mod tags;
 mod translation;
 
 use accounts::AccountsCard;
 use clock::ClockCard;
 use export::ExportCard;
-use feeds::FeedsCard;
 use filters::FiltersCard;
 use instance::InstanceCard;
 use media::MediaLibraryScreen;
@@ -54,6 +46,7 @@ use moderation::ModerationLinks;
 use people::{SettingsPeople, Which};
 use preferences::PreferencesCard;
 use profile::{ProfileCard, SocialProfileCard};
+use remote_timeline::RemoteTimelinesCard;
 use sensitive::SensitiveCard;
 use session::SessionCard;
 use sessions::SessionsCard;
@@ -64,9 +57,6 @@ use translation::TranslationCard;
 #[component]
 pub fn SettingsBody(section: SettingsSection) -> impl IntoView {
     let revision = revision();
-    // The sync card is one Nodus capability: an instance that does not keep the token does
-    // not answer for it, and the card is not drawn.
-    let sync_token = crate::state::bridge::feature("sync_token");
 
     let host = move || {
         revision.get();
@@ -107,7 +97,7 @@ pub fn SettingsBody(section: SettingsSection) -> impl IntoView {
                     "Appearance preferences here stay in this browser; they are not saved to your account."
                 </Note>
                 <LayoutEditorCard/>
-                <feeds::RemoteFeedsCard/>
+                <RemoteTimelinesCard/>
                 <TranslationCard/>
             </Show>
 
@@ -165,10 +155,6 @@ pub fn SettingsBody(section: SettingsSection) -> impl IntoView {
 
             <Show when=move || section == SettingsSection::Instance>
                 <InstanceCard/>
-                <Show when=move || sync_token.get()>
-                    <SyncCard/>
-                </Show>
-                <FeedsCard/>
             </Show>
     }
 }

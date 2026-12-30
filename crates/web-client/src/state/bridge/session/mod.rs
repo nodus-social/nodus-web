@@ -16,9 +16,8 @@ use wasm_bindgen::JsCast as _;
 
 use self::record::StoredSession;
 use super::capabilities;
-use super::feed::load_first_page;
 use super::misskey::MisskeyBridge;
-use super::{WebSdk, WebSdkError, feed_ui, forget_account_views, handle, install, provider};
+use super::{WebSdk, WebSdkError, forget_account_views, handle, install, provider, startup_ui};
 
 mod record;
 /// What the signed-in account's own credentials document says about its staff role.
@@ -106,7 +105,7 @@ async fn probe_account(
     }
 }
 
-/// Signs in with a pasted token and loads the first page of the feed.
+/// Signs in with a pasted token and installs the session.
 ///
 /// The token is verified against the instance on a throwaway transport *before*
 /// anything is persisted or installed, so a rejected token cannot replace the SDK
@@ -150,8 +149,7 @@ pub async fn sign_in(host: &str, token: &str) -> Result<(), String> {
     let Some(sdk) = handle() else {
         return Err("The SDK is not running.".to_owned());
     };
-    let ui = feed_ui();
-    ui.error.set(None);
+    startup_ui().error.set(None);
     let session = match protocol {
         Protocol::Misskey => {
             // The SDK's own sign-in verifies through its Mastodon client, which a Misskey
@@ -181,9 +179,6 @@ pub async fn sign_in(host: &str, token: &str) -> Result<(), String> {
     // not an error the reader needs: the client works without a server session.
     announce_to_server(&endpoint.host, token);
     super::style::on_account_activated(&endpoint.host, &session.account_id);
-
-    ui.refreshing.set(true);
-    load_first_page(&sdk, ui).await;
     Ok(())
 }
 
@@ -254,31 +249,6 @@ pub fn sign_out() {
     });
 }
 
-/// Turns server-side sync on or off, with telemetry as a separate consent.
-///
-/// # Errors
-///
-/// Returns a message fit for inline display (typically not signed in, or the API
-/// refused the request).
-pub async fn set_sync(enable: bool, telemetry_opt_in: bool) -> Result<(), String> {
-    let sdk = handle().ok_or_else(|| "Not signed in.".to_owned())?;
-    sdk.set_sync(enable, telemetry_opt_in)
-        .await
-        .map_err(|error| error.to_string())
-}
-
-/// Asks the server what it holds for this account (sync consent, telemetry).
-///
-/// Settings calls this on open so the toggle describes the server: another browser
-/// may have turned sync off, and a toggle that only remembers this tab would lie.
-pub async fn load_sync_consent() -> Result<(), String> {
-    let sdk = handle().ok_or_else(|| "Not signed in.".to_owned())?;
-    sdk.load_sync_consent()
-        .await
-        .map(drop)
-        .map_err(|error| error.to_string())
-}
-
 /// Remembers the session for the next page load.
 ///
 /// # Milestone-1 caveat
@@ -332,51 +302,6 @@ pub fn remembered_host() -> Option<String> {
     record::remembered_host()
 }
 
-/// Starts a *separate* authorization for background sync (D37).
-///
-/// The service registers its own application and asks the user to approve it, so the
-/// token it stores is scoped to what it does (`read`) instead of being a copy of this
-/// browser's token. Returns the instance URL to send the user to.
-///
-/// # Errors
-///
-/// A message fit for inline display: not signed in, the request failed, or the service
-/// answered something that is not a URL.
-pub async fn authorize_sync() -> Result<String, String> {
-    let Some(stored) = record::load() else {
-        return Err("Sign in on this browser first.".to_owned());
-    };
-    let base = super::api_base().ok_or_else(|| "No API base URL.".to_owned())?;
-    let response = gloo_net::http::Request::post(
-        base.join("api/v1/sync/authorize")
-            .map_err(|error| error.to_string())?
-            .as_str(),
-    )
-    .header("authorization", &format!("Bearer {}", stored.token))
-    .header("x-instance-host", &stored.host)
-    .header("x-contract-version", nodus_shared::CONTRACT_VERSION)
-    .send()
-    .await
-    .map_err(|error| format!("Could not reach the service: {error}"))?;
-    if !response.ok() {
-        let status = response.status();
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!("The service answered {status}: {body}"));
-    }
-    // The browser's own parser, as everywhere else in this crate: one field is not
-    // worth a deserializer in the bundle.
-    let body = response
-        .text()
-        .await
-        .map_err(|error| format!("The answer could not be read: {error}"))?;
-    let parsed = js_sys::JSON::parse(&body)
-        .map_err(|_| "The service did not answer with JSON.".to_owned())?;
-    js_sys::Reflect::get(&parsed, &wasm_bindgen::JsValue::from_str("url"))
-        .ok()
-        .and_then(|url| url.as_string())
-        .ok_or_else(|| "The service did not answer with an authorize URL.".to_owned())
-}
-
 /// Forgets the stored session. Does not touch the SDK; see [`sign_out`] for that.
 pub fn clear_session() {
     // The admin grant moderates, so it must not outlive the session the operator
@@ -387,10 +312,6 @@ pub fn clear_session() {
     // next sign-in must announce even when it resumes the same token.
     ANNOUNCEMENT.with_borrow_mut(|slot| *slot = None);
     record::clear();
-    super::forget_feed_id();
-    // An impression names a user who is signing out; the count would be against
-    // nobody, and the next session must not inherit the previous list's queue.
-    super::impressions::forget();
 }
 
 /// Asks the instance who the stored token belongs to, in the dialect it speaks.
@@ -429,13 +350,11 @@ async fn confirm_session(
 ///
 /// The SDK's `Session` carries the account id, which a local record would be
 /// lying about if the account changed, so the restore asks the instance who the
-/// token belongs to and then loads the feed.
+/// token belongs to.
 fn restore(stored: StoredSession, instance: Instance) {
     let Some(sdk) = handle() else {
         return;
     };
-    let ui = feed_ui();
-    ui.refreshing.set(true);
     wasm_bindgen_futures::spawn_local(async move {
         // A host that never answers must not hold the whole app on a placeholder: the
         // account stays signed in and the screen says which instance is at fault. The
@@ -460,7 +379,6 @@ fn restore(stored: StoredSession, instance: Instance) {
                     // `account_id` and `acct` match the stored record.
                     save_session(&stored.host, &stored.token, &session);
                     super::style::on_account_activated(&stored.host, &session.account_id);
-                    load_first_page(&sdk, ui).await;
                 } else {
                     let bg_key = super::accounts::key(&stored.host, &session.account_id);
                     let existing_avatar = super::accounts::load()
@@ -492,12 +410,11 @@ fn restore(stored: StoredSession, instance: Instance) {
                 ) {
                     clear_session();
                 }
-                ui.error.set(Some(format!(
+                startup_ui().error.set(Some(format!(
                     "{} could not confirm the saved session ({error}). Sign in again, or \
                      switch to another account in Settings.",
                     stored.host
                 )));
-                ui.refreshing.set(false);
             }
         }
     });

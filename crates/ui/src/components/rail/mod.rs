@@ -27,7 +27,6 @@ use session_slot::{banner_slot, slot_image};
 pub fn icon_of(label: &str) -> Icon {
     match label {
         "Home" => Icon::Home,
-        "Feed" => Icon::Sparkle,
         "Local" | "People" | "Groups" => Icon::Users,
         "Federated" => Icon::Globe,
         "Messages" => Icon::Mail,
@@ -166,7 +165,7 @@ pub fn rail() -> Vec<Group> {
                 Destination {
                     label: "Home",
                     href: "/home",
-                    hint: "Your timeline, the feed, and the instance’s",
+                    hint: "Your timeline and the accounts you follow",
                 },
                 Destination {
                     label: "Messages",

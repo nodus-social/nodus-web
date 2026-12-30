@@ -1,7 +1,7 @@
 //! The rail cards, and the tray a reader builds them from.
 //!
 //! A card is a small read of the instance — what is trending, what arrived while the reader
-//! was away, what the recommender suggests. They are drawn from data the caller hands over,
+//! was away, what the instance points at. They are drawn from data the caller hands over,
 //! so the same component paints a server render (with whatever the page already knew) and a
 //! hydrated one (with what the browser fetched), and neither has to know where it came from.
 //!
@@ -82,10 +82,6 @@ pub struct SidebarData {
     pub trending_posts: Vec<SidebarItem>,
     /// Links lifted from those posts.
     pub trending_links: Vec<SidebarItem>,
-    /// Accounts the recommender suggests.
-    pub recommended_accounts: Vec<SidebarItem>,
-    /// Posts the recommender picked.
-    pub recommended_posts: Vec<SidebarItem>,
 }
 
 impl SidebarData {
@@ -99,8 +95,6 @@ impl SidebarData {
             ModuleKind::TrendingUsers => &self.trending_users,
             ModuleKind::TrendingPosts => &self.trending_posts,
             ModuleKind::TrendingLinks => &self.trending_links,
-            ModuleKind::RecommendedAccounts => &self.recommended_accounts,
-            ModuleKind::RecommendedPosts => &self.recommended_posts,
         }
     }
 
@@ -123,12 +117,6 @@ pub fn empty_caption(kind: ModuleKind) -> &'static str {
         ModuleKind::TrendingUsers => "No accounts to suggest right now.",
         ModuleKind::TrendingPosts => "Nothing is getting attention here yet.",
         ModuleKind::TrendingLinks => "No links shared yet.",
-        ModuleKind::RecommendedAccounts => {
-            "Follow a few people and the recommender will have something to suggest."
-        }
-        ModuleKind::RecommendedPosts => {
-            "Reading a little is how the recommender learns what to pick."
-        }
     }
 }
 
@@ -557,7 +545,7 @@ pub fn ModuleTray(
             </ul>
 
             <p class="text-xs opacity-60">
-                "Cards that read the instance work as soon as you add them. The two that ask the recommender need a minute of reading before they have anything to say. Settings stays on a rail: it is how you come back."
+                "Cards that read the instance work as soon as you add them. Settings stays on a rail: it is how you come back."
             </p>
         </section>
     }

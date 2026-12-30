@@ -37,6 +37,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use nodus_ui::session_style::SessionStyle;
+use nodus_web::shared::pagination::PageMeta;
 use nodus_web::shared::router::Route;
 use serde::Deserialize;
 use serde_json::json;
@@ -805,13 +806,23 @@ async fn public_account(app: &Arc<App>, path: &str) -> Option<String> {
         Some(read) => read,
         None => relayed_account(app, &host, &segment, tab).await?,
     };
+    let AccountRead {
+        id,
+        account,
+        statuses,
+        pinned_statuses,
+        cursor,
+        backfill_pending,
+    } = read;
     Some(pages::render_public_account_tab_pinned(
         &app.bundle(),
         &host,
-        &read.id,
-        read.account,
-        read.statuses,
-        read.pinned_statuses,
+        &id,
+        account,
+        statuses,
+        pinned_statuses,
+        cursor.as_deref(),
+        backfill_pending,
         tab,
     ))
 }
@@ -823,6 +834,8 @@ struct AccountRead {
     account: nodus_client_core::model::Account,
     statuses: Vec<nodus_client_core::model::Status>,
     pinned_statuses: Option<Vec<nodus_client_core::model::Status>>,
+    cursor: Option<String>,
+    backfill_pending: bool,
 }
 
 async fn read_account_direct(
@@ -887,6 +900,8 @@ async fn read_account_direct(
             account: page.account,
             statuses: page.statuses,
             pinned_statuses,
+            cursor: page.page.next,
+            backfill_pending: page.backfill_pending,
         });
     }
     let id = match crate::public_api::resolve_account_ref(host, segment, None).await {
@@ -920,7 +935,7 @@ async fn read_account_direct(
             return None;
         }
     };
-    let (statuses, _) = match statuses {
+    let (statuses, cursor) = match statuses {
         Ok(page) => page,
         Err(message) => {
             tracing::warn!(%message, %host, %id, "public account posts could not be read");
@@ -932,6 +947,8 @@ async fn read_account_direct(
         account,
         statuses,
         pinned_statuses,
+        cursor,
+        backfill_pending: false,
     })
 }
 
@@ -945,6 +962,28 @@ async fn relayed_json(response: Response) -> Option<serde_json::Value> {
         .await
         .ok()?;
     serde_json::from_slice(&bytes).ok()
+}
+
+/// One relayed JSON answer, with the paging headers the public API forwarded.
+async fn relayed_page(response: Response) -> Option<(serde_json::Value, PageMeta)> {
+    if !response.status().is_success() {
+        return None;
+    }
+    let meta = PageMeta::from_headers(
+        response
+            .headers()
+            .get(header::LINK)
+            .and_then(|value| value.to_str().ok()),
+        response
+            .headers()
+            .get("x-nodus-backfill")
+            .and_then(|value| value.to_str().ok()),
+    );
+    let bytes = axum::body::to_bytes(response.into_body(), RELAYED_BYTES)
+        .await
+        .ok()?;
+    let value = serde_json::from_slice(&bytes).ok()?;
+    Some((value, meta))
 }
 
 async fn relayed_thread(
@@ -1003,7 +1042,7 @@ async fn relayed_account(
         .await
     };
     let statuses_fut = async {
-        relayed_json(
+        relayed_page(
             crate::public_api::account_statuses(
                 State(Arc::clone(app)),
                 HeaderMap::new(),
@@ -1035,7 +1074,7 @@ async fn relayed_account(
     };
     let (account, statuses, pinned_statuses) = tokio::join!(account_fut, statuses_fut, pinned_fut);
     let account = account?;
-    let statuses = statuses?;
+    let (statuses, meta) = statuses?;
     let account: nodus_client_core::model::Account = serde_json::from_value(account).ok()?;
     let statuses: Vec<nodus_client_core::model::Status> = serde_json::from_value(statuses).ok()?;
     Some(AccountRead {
@@ -1043,6 +1082,8 @@ async fn relayed_account(
         account,
         statuses,
         pinned_statuses,
+        cursor: meta.next,
+        backfill_pending: meta.backfill_pending,
     })
 }
 
@@ -1408,6 +1449,8 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
                             &read.account,
                             &read.statuses,
                             read.pinned_statuses.as_deref(),
+                            read.cursor.as_deref(),
+                            read.backfill_pending,
                             Some(&style),
                         )
                     })
@@ -1435,6 +1478,8 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
                             &read.account,
                             &read.statuses,
                             read.pinned_statuses.as_deref(),
+                            read.cursor.as_deref(),
+                            read.backfill_pending,
                             Some(&style),
                         )
                     })
@@ -1538,6 +1583,31 @@ mod tests {
     use axum::http::StatusCode;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_relayed_page_keeps_the_link_cursor_and_pending_header() {
+        let response = axum::response::Response::builder()
+            .status(StatusCode::OK)
+            .header(
+                header::LINK,
+                r#"</public-api/account/remote.example/1/statuses?max_id=80>; rel="next""#,
+            )
+            .header("x-nodus-backfill", "pending")
+            .body(axum::body::Body::from("[]"))
+            .expect("test response builds");
+        let (body, meta) = relayed_page(response).await.expect("relayed page reads");
+        assert_eq!(body, serde_json::json!([]));
+        assert_eq!(meta.next.as_deref(), Some("80"));
+        assert!(meta.backfill_pending);
+
+        let bare = axum::response::Response::builder()
+            .status(StatusCode::OK)
+            .body(axum::body::Body::from("[]"))
+            .expect("test response builds");
+        let (_, meta) = relayed_page(bare).await.expect("bare page reads");
+        assert_eq!(meta.next, None);
+        assert!(!meta.backfill_pending);
+    }
 
     fn test_app(host: &str) -> (Arc<App>, String, String) {
         test_app_as(host, protocol::Protocol::Nodus, true)

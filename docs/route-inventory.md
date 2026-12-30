@@ -1,5 +1,10 @@
 # Route inventory: the client's routes, the shared pages, and the one dispatcher
 
+> Note: the recommendation feed and its settings/sync consent surface have been
+> removed. Entries mentioning `routes/feed`, `pages::feed`, `settings/feeds`,
+> `settings/sync`, `Route::Feed` or `SyncUi` describe the retired surface and are
+> kept only as historical context.
+
 Snapshot taken 2026-11-09 ~20:10 against a **dirty, moving working tree** (HEAD `2d0c83b`).
 67 files are modified and `crates/view/src/route/screens/` gained four screens at 20:04–20:07
 while this inventory was being read. Anything marked *dispatched* was already wired through
@@ -105,7 +110,7 @@ Legend per entry: **fn** = exported signatures with line; **page** = the shared 
 ### 1.1 `routes/mod.rs`
 
 - **fn** — module tree only: `account, admin (cfg feature="admin"), callback, compose, conversations,
-  directory, feed, filtering, format, home, lists, moderation, notifications, people, saved, scheduled,
+  directory, filtering, format, home, lists, moderation, notifications, people, saved, scheduled,
   search, settings, sign_in, status`.
 - **page** — none (re-export surface; `pub use home::{Home, PrimaryTabs, TimelineHeader}`,
   `pub use status::{PublicThread, StatusCard, Thread}`).
@@ -159,7 +164,7 @@ Legend per entry: **fn** = exported signatures with line; **page** = the shared 
 - **page** — `nodus_view::pages::signing_in::SigningIn` :55 (`error`, `back`, `on_back`).
 - **reads** — `window.location().search()` :22 → `oauth::finish(&search).await`; `oauth::Finished { purpose, host, token }`.
 - **writes** — `bridge::keep_admin_token` :33 then `navigate(Route::Settings(SECTION_DEFAULT))` :35;
-  else `bridge::sign_in(&host, &token)` :44 then `navigate(Route::Feed)`; `history.replace_state_with_url`
+  else `bridge::sign_in(&host, &token)` :44 then `navigate(Route::Home)`; `history.replace_state_with_url`
   :73 to strip the query.
 - **slots** — none.
 - **server** — none (OAuth PKCE is browser-only; the server's `/api/session` POST is the sign-in boundary, `main.rs:183`).
@@ -233,29 +238,6 @@ label and grid cells computed here (client clock).
 - **writes** — `router::navigate(Route::Account(who))` :61 (and the scope flip re-reads).
 - **server** — `pages.rs:106` → `DirectoryPageProps::server` (always `local_only = true`).
 - **notes** — directory pages by **offset** (`PageKind::Directory(bool)` cursor is a number).
-
-### 1.8 `routes/feed/` (9 files)
-
-**`feed/mod.rs`** — `pub fn Feed()` :26 → `pages::feed::FeedPage` (`pages/feed/mod.rs:39`: `tab: Signal<FeedTab>,
-on_tab, header: Option<ChildrenFn>, people: ChildrenFn, posts: ChildrenFn`), sections `routes/feed/{people,posts}`.
-**`feed/people/mod.rs`** — `pub fn People()` :21 → `pages::feed::accounts::PeopleList`; reads `feed_ui`, `revision`,
-`with_sdk(|sdk| sdk.state().feed.get())` :27 (degraded :35, next_cursor :39); writes `reload_feed`, `navigate(Route::Settings(..))` :59.
-**`feed/posts/mod.rs`** — `pub fn Posts()` :24 → `pages::feed::posts::PostList`; reads `posts_ui`, `revision`,
-`sdk.state().posts` :32/:36; writes `load_posts_once`, `reload_posts`.
-**`feed/posts/card/mod.rs`** — `pub fn PostCard(item: PostItem)` :16 → `pages::feed::posts::PostCard`; impressions
-`begin_impression`/`finish_impression` :11.
-**`feed/posts/text/mod.rs`** — `pub fn plain_text(html: &str) -> String` :15 (helper used by compose/initial, banner, filtering).
-**`feed/item/mod.rs`** — `pub(super) fn FeedItem(item: AccountItem)` :21 → `pages::feed::accounts::AccountCard` :87; impressions; `Toast`.
-**`feed/actions/mod.rs`** — `pub(super) struct ItemActions` :19; `pub(super) fn item_actions(…)` :36; `follow_item`,
-`unfollow_item`, `not_interested`, `with_sdk` :14; session host :105 (for follow).
-**`feed/reason/mod.rs`** — text helpers: `reason_line` :17, `reason_title` :33, `sample_followers_line` :49,
-`similar_line` :83, `follower_label` :91, `degraded_line` :102.
-**`feed/share/mod.rs`** — `pub(super) struct ShareReport` :14; `copy_post_link` :35 (`{origin}/s/{host}/{id}`);
-`write_clipboard` :53.
-- **server** — none. `/feed` gets `document::shell`. (Careful: `document::feed` is the **/local and /federated**
-  builder, not this route.)
-- **notes** — the whole feed reads SDK feed/posts state, not the page store, and has impression side-effects;
-  impressions must stay in the client (view may not do I/O).
 
 ### 1.9 `routes/filtering/mod.rs` and `routes/format/mod.rs`
 
@@ -395,8 +377,6 @@ current tab with sections Account, Profile, Nodus, Filters, Instance.
 `admin_host()` then `oauth::begin_admin(&host)`; error "There is no instance to ask yet."
 **`settings/clock/mod.rs`** — `pub fn ClockCard()` :11 → `pages::settings::profile::ClockCard` (`selected: Signal<ClockStyle>,
 sample, on_select`); `clock_format` signal`/`set`; `ClockFormat::{TwentyFour, Twelve}`.
-**`settings/feeds/mod.rs`** — `pub fn FeedsCard()` :14 → `pages::settings::feeds::FeedsCard` (`feeds: Signal<Vec<FeedItem>>,
-on_toggle: Option<Callback<(String,bool)>>`); `feeds::revision/enabled/set`, `Feed::ALL`, `feed.key()/label()/description()/optional()`.
 **`settings/filters/mod.rs`** — `pub fn FiltersCard()` :23 → `pages::settings::lists::FiltersCard` (`filters, busy, error,
 on_delete, add_form: ChildrenFn`); `pages::items(PageKind::Filters)` :30, `pages::refresh` :63, `pages::ensure` :75,
 `actions::delete_filter` :86; `FilterItem{id,title,detail}`; `add_form` = `NewFilterForm`.
@@ -413,16 +393,6 @@ through `with_sdk(|sdk| sdk.read_account(session.account_id))` :27; `actions::up
 (`automatic, on_toggle`); reads/writes `routes::status::sensitive::*` (**localStorage**).
 **`settings/session/mod.rs`** — `pub(crate) fn SessionCard(host: impl Fn() -> String + Copy + Send + Sync + 'static,
 acct: impl …)` :10 → `pages::settings::account::SessionCard` (`host, acct, on_sign_out`); `bridge::sign_out`.
-**`settings/sync/mod.rs`** — `pub fn install()` :49 (must run in `main` before mount; the file documents the
-"Tried to access a reactive value that has already been disposed" panic); thread-local
-`static UI: SyncUi { confirming: RwSignal<Option<SyncIntent>>, busy: RwSignal<bool>, result: RwSignal<Option<String>> }`;
-`pub fn SyncCard()` :64 → `Panel title="Background sync"` + `pages::settings::sync::SyncRows` (`state: Signal<Option<bool>>,
-busy, result, on_ask`) + `ConfirmDialog` (`confirming, on_cancel, on_confirm`); `with_sdk(|sdk| sdk.state().sync…)` :72;
-`bridge::load_sync_consent()`.
-**`settings/sync/authorize/mod.rs`** — `pub(super) fn start(result, busy, alive)` :17; `bridge::authorize_sync()` :11;
-`window.open_with_url_and_target(&url, "_blank")` :24.
-**`settings/sync/decide/mod.rs`** — `pub(super) fn run(intent: SyncIntent, …)` :16; enable → `authorize::start`, disable →
-`bridge::set_sync(false, false)` :13.
 **`settings/tags/mod.rs`** — `pub fn FeaturedTagsCard()` :19 → `pages::settings::lists::FeaturedTagsCard` (`tags, busy, error,
 on_delete, add_form`); `pages::items(PageKind::FeaturedTags)` :25, `ensure` :46, `refresh` :53, `actions::unfeature_tag` :64;
 `TagItem{id,label}`.
@@ -438,7 +408,7 @@ on_delete, add_form`); `pages::items(PageKind::FeaturedTags)` :25, `ensure` :46,
 - **fn** — `pub fn SignIn(#[prop(optional)] note: Option<&'static str>)` :23.
 - **page** — `pages::sign_in::SignInPage` :75 (`note, host, token, authorizing, pasting, authorize_error, token_error,
   startup_error, on_host, on_token, on_authorize, on_token_submit`).
-- **reads** — `feed_ui().error` as `startup_error` :14.
+- **reads** — `startup_ui().error` as `startup_error` :14.
 - **writes** — `oauth::begin(&host)` (full-page redirect), `bridge::sign_in(&host, &token)`.
 - **server** — `document::shell` (:395) paints `SignInPage` with every verb `None` when there is no session (`document.rs:402`).
 - **notes** — not a `Route`; `app.rs` renders it when signed out. The server already shares this page.
@@ -468,7 +438,7 @@ set_error: WriteSignal<Option<String>>)` :16 → `pages::reply_card::ReplyCard` 
 **`status/sensitive/mod.rs`** — `const KEY: &str = "nodus.sensitive"` :11, `const SHOW: &str = "show"` :12;
 `pub fn reveals_automatically() -> bool` :19, `pub fn set_automatic(on: bool)` :27 (**localStorage**).
 **`status/share/mod.rs`** — `pub(super) fn ShareButton(shown, set_error)` :19 → `nodus_view::status_share::ShareButton`
-(`copied, on_copy`); `with_sdk(… session.host)` :30; `feed::share::copy_post_link` (**clipboard**).
+(`copied, on_copy`); `with_sdk(… session.host)` :30; `copy_post_link` (**clipboard**).
 **`status/thread/mod.rs`** — `pub fn Thread(id: String)` :34 → `nodus_view::thread::ThreadPage`
 (`pages/status/[id]/mod.rs:67`: `ancestors, focused, replies, card: Option<CardRenderer>, age_of, reply_slot: Option<ChildrenFn>`);
 `actions::status` :46 + `timeline::upsert` :50, `actions::thread` :59 + `timeline::upsert` :63; `card` = `CardRenderer` → `Filtered`;
@@ -506,12 +476,10 @@ Every page follows the same split: **data as `Signal`**, **verbs as `Option<Call
 | `ComposeForm` `crates/view/src/pages/compose/form/mod.rs:17` | `label: String` | `error: Option<Signal<Option<String>>>` | `body: ChildrenFn`, `children: ChildrenFn` |
 | `SettingsPage` `crates/view/src/pages/settings/page.rs:11` | `section: Signal<SettingsSection>` | `on_navigate: Option<Callback<SettingsSection>>` | `children: ChildrenFn` |
 | `SessionCard` / `AccountsCard` `crates/view/src/pages/settings/account.rs:22` / `:57` | `host, acct` / `accounts, busy, error` | `on_sign_out` / `on_switch, on_sign_out` | — |
-| `FeedsCard` `crates/view/src/pages/settings/feeds.rs:22` | `feeds: Signal<Vec<FeedItem>>` | `on_toggle: Option<Callback<(String,bool)>>` | — |
 | `FiltersCard` / `FeaturedTagsCard` `crates/view/src/pages/settings/lists.rs:20` / `:86` | `filters`/`tags`, `busy, error` | `on_delete` | `add_form: ChildrenFn` (required) |
 | `ClockCard` / `SensitiveCard` `crates/view/src/pages/settings/profile.rs:19` / `:66` | `selected: Signal<ClockStyle>, sample` / `automatic` | `on_select` / `on_toggle` | — |
 | `InstanceCard` `crates/view/src/pages/settings/instance_card.rs:12` | `info: Signal<Option<InstanceInfo>>, failed` | — | — |
 | `ProfileFields` `crates/view/src/pages/settings/form/mod.rs:17` | `display_name, note, max_note` | `on_display_name, on_note, on_save` | — |
-| `SyncRows` / `ConfirmDialog` `crates/view/src/pages/settings/sync/mod.rs:75` / `:154` | `state: Signal<Option<bool>>, busy, result` / `confirming: Signal<Option<SyncIntent>>` | `on_ask` / `on_cancel, on_confirm` | — |
 | `ModerationPage` `crates/view/src/pages/moderation/mod.rs:125` | `active: String, standing: Signal<Option<StaffStanding>>` | `on_grant, on_navigate` | `children: ChildrenFn` |
 | `AccountsPage` (moderation) `crates/view/src/pages/moderation/accounts/mod.rs:12` | `accounts: Signal<Vec<AdminAccount>>, local_only, busy, error` | `on_local_only: Option<Callback<bool>>, on_moderate: Option<Callback<(String, ModerationAction)>>` | — |
 | `ReportsPage` `crates/view/src/pages/moderation/reports/mod.rs:13` | `reports, busy, error` | `age_of, on_resolve` | — |
@@ -519,7 +487,6 @@ Every page follows the same split: **data as `Signal`**, **verbs as `Option<Call
 | `FederationPage` `crates/view/src/pages/moderation/federation/mod.rs:16` | `blocks, domain, suspend, busy, error` | `on_domain, on_suspend, on_block, on_remove` | — |
 | `AdminPage` `crates/view/src/pages/admin/mod.rs:105` | `active: String, standing: Signal<Option<StaffStanding>>` | `on_grant, on_navigate` | `children: ChildrenFn` |
 | `OverviewPage` / `DomainsPage` / `AnnouncementsPage` | `measures, error` / `items, domain, busy, error` / `items, error` | — / `on_domain, on_allow, on_withdraw` / — | — |
-| `FeedPage` `crates/view/src/pages/feed/mod.rs:39` | `tab: Signal<FeedTab>` | `on_tab: Option<Callback<FeedTab>>` | `header: Option<ChildrenFn>`, `people: ChildrenFn`, `posts: ChildrenFn` |
 | `ReplyCard` `crates/view/src/pages/status/reply_card/mod.rs:16` | `text: String, busy: bool` | `on_input, on_submit` | — |
 | `RequestBanner` / `FollowRequestActions` `crates/view/src/pages/notifications/banner/mod.rs:23` / `request/mod.rs:20` | `requests` / `account_id` | `on_answer: Option<Callback<(String,bool)>>, on_open` / `on_answer` | — |
 
@@ -527,8 +494,8 @@ Server-only constructors (all in `crates/view/src/components/props/mod.rs`): `he
 `settled` :39, `ages` :44, then `MessagesPageProps::server` :51, `NotificationsPageProps::server` :74,
 `ListsPageProps::server` :97, `ScheduledPageProps::server` :116, `DirectoryPageProps::server` :130,
 `SavedPageProps::server` :147, `SearchPageProps::server` :164. There is **no** `::server` for
-`ProfilePage`, `ThreadPage`, `PeoplePage`, `SettingsPage`, `ModerationPage`, `AdminPage`, `ComposeForm`,
-`FeedPage` — those are assembled field-by-field at `crates/web-server/src/pages.rs:134/148` or
+`ProfilePage`, `ThreadPage`, `PeoplePage`, `SettingsPage`, `ModerationPage`, `AdminPage`, `ComposeForm`
+— those are assembled field-by-field at `crates/web-server/src/pages.rs:134/148` or
 `document.rs:267/321`.
 
 ## 3. Proposed grouping: ten screens, one `Want`/`Reply`/`Action`
@@ -552,7 +519,6 @@ pub enum Want {
     ListAccounts(String),
     Session,
     InstanceInfo,
-    Feed(FeedWant),                         // People { cursor }, Posts { cursor }
     Admin(AdminWant),                       // Staff, Reports(ReportState), Accounts{local}, Registrations,
                                             // DomainBlocks, DomainAllows, Measures{keys,days}, Announcements
 }
@@ -563,7 +529,7 @@ pub enum Reply {
     Status(Status), Context(Context), Account(Account), Relationship(Option<Relationship>),
     FollowRequests(Vec<Account>), Lists(Vec<List>), ListAccounts(Vec<Account>),
     Session(Option<SessionView>), InstanceInfo(Option<InstanceInfo>),
-    Feed(FeedReply), Admin(AdminReply),
+    Admin(AdminReply),
     Missing,                  // not held: the screen shows its loading branch and calls want()
     Unavailable(&'static str),// stateless paint: the screen's own unavailable branch, never a 500
 }
@@ -588,7 +554,6 @@ client; Err is a state").
 | # | group / new module | routes | `Want` | `Action` | slots the client keeps |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `route::screens::timelines` (exists) | `Home, Local, Federated` | `Timeline(Home/Local/Federated)` | card verbs | `header`, `banner`, `card` |
-| 2 | `route::screens::feed` | `Feed` | `Feed(People/Posts)` | `Follow`, `NotInterested` | `header`, `people`, `posts` |
 | 3 | `route::screens::{notifications, messages, saved, directory, scheduled, search, people}` (5 exist) | `Notifications, Messages, Saved, Directory, Scheduled, Search, Mutes, Blocks` (+ followers/following on the profile) | `Page(PageKind::…)` (+ `FollowRequests` for the banner) | `AnswerFollowRequest`, `ReadConversation`, `MuteConversation`, `CancelScheduled`, `Mute{on:false}`, `Block{on:false}`, `Follow{on:true}` | `status_card`, `request_actions`, `banner`, `card` |
 | 4 | `route::screens::lists` | `Lists` | `Lists`, `ListAccounts`, `Timeline(List(id))` | `CreateList`, `RenameList`, `DeleteList`, `SetListMember` | `row`, `members`, `timeline` |
 | 5 | `route::screens::thread` | `Thread{host,id}` | `Status(id)`, `Context(id)` | `Vote` + card verbs | `card`, `reply_slot` |
@@ -611,11 +576,11 @@ Two more `Route` changes are needed for this to type-check honestly:
 
 ### Order of work that keeps the tree green
 
-1. Add `want.rs` (`Want`, `Reply`, `FeedWant`, `FeedReply`, `AdminWant`, `AdminReply`) and give `Runtime`
+1. Add `want.rs` (`Want`, `Reply`, `AdminWant`, `AdminReply`) and give `Runtime`
    default `read`/`want` implementations that delegate to the existing methods — nothing breaks, no call
    site changes.
 2. Teach `ClientRuntime` (`crates/web-client/src/state/runtime.rs:23`) to answer `read`/`want` from
-   `bridge::{pages,timeline,actions,feed,posts,admin}`; delete the per-route bodies as each screen lands.
+   `bridge::{pages,timeline,actions,admin}`; delete the per-route bodies as each screen lands.
 3. Add `StaticRuntime::with(replies: Vec<(Want, Reply)>)` and make `pages.rs` build the `Reply` it already
    has, then call `RouteView` instead of `page_of` (`crates/web-server/src/document.rs:365`) for
    `Notifications/Messages/Saved/Directory/Scheduled/Search/Lists`.
@@ -651,13 +616,11 @@ Two more `Route` changes are needed for this to type-check honestly:
    server never prefetches follow requests at all (`pages.rs:57`). `Want`/`Reply::Missing` makes this
    explicit instead of an empty `None`.
 7. **Screen-local state that must not become a `Want`:** muted conversation ids (`routes/conversations/mod.rs`),
-   the selected list (`routes/lists/mod.rs:32`), busy/answering flags, `SyncUi { confirming, busy, result }`
-   (`crates/web-client/src/routes/settings/sync/mod.rs:13`), drafts, the composer's signals.
+   the selected list (`routes/lists/mod.rs:32`), busy/answering flags, drafts, the composer's signals.
 8. **Browser-only affordances inside cards** must stay in the client's `CardRenderer`/slots: clipboard
-   (`crates/web-client/src/routes/feed/share/mod.rs:53`), `window.confirm_with_message`
+   (`crates/web-client/src/routes/status/share/mod.rs`), `window.confirm_with_message`
    (`routes/status/menu/mod.rs:29`), localStorage reveals (`routes/status/sensitive/mod.rs:11`), media
-   lightbox, `remembered_host()` (`routes/status/mod.rs:37`, used by `thread_route`), impressions
-   (`routes/feed/item/mod.rs:10`).
+   lightbox, `remembered_host()` (`routes/status/mod.rs:37`, used by `thread_route`).
 9. **`document::{profile_page, thread_page, shell}`** (`document.rs:267/321/395`) still build pages directly;
    `thread_page` passes `card: None`, `reply_slot: None`, so the shared screen must render without them
    (it already can — both are `Option`).

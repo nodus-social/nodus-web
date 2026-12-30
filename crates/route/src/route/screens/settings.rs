@@ -14,7 +14,6 @@ use crate::Note;
 use crate::pages::people::Kind;
 use crate::pages::settings::account::{AccountItem, AccountsCard, ModerationLinks, SessionCard};
 use crate::pages::settings::appearance::LayoutEditorCard;
-use crate::pages::settings::feeds::{FeedItem, FeedsCard};
 use crate::pages::settings::form::{ProfileFields, ProfileImages, ProfileTags, is_local_account};
 use crate::pages::settings::instance_card::InstanceCard;
 use crate::pages::settings::lists::{
@@ -23,7 +22,6 @@ use crate::pages::settings::lists::{
 use crate::pages::settings::nav::SettingsSection;
 use crate::pages::settings::page::SettingsPage;
 use crate::pages::settings::profile::{ClockCard, ClockStyle, SensitiveCard};
-use crate::pages::settings::sync::SyncRows;
 use crate::pages::settings::translation::TranslationCard;
 use crate::pages::settings::two_factor::TwoFactorCard;
 
@@ -229,13 +227,6 @@ pub fn SettingsScreen(runtime: Arc<dyn Runtime>, section: SettingsSection) -> im
                 SettingsSection::Instance => view! {
                     <div class="flex flex-col gap-4">
                         <InstanceCard info=no_info failed=Signal::derive(|| false)/>
-                        <FeedsCard feeds=Signal::derive(Vec::<FeedItem>::new) on_toggle=None/>
-                        <SyncRows
-                            state=Signal::derive(|| None::<bool>)
-                            busy=idle
-                            result=no_error
-                            on_ask=None
-                        />
                     </div>
                 }.into_any(),
             }}

@@ -11,7 +11,7 @@
 use leptos::prelude::*;
 
 use crate::state::alive::Alive;
-use crate::state::bridge::{feed_ui, sign_in};
+use crate::state::bridge::{actions, feed_ui, sign_in};
 use crate::state::oauth;
 
 /// The sign-in screen.
@@ -39,8 +39,15 @@ pub fn SignIn(#[prop(optional)] note: Option<&'static str>) -> impl IntoView {
     // can act on it.
     let startup_error = feed_ui().error;
     let alive = Alive::new();
+    // Hidden until the anonymous instance document says registrations are open; any
+    // failure leaves it hidden rather than offering a door the instance will refuse.
+    let (create_account, set_create_account) = signal(false);
 
     if local_host.is_some() {
+        wasm_bindgen_futures::spawn_local(async move {
+            let open = actions::public_registrations_open().await;
+            alive.if_alive(|| set_create_account.set(open));
+        });
         wasm_bindgen_futures::spawn_local(async move {
             use wasm_bindgen::JsCast as _;
             let Some(window) = web_sys::window() else {
@@ -163,7 +170,7 @@ pub fn SignIn(#[prop(optional)] note: Option<&'static str>) -> impl IntoView {
     };
 
     view! {
-        <nodus_pages::pages::sign_in::SignInPage
+        <nodus_pages::pages::sign_in::SignInPageWithRegistration
             note=note.map(str::to_owned)
             host=Signal::derive(move || host.get())
             token=Signal::derive(move || token.get())
@@ -180,6 +187,7 @@ pub fn SignIn(#[prop(optional)] note: Option<&'static str>) -> impl IntoView {
             local_host=local_host
             on_continue_auth=Some(Callback::new(continue_auth))
             on_switch_auth=Some(Callback::new(switch_auth))
+            create_account=Some(Signal::derive(move || create_account.get()))
         />
     }
 }

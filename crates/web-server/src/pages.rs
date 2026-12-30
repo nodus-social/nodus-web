@@ -403,6 +403,8 @@ pub(crate) fn render_signed_in_remote_account(
     account: &nodus_client_core::model::Account,
     statuses: &[nodus_client_core::model::Status],
     pinned_statuses: Option<&[nodus_client_core::model::Status]>,
+    cursor: Option<&str>,
+    backfill_pending: bool,
     style: Option<&SessionStyle>,
 ) -> String {
     let mut account = account.clone();
@@ -437,6 +439,8 @@ pub(crate) fn render_signed_in_remote_account(
         "account": &account,
         "statuses": &statuses,
         "pinned_statuses": &pinned_statuses,
+        "cursor": cursor,
+        "backfill_pending": backfill_pending,
     });
     let image_preloads = profile_image_preloads(&account);
     let reader_owned = reader.clone();
@@ -445,8 +449,9 @@ pub(crate) fn render_signed_in_remote_account(
         account,
         None,
         statuses,
-        None,
+        cursor.map(std::borrow::ToOwned::to_owned),
         pinned_statuses,
+        backfill_pending,
     );
     let inner = painted_shell(&reader_owned, || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
@@ -783,6 +788,7 @@ pub(crate) fn render_account_page_with_style(
         statuses.clone(),
         cursor.map(std::borrow::ToOwned::to_owned),
         pinned_statuses.clone(),
+        backfill_pending,
     );
     let painted = painted_shell(reader, || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
@@ -2294,10 +2300,14 @@ pub fn render_public_account_tab(
     statuses: Vec<nodus_client_core::model::Status>,
     tab: nodus_web::shared::router::ProfileTab,
 ) -> String {
-    render_public_account_tab_pinned(assets, host, id, account, statuses, None, tab)
+    render_public_account_tab_pinned(assets, host, id, account, statuses, None, None, false, tab)
 }
 
-/// An account reached from a public post, with the pinned posts already read.
+/// An account reached from a public post, with the pinned posts and page cursor already read.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one public profile entry needs the target, fetched lists, page cursor, pending state, and tab"
+)]
 pub fn render_public_account_tab_pinned(
     assets: &document::Assets,
     host: &str,
@@ -2305,6 +2315,8 @@ pub fn render_public_account_tab_pinned(
     account: nodus_client_core::model::Account,
     statuses: Vec<nodus_client_core::model::Status>,
     pinned_statuses: Option<Vec<nodus_client_core::model::Status>>,
+    cursor: Option<&str>,
+    backfill_pending: bool,
     tab: nodus_web::shared::router::ProfileTab,
 ) -> String {
     render_public_account_with_web_tab_pinned(
@@ -2315,6 +2327,8 @@ pub fn render_public_account_tab_pinned(
         account,
         statuses,
         pinned_statuses,
+        cursor,
+        backfill_pending,
         tab,
     )
 }
@@ -2351,7 +2365,7 @@ pub(crate) fn render_public_account_with_web_tab(
     tab: nodus_web::shared::router::ProfileTab,
 ) -> String {
     render_public_account_with_web_tab_pinned(
-        assets, web_host, host, id, account, statuses, None, tab,
+        assets, web_host, host, id, account, statuses, None, None, false, tab,
     )
 }
 
@@ -2367,6 +2381,8 @@ pub(crate) fn render_public_account_with_web_tab_pinned(
     mut account: nodus_client_core::model::Account,
     mut statuses: Vec<nodus_client_core::model::Status>,
     mut pinned_statuses: Option<Vec<nodus_client_core::model::Status>>,
+    cursor: Option<&str>,
+    backfill_pending: bool,
     tab: nodus_web::shared::router::ProfileTab,
 ) -> String {
     nodus_ui::html::sanitize_account(&mut account);
@@ -2395,10 +2411,19 @@ pub(crate) fn render_public_account_with_web_tab_pinned(
         "account": &account,
         "statuses": &statuses,
         "pinned_statuses": &pinned_statuses,
+        "cursor": cursor,
+        "backfill_pending": backfill_pending,
     });
     let inner = painted_with_web_host(web_host, Some(host), || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
-            runtime: StaticRuntime::profile(account.clone(), None, statuses, None, pinned_statuses),
+            runtime: StaticRuntime::profile(
+                account.clone(),
+                None,
+                statuses,
+                cursor.map(std::borrow::ToOwned::to_owned),
+                pinned_statuses,
+                backfill_pending,
+            ),
             route,
             card: public_card_with_web(web_host, host),
             header: None,
@@ -2556,7 +2581,7 @@ mod painting {
             "{html}"
         );
         assert!(
-            html.contains("What this server says about itself, and this app’s sync and feeds."),
+            html.contains("What this server says about itself, and this app’s settings."),
             "{html}"
         );
         assert!(!html.contains(">Settings</h1>"), "{html}");
@@ -2577,7 +2602,7 @@ mod painting {
         let nodus_host = "pages-appearance-nodus.test";
         crate::capabilities::remember_for_test(
             nodus_host,
-            nodus_ui::capabilities::Capabilities::from_parts("0.1.0", &["sync_token".to_owned()]),
+            nodus_ui::capabilities::Capabilities::from_parts("0.1.0", &["pages".to_owned()]),
         );
         let served = super::render_unclaimed(
             &assets,
@@ -3578,6 +3603,7 @@ mod painting {
             kind: nodus_client_core::model::MediaKind::Image,
             url: Some("https://files.test/full.png".to_owned()),
             preview_url: Some("https://files.test/thumb.png".to_owned()),
+            remote_url: None,
             description: None,
             blurhash: None,
             meta_width: None,
@@ -3631,6 +3657,7 @@ mod painting {
             kind: nodus_client_core::model::MediaKind::Image,
             url: Some("https://files.test/full.png".to_owned()),
             preview_url: Some("https://files.test/thumb.png".to_owned()),
+            remote_url: None,
             description: None,
             blurhash: None,
             meta_width: None,
@@ -3883,6 +3910,7 @@ mod painting {
             kind: nodus_client_core::model::MediaKind::Image,
             url: Some("https://files.test/full.png".to_owned()),
             preview_url: Some("https://files.test/thumb.png".to_owned()),
+            remote_url: None,
             description: None,
             blurhash: None,
             meta_width: None,
@@ -3942,7 +3970,47 @@ mod painting {
         assert_eq!(parsed["segment"], "1");
         assert_eq!(parsed["tab"], "posts");
         assert!(parsed.get("relationship").is_none(), "{island}");
+        assert!(
+            parsed["cursor"].is_null(),
+            "no cursor defaults to idle: {island}"
+        );
+        assert_eq!(parsed["backfill_pending"], false);
         assert!(html.contains("First post body"), "{html}");
+    }
+
+    #[test]
+    fn a_public_profile_island_carries_its_page_cursor_and_pending_state() {
+        let alice = test_account("1", "Alice Example", "Writer of things");
+        let first = test_status("10", "First post body", &alice);
+        let html = super::render_public_account_with_web_tab_pinned(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "1",
+            alice,
+            vec![first],
+            None,
+            Some("80"),
+            true,
+            nodus_web::shared::router::ProfileTab::Posts,
+        );
+
+        let (_, after) = html
+            .split_once("<script id=\"nodus-page\" type=\"application/json\">")
+            .expect("public profile island");
+        let (island, _) = after.split_once("</script>").expect("island closes");
+        let parsed: serde_json::Value =
+            serde_json::from_str(island).expect("public profile island is valid JSON");
+        assert_eq!(parsed["cursor"], "80");
+        assert_eq!(parsed["backfill_pending"], true);
+
+        let at = html.find("Load older posts").expect("older button paints");
+        let button_start = html[..at].rfind("<button").expect("button opens");
+        let button = &html[button_start..at];
+        assert!(
+            !button.contains("disabled"),
+            "a page cursor arms older-page loading: {button}"
+        );
     }
 
     #[test]
@@ -3958,6 +4026,8 @@ mod painting {
             alice,
             vec![pinned.clone(), regular],
             Some(vec![pinned]),
+            None,
+            false,
             nodus_web::shared::router::ProfileTab::Posts,
         );
         let body = html
@@ -4138,6 +4208,7 @@ mod painting {
             kind: nodus_client_core::model::MediaKind::Image,
             url: Some("https://files.test/full.png".to_owned()),
             preview_url: Some("https://files.test/thumb.png".to_owned()),
+            remote_url: None,
             description: None,
             blurhash: None,
             meta_width: None,
@@ -4324,6 +4395,7 @@ mod painting {
                 kind: nodus_client_core::model::MediaKind::Image,
                 url: Some("javascript:alert(1)".to_owned()),
                 preview_url: None,
+                remote_url: None,
                 description: Some("bad alt".to_owned()),
                 blurhash: None,
                 meta_width: None,
@@ -4337,6 +4409,7 @@ mod painting {
                 kind: nodus_client_core::model::MediaKind::Image,
                 url: Some("https://files.test/good.png".to_owned()),
                 preview_url: None,
+                remote_url: None,
                 description: Some("good alt".to_owned()),
                 blurhash: None,
                 meta_width: None,
@@ -4386,6 +4459,7 @@ mod painting {
             kind: nodus_client_core::model::MediaKind::Image,
             url: Some("https://files.test/full.png".to_owned()),
             preview_url: Some("https://files.test/thumb.png".to_owned()),
+            remote_url: None,
             description: None,
             blurhash: None,
             meta_width: None,
@@ -4445,6 +4519,7 @@ mod painting {
                 kind: nodus_client_core::model::MediaKind::Image,
                 url: Some(format!("https://files.test/m{index}.png")),
                 preview_url: Some(format!("https://files.test/m{index}-preview.png")),
+                remote_url: None,
                 description: Some(format!("attachment {index}")),
                 blurhash: None,
                 meta_width: Some(640),
@@ -4463,8 +4538,11 @@ mod painting {
             nodus_client_core::model::Context::default(),
         );
         assert!(thread.contains("Sensitive content"), "{thread}");
-        assert!(thread.contains("Show 5 attachments"), "{thread}");
-        assert!(thread.contains("filter: blur(18px)"), "{thread}");
+        assert!(
+            thread.contains("Show attachment") && !thread.contains("Show 5 attachments"),
+            "a mixed gallery gates only its sensitive tile: {thread}"
+        );
+        assert_eq!(thread.matches("filter: blur(18px)").count(), 1, "{thread}");
         assert_eq!(
             thread.matches("<li class=\"relative self-start").count(),
             5,
@@ -4476,8 +4554,15 @@ mod painting {
         let profile =
             super::render_public_account(&test_assets(), "pages.example", "1", alice, vec![status]);
         assert!(profile.contains("Sensitive content"), "{profile}");
-        assert!(profile.contains("Show 5 attachments"), "{profile}");
-        assert!(profile.contains("filter: blur(18px)"), "{profile}");
+        assert!(
+            profile.contains("Show attachment") && !profile.contains("Show 5 attachments"),
+            "the capped profile gallery gates only its sensitive tile: {profile}"
+        );
+        assert_eq!(
+            profile.matches("filter: blur(18px)").count(),
+            1,
+            "{profile}"
+        );
         assert_eq!(
             profile.matches("<li class=\"relative self-start").count(),
             4,
@@ -5058,6 +5143,7 @@ mod painting {
                 kind: nodus_client_core::model::MediaKind::Image,
                 url: Some(format!("https://files.test/m{index}.png")),
                 preview_url: Some(format!("https://files.test/m{index}-preview.png")),
+                remote_url: None,
                 description: Some(format!("attachment {index}")),
                 blurhash: None,
                 meta_width: Some(640),

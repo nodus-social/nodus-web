@@ -11,13 +11,10 @@ use wasm_bindgen::JsCast as _;
 pub fn start() {
     console_error_panic_hook::set_once();
     // Before the first mount, so app-lifetime signals have no owner to be disposed
-    // with (see `routes::settings::sync::install`).
-    crate::routes::settings::sync::install();
-    // Same reason: the revision signal is written by socket frames and ticks, which
-    // outlive every screen, so it must not belong to one.
+    // with: the revision signal is written by socket frames and ticks, which outlive
+    // every screen, so it must not belong to one.
     crate::state::bridge::install_reactive_root();
     crate::state::clock_format::install();
-    crate::state::feeds::install();
     // The rail cards' contents are read by components that mount and unmount as the rail
     // does, so the signal holding them must not belong to any of them.
     crate::state::bridge::sidebar::install();
@@ -39,9 +36,6 @@ pub fn start() {
     nodus_ui::translation::install();
     // Started after the mount so the first render never waits on a network tick.
     crate::state::bridge::start_background_tick();
-    // Impressions are written when a card leaves the screen, so the last screen's
-    // worth of them is flushed on page hide (D36).
-    crate::state::bridge::install_impression_flush();
 }
 
 /// Adopts the server-painted tree, or mounts into `<body>` when there is none.

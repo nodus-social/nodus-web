@@ -269,6 +269,7 @@ fn status_with_media(id: &str, with_media: bool) -> Status {
                 kind: nodus_client_core::model::MediaKind::Image,
                 url: Some("https://files.test/full.png".to_owned()),
                 preview_url: Some("https://files.test/thumb.png".to_owned()),
+                remote_url: None,
                 description: None,
                 blurhash: None,
                 meta_width: None,
@@ -327,8 +328,8 @@ impl Runtime for MediaTabRuntime {
         (id == "42").then(|| profile_account(Vec::new(), 2))
     }
 
-    fn server_profile_queries(&self) -> bool {
-        true
+    fn server_profile_queries(&self) -> Signal<bool> {
+        Signal::derive(|| true)
     }
 
     fn page(&self, kind: &nodus_state::page::PageKind) -> Option<nodus_state::page::PageEntry> {

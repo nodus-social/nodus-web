@@ -42,6 +42,10 @@ pub fn SignInPage(
     };
     let has_local_host = local_host.is_some();
     let local_host_label = local_host.unwrap_or_else(|| "this instance".to_owned());
+    // The server paints with no provider and therefore keeps the link hidden; only a
+    // caller that read `registrations.enabled` as true provides a true signal.
+    let show_create_account =
+        use_context::<Signal<bool>>().unwrap_or_else(|| Signal::stored(false));
 
     view! {
         <Screen width=Width::Narrow>
@@ -224,12 +228,14 @@ pub fn SignInPage(
                                 })
                         }}
                     </details>
-                    {has_local_host.then(|| {
+                    {has_local_host.then(move || {
                         view! {
                             <div class="flex flex-wrap gap-3 border-t border-base-300 pt-3 text-xs opacity-80">
-                                <a class="link link-hover" href="/auth/register?return_to=/sign-in">
-                                    "Create account"
-                                </a>
+                                {move || show_create_account.get().then(|| view! {
+                                    <a class="link link-hover" href="/auth/register?return_to=/sign-in">
+                                        "Create account"
+                                    </a>
+                                })}
                                 <a class="link link-hover" href="/auth/password/reset">
                                     "Forgot password?"
                                 </a>
@@ -241,3 +247,58 @@ pub fn SignInPage(
         </Screen>
     }
 }
+
+/// The sign-in screen with the registration link controlled by its caller.
+///
+/// Kept beside [`SignInPage`] rather than added as a field of its props so the server's
+/// existing literal paint keeps compiling while still defaulting the link to hidden. The
+/// caller passes the result of the anonymous `registrations.enabled` read.
+#[component]
+pub fn SignInPageWithRegistration(
+    #[prop(optional_no_strip)] note: Option<String>,
+    #[prop(into)] host: Signal<String>,
+    #[prop(into)] token: Signal<String>,
+    #[prop(into)] authorizing: Signal<bool>,
+    #[prop(into)] pasting: Signal<bool>,
+    #[prop(into)] authorize_error: Signal<Option<String>>,
+    #[prop(into)] token_error: Signal<Option<String>>,
+    #[prop(into)] startup_error: Signal<Option<String>>,
+    #[prop(optional_no_strip)] on_host: Option<Callback<String>>,
+    #[prop(optional_no_strip)] on_token: Option<Callback<String>>,
+    #[prop(optional_no_strip)] on_authorize: Option<Callback<()>>,
+    #[prop(optional_no_strip)] on_token_submit: Option<Callback<()>>,
+    #[prop(optional_no_strip)] auth_user: Option<Signal<Option<String>>>,
+    #[prop(optional_no_strip)] local_host: Option<String>,
+    #[prop(optional_no_strip)] on_continue_auth: Option<Callback<()>>,
+    #[prop(optional_no_strip)] on_switch_auth: Option<Callback<()>>,
+    /// Whether the anonymous instance document reported registrations open.
+    #[prop(optional_no_strip)]
+    create_account: Option<Signal<bool>>,
+) -> impl IntoView {
+    let show_create_account =
+        Signal::derive(move || create_account.is_some_and(|signal| signal.get()));
+    provide_context(show_create_account);
+    view! {
+        <SignInPage
+            note=note
+            host=host
+            token=token
+            authorizing=authorizing
+            pasting=pasting
+            authorize_error=authorize_error
+            token_error=token_error
+            startup_error=startup_error
+            on_host=on_host
+            on_token=on_token
+            on_authorize=on_authorize
+            on_token_submit=on_token_submit
+            auth_user=auth_user
+            local_host=local_host
+            on_continue_auth=on_continue_auth
+            on_switch_auth=on_switch_auth
+        />
+    }
+}
+
+#[cfg(test)]
+mod tests;

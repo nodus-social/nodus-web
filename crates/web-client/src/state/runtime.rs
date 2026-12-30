@@ -15,17 +15,13 @@ use nodus_client_sdk::{Command, Timeline};
 use nodus_pages::pages::settings::nav::SettingsSection;
 use nodus_route::route::live;
 use nodus_route::route::{
-    Action, ActionResult, FeedKind, FeedPeopleView, FeedPostsView, Runtime, SessionView,
-    ThreadSlice, ThreadTarget, TimelineKind, TimelineReply,
+    Action, ActionResult, Runtime, SessionView, ThreadSlice, ThreadTarget, TimelineKind,
+    TimelineReply,
 };
-use nodus_shared::{AccountItem, PostItem};
 use nodus_web::shared::pagination::PageMeta;
 use nodus_web::shared::router::Route;
 
-use crate::state::bridge::{
-    actions, dispatch, feed_ui, load_posts_once, pages, posts_ui, reload_feed, reload_posts,
-    revision, timeline, with_sdk,
-};
+use crate::state::bridge::{actions, dispatch, pages, revision, timeline, with_sdk};
 
 /// One public account and, separately, the posts the reader has read for it.
 ///
@@ -188,6 +184,29 @@ pub(crate) fn seed_public_account(
     }
 }
 
+/// Stores the page metadata an SSR public-account island carried for every cache alias.
+pub(crate) fn seed_public_account_meta(
+    host: &str,
+    segment: &str,
+    account: &Account,
+    meta: PageMeta,
+) {
+    if host.trim().is_empty() {
+        return;
+    }
+    let mut keys = account_cache_keys(host, account);
+    let segment_pair = (host.to_owned(), segment.to_owned());
+    if !segment.trim().is_empty() && !keys.contains(&segment_pair) {
+        keys.push(segment_pair);
+    }
+    PUBLIC_ACCOUNT.with(|cache| {
+        let mut map = cache.borrow_mut();
+        for key in keys {
+            map.entry(key).or_default().meta = Some(meta.clone());
+        }
+    });
+}
+
 pub(crate) fn cache_status_for_nav(host: Option<&str>, alias_id: &str, status: &Status) {
     let host = host.unwrap_or_default().trim();
     if !host.is_empty() {
@@ -213,64 +232,6 @@ pub(crate) fn cache_account_for_nav(host: &str, segment: &str, account: &Account
                 .account = Some(account.clone());
         });
     }
-}
-
-pub(crate) fn cache_feed_posts(items: &[PostItem]) {
-    for item in items {
-        let converted = nodus_pages::pages::feed::posts::status_of(item, item.text.clone());
-        PUBLIC_STATUS.with(|cache| {
-            let mut map = cache.borrow_mut();
-            if !item.status_id.trim().is_empty() {
-                map.entry(item.status_id.clone())
-                    .or_insert_with(|| converted.clone());
-            }
-            if !item.status_remote_id.trim().is_empty() {
-                map.entry(item.status_remote_id.clone())
-                    .or_insert_with(|| converted.clone());
-            }
-        });
-        let host = item.instance_host.trim().to_ascii_lowercase();
-        if !host.is_empty() {
-            let acct_norm = converted
-                .account
-                .acct
-                .trim()
-                .trim_start_matches('@')
-                .to_ascii_lowercase();
-            let (name, acct_host) = match acct_norm.split_once('@') {
-                Some((n, h)) if !h.is_empty() => (n.to_owned(), h.to_owned()),
-                _ => (acct_norm.clone(), host.clone()),
-            };
-            PUBLIC_ACCOUNT.with(|cache| {
-                let mut map = cache.borrow_mut();
-                let entry = map.entry((acct_host, name)).or_default();
-                if entry.account.is_none() {
-                    entry.account = Some(converted.account.clone());
-                }
-            });
-        }
-    }
-}
-
-fn find_feed_status(id: &str) -> Option<Status> {
-    let trimmed = id.trim().trim_end_matches('/');
-    if trimmed.is_empty() {
-        return None;
-    }
-    let suffix = format!("/{trimmed}");
-    with_sdk(|sdk| {
-        sdk.state()
-            .posts
-            .get()
-            .items
-            .iter()
-            .find(|item| {
-                item.status_id == trimmed
-                    || item.status_remote_id == trimmed
-                    || item.url.trim_end_matches('/').ends_with(&suffix)
-            })
-            .map(|item| nodus_pages::pages::feed::posts::status_of(item, item.text.clone()))
-    })
 }
 
 pub(crate) fn find_public_status(id: &str) -> Option<Status> {
@@ -464,90 +425,6 @@ impl Runtime for ClientRuntime {
         });
     }
 
-    fn feed_people(&self) -> FeedPeopleView {
-        let revision = revision();
-        let ui = feed_ui();
-        with_sdk(|sdk| {
-            revision.get();
-            let state = sdk.state().feed.get();
-            FeedPeopleView {
-                items: state.visible().cloned().collect(),
-                degraded: state
-                    .degraded
-                    .first()
-                    .map(|flag| crate::routes::feed::degraded_line(*flag).to_owned()),
-                cursor: state.next_cursor,
-                error: ui.error.get(),
-                refreshing: ui.refreshing.get(),
-            }
-        })
-    }
-
-    fn feed_posts(&self) -> FeedPostsView {
-        let revision = revision();
-        let ui = posts_ui();
-        with_sdk(|sdk| {
-            revision.get();
-            let state = sdk.state().posts.get();
-            FeedPostsView {
-                items: state.items,
-                cursor: state.next_cursor,
-                error: ui.error.get(),
-                refreshing: ui.refreshing.get(),
-            }
-        })
-    }
-
-    fn load_feed(
-        &self,
-        kind: FeedKind,
-        cursor: Option<String>,
-        done: Callback<Result<(), String>>,
-    ) {
-        match kind {
-            FeedKind::People => {
-                reload_feed(cursor);
-                done.try_run(Ok(()));
-            }
-            FeedKind::Posts => {
-                if cursor.is_none() {
-                    load_posts_once();
-                } else {
-                    reload_posts(cursor);
-                }
-                done.try_run(Ok(()));
-            }
-        }
-    }
-
-    fn feed_people_row(&self) -> Option<Callback<AccountItem, AnyView>> {
-        Some(Callback::new(|item| {
-            view! { <crate::routes::feed::FeedItem item/> }.into_any()
-        }))
-    }
-
-    fn feed_posts_row(&self) -> Option<Callback<PostItem, AnyView>> {
-        Some(Callback::new(|item| {
-            view! {
-                <crate::routes::feed::PostCard
-                    item
-                    on_open_media=Some(Callback::new(|(pictures, index)| {
-                        crate::media::expand(pictures, index);
-                    }))
-                />
-            }
-            .into_any()
-        }))
-    }
-
-    fn feed_settings(&self) -> Option<Callback<()>> {
-        Some(Callback::new(|()| {
-            crate::router::navigate(crate::router::Route::Settings(
-                SettingsSection::Instance.slug().to_owned(),
-            ));
-        }))
-    }
-
     fn load_public_thread(
         &self,
         host: String,
@@ -735,21 +612,18 @@ impl Runtime for ClientRuntime {
                 PUBLIC_ACCOUNT.with(|cache| {
                     let mut held_accounts = cache.borrow_mut();
                     let held = held_accounts.entry(key).or_default();
-                    let had_existing = held.statuses.as_ref().is_some_and(|held| !held.is_empty());
                     let mut merged = held.statuses.take().unwrap_or_default();
                     changed = live::merge_newest_statuses(&mut merged, statuses.clone());
                     held.statuses = Some(merged);
                     let previous_next = held.meta.as_ref().and_then(|held| held.next.clone());
-                    let next = if had_existing && previous_next.is_some() {
-                        previous_next
-                    } else {
-                        live::cursor_after_page(
-                            previous_next,
-                            meta.next.clone(),
-                            statuses.is_empty(),
-                            meta.backfill_pending,
-                        )
-                    };
+                    // An authoritative first-page response replaces any stale cursor; only
+                    // an empty page while backfill is pending keeps the asking cursor.
+                    let next = live::cursor_after_page(
+                        previous_next,
+                        meta.next.clone(),
+                        statuses.is_empty(),
+                        meta.backfill_pending,
+                    );
                     let new_meta = Some(PageMeta {
                         next,
                         backfill_pending: meta.backfill_pending,
@@ -768,10 +642,9 @@ impl Runtime for ClientRuntime {
         });
     }
 
-    fn server_profile_queries(&self) -> bool {
-        crate::state::bridge::provider::protocol()
-            .get_untracked()
-            .supports_server_profile_queries()
+    fn server_profile_queries(&self) -> Signal<bool> {
+        let protocol = crate::state::bridge::provider::protocol();
+        Signal::derive(move || protocol.get().supports_server_profile_queries())
     }
 
     fn load_public_account_statuses_query(
@@ -1050,20 +923,6 @@ impl Runtime for ClientRuntime {
         }))
     }
 
-    fn note_browse(
-        &self,
-        kind: &'static str,
-        host: String,
-        id: String,
-        acct: Option<String>,
-        url: Option<String>,
-    ) {
-        crate::state::bridge::backfill::request(kind, host, id, acct);
-        if let Some(url) = url {
-            crate::state::bridge::backfill::hydrate(url);
-        }
-    }
-
     fn public_host(&self) -> Option<String> {
         web_sys::window()
             .and_then(|window| window.document())
@@ -1301,14 +1160,12 @@ impl Runtime for ClientRuntime {
         crate::state::bridge::seed::painted_status(id)
             .or_else(|| with_sdk(|sdk| sdk.read_status(id)))
             .or_else(|| find_public_status(id))
-            .or_else(|| find_feed_status(id))
     }
 
     fn public_status(&self, _host: &str, id: &str) -> Option<Status> {
         find_public_status(id)
             .or_else(|| crate::state::bridge::seed::painted_status(id))
             .or_else(|| with_sdk(|sdk| sdk.read_status(id)))
-            .or_else(|| find_feed_status(id))
     }
 
     fn context(&self, id: &str) -> Option<Context> {

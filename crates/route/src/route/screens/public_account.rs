@@ -110,12 +110,6 @@ pub fn PublicAccountScreen(
             .get_value()
             .public_account_meta(&host, &id)
             .and_then(|meta| meta.next)
-            .or_else(|| {
-                statuses
-                    .get_untracked()
-                    .last()
-                    .map(|status| status.id.clone())
-            })
     };
     let filtered_statuses = RwSignal::new(initial_filtered);
     let filtered_cursor = RwSignal::new(initial_filtered_cursor);
@@ -413,16 +407,14 @@ pub fn PublicAccountScreen(
         }
     });
 
-    // The Posts tab pages by the last status it holds (or the filtered offset cursor):
-    // the sentinel asks for the next 10 when it reaches the viewport.
+    // Only an authoritative page cursor arms the sentinel. A status id is not a paging
+    // cursor: falling back to the last row would make auto-more fire immediately even when
+    // the page reported no continuation.
     let older_cursor = Signal::derive(move || {
         if !post_query.get().is_default() {
             return filtered_cursor.get();
         }
-        match page_meta.get() {
-            Some(meta) => meta.next,
-            None => statuses.with(|held| held.last().map(|status| status.id.clone())),
-        }
+        page_meta.get().and_then(|meta| meta.next)
     });
     let older_host = host.clone();
     let older_id = id.clone();

@@ -54,7 +54,7 @@ mod tests {
     fn a_nodus_answer_offers_the_editor_at_its_own_address() {
         let html = painted(Some(Capabilities::from_parts(
             "0.1.0",
-            &["sync_token".to_owned()],
+            &["pages".to_owned()],
         )));
         assert!(html.contains("Layout &amp; appearance"), "{html}");
         assert!(

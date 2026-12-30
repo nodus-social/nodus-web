@@ -448,8 +448,10 @@ fn profile_card_shows_badge_roles_and_escapes_them() {
 /// passed to `RightRail`.
 #[test]
 fn right_rail_draws_staff_doors_when_moved_there() {
-    let mut style = SessionStyle::default();
-    style.staff_rail = crate::session_style::ModuleRail::Right;
+    let style = SessionStyle {
+        staff_rail: crate::session_style::ModuleRail::Right,
+        ..SessionStyle::default()
+    };
     let extra = staff_doors(true, [true, true], true);
     let html = Owner::new().with(|| {
         view! {

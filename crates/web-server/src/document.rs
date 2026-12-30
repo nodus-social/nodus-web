@@ -128,7 +128,7 @@ pub struct SocialMeta {
 }
 
 /// The default description every page without its own carries.
-const DEFAULT_DESCRIPTION: &str = "Nodus — a Mastodon client with a recommendation feed.";
+const DEFAULT_DESCRIPTION: &str = "Nodus — a Mastodon client.";
 
 /// Escapes text for HTML attributes and text nodes.
 ///
@@ -1706,7 +1706,7 @@ mod tests {
                     "admin".to_owned(),
                     "moderation".to_owned(),
                     "lists".to_owned(),
-                    "feed_accounts".to_owned(),
+                    "pages".to_owned(),
                 ],
             ),
         );
@@ -1721,7 +1721,7 @@ mod tests {
             .as_array()
             .expect("the island names the capabilities under `capabilities.features`");
         let names: Vec<&str> = carried.iter().filter_map(|name| name.as_str()).collect();
-        for name in ["admin", "moderation", "lists", "feed_accounts"] {
+        for name in ["admin", "moderation", "lists", "pages"] {
             assert!(
                 names.contains(&name),
                 "island is missing {name}: {island_json}"

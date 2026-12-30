@@ -16,7 +16,7 @@ use nodus_client_core::model::{Filter, FilterContext, Status};
 use nodus_client_core::model::{Verdict, judge as judge_text};
 use nodus_client_sdk::page::{PageItems, PageKind};
 
-use crate::routes::feed::posts::plain_text;
+use crate::routes::format::plain_text;
 use crate::routes::status::StatusCard;
 use crate::state::bridge::{pages, revision};
 

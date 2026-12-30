@@ -33,7 +33,7 @@ const SESSION_FORMAT: &str = "nodus-session/2";
 pub(super) struct StoredSession {
     /// Instance host, as the user typed it.
     pub(super) host: String,
-    /// OAuth bearer token for the instance and for the recommendation API.
+    /// OAuth bearer token for the instance and its same-origin API.
     pub(super) token: String,
     /// Account id on that instance, as reported at sign-in.
     pub(super) account_id: String,

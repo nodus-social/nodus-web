@@ -6,8 +6,8 @@
 
 pub mod alive;
 pub mod bridge;
+pub mod clipboard;
 pub mod clock_format;
 pub mod epoch;
-pub mod feeds;
 pub mod oauth;
 pub mod runtime;

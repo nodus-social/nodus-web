@@ -479,6 +479,15 @@ fn adopt(mut island: Island) {
                 },
                 pinned_statuses.clone(),
             );
+            crate::state::runtime::seed_public_account_meta(
+                &host,
+                &segment,
+                &account,
+                PageMeta {
+                    next: island.cursor.clone(),
+                    backfill_pending: island.backfill_pending,
+                },
+            );
             let account_id = account.id.clone();
             with_sdk(|sdk| {
                 sdk.dispatch(Command::AccountsUpserted {
@@ -567,4 +576,27 @@ fn adopt(mut island: Island) {
     with_sdk(|sdk| {
         sdk.adopt_page(which, None, island.statuses, island.cursor);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Island;
+
+    #[test]
+    fn a_public_account_island_without_a_cursor_defaults_to_an_idle_page() {
+        let island: Island =
+            serde_json::from_str(r#"{"kind":"public_account"}"#).expect("a minimal island decodes");
+        assert_eq!(island.cursor, None);
+        assert!(!island.backfill_pending);
+    }
+
+    #[test]
+    fn a_public_account_island_keeps_its_cursor_and_pending_flag() {
+        let island: Island = serde_json::from_str(
+            r#"{"kind":"public_account","cursor":"80","backfill_pending":true}"#,
+        )
+        .expect("an island with paging metadata decodes");
+        assert_eq!(island.cursor.as_deref(), Some("80"));
+        assert!(island.backfill_pending);
+    }
 }

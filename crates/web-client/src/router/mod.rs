@@ -6,8 +6,8 @@
 //!
 //! [`Route`] and its path arithmetic live in `crate::shared::router`, because both paints
 //! name the same screens; this module is the half that needs a `window`. The path is the
-//! only source of truth. Unknown paths render the feed, which is what a static host
-//! serving `index.html` for every URL will produce anyway.
+//! only source of truth. Unknown paths render the home timeline, which is what a static
+//! host serving `index.html` for every URL will produce anyway.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

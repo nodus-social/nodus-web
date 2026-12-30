@@ -50,11 +50,12 @@ pub fn PeopleList(
     let kind_val = kind.get_value();
     let is_graph = matches!(kind_val, Kind::Followers | Kind::Following);
     let is_followers = matches!(kind_val, Kind::Followers);
-    let server_driven = is_graph && runtime.get_value().server_profile_queries();
+    let server_profile_queries = runtime.get_value().server_profile_queries();
+    let server_driven = Signal::derive(move || is_graph && server_profile_queries.get());
     let query = RwSignal::new(FollowListQuery::default());
 
     let active_key = Signal::derive(move || {
-        if is_graph && server_driven {
+        if server_driven.get() {
             PageKind::follow_list(id.get_value(), is_followers, &query.get())
         } else {
             page(kind.get_value(), &id.get_value())
@@ -173,7 +174,7 @@ pub fn PeopleList(
                     total_count=total_count.unwrap_or_else(|| Signal::stored(None))
                     on_load_more=on_load_more
                     on_query_change=on_query_change
-                    server_driven=server_driven
+                    server_driven=server_driven.get_untracked()
                     auto_more=auto_more.unwrap_or_else(|| Arc::new(|| ().into_any()))
                 />
             </div>

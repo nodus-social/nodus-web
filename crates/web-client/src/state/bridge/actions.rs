@@ -570,7 +570,7 @@ pub async fn history(id: &str) -> Result<Vec<HistoryEntry>, String> {
 pub async fn follow(id: &str, on: bool) -> Result<Relationship, String> {
     let id = LocalId(id.to_owned());
     let transport = transport()?;
-    // Follow lives on `InstanceApi` because the recommender's sync worker uses it, so
+    // Follow lives on `InstanceApi` because the SDK's actions need it, so
     // it needs no action trait; the branch is here because the two futures differ.
     if on {
         call(transport.follow(&id)).await
@@ -872,6 +872,40 @@ pub async fn instance_info() -> Result<nodus_client_core::model::InstanceInfo, S
         .map_err(|error| error.to_string())
 }
 
+/// Whether this origin's public instance document says registrations are open.
+///
+/// Anonymous on purpose: the sign-in screen is shown before any session exists, and
+/// `/api/v2/instance` is the public document that says whether a visitor may create an
+/// account. Any transport failure, non-success status, or absent field is treated as
+/// closed so the "Create account" link only appears when the instance explicitly says so.
+pub async fn public_registrations_open() -> bool {
+    let Ok(response) = gloo_net::http::Request::get("/api/v2/instance")
+        .send()
+        .await
+    else {
+        return false;
+    };
+    if !response.ok() {
+        return false;
+    }
+    let Ok(body) = response.binary().await else {
+        return false;
+    };
+    registrations_open_in(&body)
+}
+
+/// Reads `registrations.enabled` from an instance document body.
+fn registrations_open_in(body: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .and_then(|document| {
+            document
+                .pointer("/registrations/enabled")
+                .and_then(serde_json::Value::as_bool)
+        })
+        .unwrap_or(false)
+}
+
 /// Uploads one file and reports how much of it has left the browser.
 ///
 /// `upload_media` in the SDK goes through `fetch`, which reports nothing until the
@@ -912,4 +946,22 @@ pub async fn upload_media_with_progress(
         return Err(format!("The instance refused the file: {text}"));
     }
     serde_json::from_str::<MediaAttachment>(&text).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::registrations_open_in;
+
+    #[test]
+    fn public_registrations_open_reads_only_an_explicit_true_flag() {
+        assert!(registrations_open_in(
+            br#"{"registrations":{"enabled":true}}"#
+        ));
+        assert!(!registrations_open_in(
+            br#"{"registrations":{"enabled":false}}"#
+        ));
+        assert!(!registrations_open_in(br#"{"registrations":{}}"#));
+        assert!(!registrations_open_in(br#"{}"#));
+        assert!(!registrations_open_in(b"not json"));
+    }
 }

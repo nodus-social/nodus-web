@@ -28,13 +28,21 @@ fn every_gate() -> Capabilities {
 }
 
 #[test]
-fn a_server_that_publishes_every_gate_draws_every_tab() {
+fn a_server_that_publishes_every_gate_draws_every_offered_tab() {
     let at = every_gate();
     let drawn = SettingsSection::ALL
         .into_iter()
         .filter(|section| section.drawn(Some(&at)))
         .collect::<Vec<_>>();
-    assert_eq!(drawn, SettingsSection::ALL);
+    let offered = SettingsSection::ALL
+        .into_iter()
+        .filter(|section| section.offered())
+        .collect::<Vec<_>>();
+    assert_eq!(drawn, offered);
+    assert!(
+        !drawn.contains(&SettingsSection::Media),
+        "the media library is withdrawn from the strip even when its gate is published"
+    );
 }
 
 /// A section that claims no server surface is drawn even when the answer is empty: it is a
@@ -103,9 +111,9 @@ fn a_server_without_the_notification_policy_hides_the_tab() {
 /// No answer yet is not a refusal: the server paint and the first client paint must not
 /// flicker the strip while the capability read is still in flight.
 #[test]
-fn a_paint_that_does_not_know_yet_draws_the_gated_tabs() {
+fn a_paint_that_does_not_know_yet_draws_every_offered_tab() {
     for section in SettingsSection::ALL {
-        assert!(section.drawn(None), "{section:?}");
+        assert_eq!(section.drawn(None), section.offered(), "{section:?}");
     }
 }
 
@@ -127,16 +135,15 @@ fn the_mastodon_baseline_draws_the_five_it_really_serves() {
     assert!(!SettingsSection::Sessions.drawn(Some(&at)));
 }
 
-/// The media library is a real gate now that Nodus publishes `media_library`: the tab is
-/// drawn where the handshake names it, withheld where the published list omits it, and the
-/// section's sentence is what a direct visit gets on such a server.
+/// The media library is withdrawn from the settings strip even where Nodus publishes
+/// `media_library`: it keeps its gate and its direct-visit sentence but draws no link.
 #[test]
-fn the_media_tab_follows_the_published_name() {
+fn the_media_section_stays_withdrawn_from_the_strip_even_when_published() {
     assert_eq!(SettingsSection::Media.gate(), Some(Feature::MediaLibrary));
-    assert!(SettingsSection::Media.offered());
+    assert!(!SettingsSection::Media.offered());
 
     let served = answer(&["media_library"]);
-    assert!(SettingsSection::Media.drawn(Some(&served)));
+    assert!(!SettingsSection::Media.drawn(Some(&served)));
 
     let narrow = answer(&["preferences"]);
     assert!(!SettingsSection::Media.drawn(Some(&narrow)));
@@ -146,13 +153,13 @@ fn the_media_tab_follows_the_published_name() {
     );
 }
 
-/// The library is a Nodus extension, so the baseline a Mastodon session gets answers
-/// `media_library` false: no tab, even though the address still explains itself.
+/// The library is a Nodus extension and is withheld regardless of capability answer, even
+/// though the address still explains itself on servers that do not serve one.
 #[test]
 fn the_mastodon_baseline_hides_the_nodus_media_library() {
     let at = Capabilities::mastodon();
     assert!(!SettingsSection::Media.drawn(Some(&at)));
-    assert!(SettingsSection::Media.drawn(None));
+    assert!(!SettingsSection::Media.drawn(None));
 }
 
 #[test]

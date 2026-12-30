@@ -321,14 +321,13 @@ fn a_settled_zero_post_visitor_profile_paints_the_account() {
     assert!(!html.contains("Looking this account up…"), "{html}");
 }
 
-/// A last post id is the cursor a visitor's profile pages by: with one in hand the screen's
-/// sentinel asks for the older page. The button stays below it for a paint with no observer.
+/// Without an authoritative page cursor, the last status id is not a cursor: the sentinel
+/// stays quiet instead of immediately requesting a page the server never offered.
 #[test]
-fn a_visitors_profile_with_posts_asks_the_scroll_trigger_for_the_older_page() {
+fn a_visitors_profile_without_a_page_cursor_leaves_auto_more_idle() {
     let (html, _) = render_visitor_profile(VisitorRuntime::paged());
 
-    assert!(html.contains(r#"data-auto-more="asking""#), "{html}");
-    assert!(html.contains(">Load older posts</button>"), "{html}");
+    assert!(html.contains(r#"data-auto-more="idle""#), "{html}");
 }
 
 /// An account with no posts has no id to ask older ones by, so the sentinel stays quiet
@@ -361,6 +360,7 @@ fn a_visitor_media_tab_paints_only_posts_with_media() {
         kind: nodus_client_core::model::MediaKind::Image,
         url: Some("https://files.test/full.png".to_owned()),
         preview_url: Some("https://files.test/thumb.png".to_owned()),
+        remote_url: None,
         description: None,
         blurhash: None,
         meta_width: None,

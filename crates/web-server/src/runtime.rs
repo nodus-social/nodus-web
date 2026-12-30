@@ -11,6 +11,7 @@ use nodus_client_core::model::{Account, Context, List, Relationship, Status};
 use nodus_route::route::{Runtime, SessionView, TimelineKind, TimelineReply};
 use nodus_state::page::{PageEntry, PageItems, PageKind};
 use nodus_ui::session_style::SessionStyle;
+use nodus_web::shared::pagination::PageMeta;
 
 /// One prefetched timeline page.
 #[derive(Default)]
@@ -24,6 +25,7 @@ pub struct StaticRuntime {
     accounts: HashMap<String, Account>,
     relationships: HashMap<String, Relationship>,
     profile_statuses: Option<(Vec<Status>, Option<String>)>,
+    profile_meta: Option<PageMeta>,
     profile_pinned_statuses: Option<Vec<Status>>,
     lists: Option<Vec<List>>,
     session: Option<SessionView>,
@@ -149,7 +151,12 @@ impl StaticRuntime {
         statuses: Vec<Status>,
         cursor: Option<String>,
         pinned_statuses: Option<Vec<Status>>,
+        backfill_pending: bool,
     ) -> Arc<dyn Runtime> {
+        let profile_meta = Some(PageMeta {
+            next: cursor.clone(),
+            backfill_pending,
+        });
         let mut pages = HashMap::new();
         if let Some(pinned) = pinned_statuses.as_ref() {
             pages.insert(
@@ -172,6 +179,7 @@ impl StaticRuntime {
             accounts: HashMap::from([(account.id.clone(), account)]),
             pages,
             profile_statuses: Some((statuses, cursor)),
+            profile_meta,
             profile_pinned_statuses: pinned_statuses,
             ..Self::default()
         })
@@ -190,7 +198,12 @@ impl StaticRuntime {
         statuses: Vec<Status>,
         cursor: Option<String>,
         pinned_statuses: Option<Vec<Status>>,
+        backfill_pending: bool,
     ) -> Arc<dyn Runtime> {
+        let profile_meta = Some(PageMeta {
+            next: cursor.clone(),
+            backfill_pending,
+        });
         let mut pages = HashMap::new();
         if let Some(pinned) = pinned_statuses.as_ref() {
             pages.insert(
@@ -213,6 +226,7 @@ impl StaticRuntime {
             accounts: HashMap::from([(account.id.clone(), account)]),
             pages,
             profile_statuses: Some((statuses, cursor)),
+            profile_meta,
             profile_pinned_statuses: pinned_statuses,
             session: Some(session_of(reader)),
             ..Self::default()
@@ -290,13 +304,6 @@ impl Runtime for StaticRuntime {
 
     fn session_style(&self) -> SessionStyle {
         self.style.clone()
-    }
-
-    fn feed_posts(&self) -> nodus_route::route::FeedPostsView {
-        nodus_route::route::FeedPostsView {
-            refreshing: true,
-            ..nodus_route::route::FeedPostsView::default()
-        }
     }
 
     fn page(&self, kind: &PageKind) -> Option<PageEntry> {
@@ -408,6 +415,10 @@ impl Runtime for StaticRuntime {
 
     fn public_account_statuses_loaded(&self, _host: &str, _id: &str) -> bool {
         self.profile_statuses.is_some()
+    }
+
+    fn public_account_meta(&self, _host: &str, _id: &str) -> Option<PageMeta> {
+        self.profile_meta.clone()
     }
 
     fn public_account_pinned_statuses(&self, _host: &str, _id: &str) -> Vec<Status> {

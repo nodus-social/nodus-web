@@ -623,15 +623,10 @@ mod imp {
             "status.upsert" => {
                 let raw = payload.get("status").unwrap_or(payload);
                 if let Ok(status) = serde_json::from_value::<Status>(raw.clone()) {
-                    if let Some(account_id) = topic.strip_prefix("account:") {
-                        timeline::append_status(
-                            Timeline::Account(account_id.to_owned()),
-                            None,
-                            status.clone(),
-                        );
-                    } else {
-                        timeline::upsert(vec![status.clone()]);
-                    }
+                    // Backfill emits one upsert per historical status. Splice only the
+                    // entity/cache copy; the account timeline is owned by page reads, so
+                    // history cannot accumulate into it or move its cursor.
+                    timeline::upsert(vec![status.clone()]);
                     stream::notify_updates(status);
                 }
             }

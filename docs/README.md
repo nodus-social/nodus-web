@@ -1,13 +1,12 @@
 # Design documentation — client
 
 These documents describe the **client**: a complete Mastodon web client in Rust
-(Leptos → WebAssembly) whose reason for existing is the **Feed tab**.
+(Leptos → WebAssembly).
 
 Status: **draft** — written before implementation. Each document carries its own
 status line.
 
-The recommender half of the design lives in [`recommender/docs/`](../../recommender/docs/README.md).
-The two meet at the SDK (`sdk/`), which also **owns the client's state**: this
+The client meets the backend at the SDK (`sdk/`), which **owns the client's state**: this
 client renders SDK state and dispatches commands. Its document set is
 [`sdk/docs/`](../../sdk/docs/README.md) — read
 [02-architecture.md](../../sdk/docs/02-architecture.md) for the state model this
@@ -16,9 +15,8 @@ contract.
 
 ```text
 Nodus/          ← superproject (submodules, .devcontainer)
-├── sdk/          nodus-shared, -instance, -sdk · docs/
-├── recommender/      core, store, ingest, api · docs/
-└── web/          this repository: crates/web · docs/ ← you are here
+├── sdk/          nodus-protocol, -client-core, -client-sdk · docs/
+└── web/          this repository: crates/* · docs/ ← you are here
 ```
 
 ## Reading order
@@ -32,20 +30,17 @@ Nodus/          ← superproject (submodules, .devcontainer)
 | [05-quality.md](05-quality.md) | Performance budget, testing, CI, release, risks |
 | [06-ssr.md](06-ssr.md) | The server-rendered first page: the opaque cookie, the island the client adopts, deployment |
 
-## The two claims this repository must satisfy
+## The claim this repository must satisfy
 
-1. It is a client people will actually use daily — not a demo shell.
-2. The Feed tab is faster and more useful than scrolling a timeline.
-
-If (1) holds but (2) does not, we built a Mastodon clone with a mediocre tab. If
-(2) holds but (1) does not, nobody ever sees the recommender. The scope order in
-[01-scope.md](01-scope.md) is chosen so neither bet is taken blind.
+It is a client people will actually use daily — not a demo shell. It talks to any
+Mastodon-compatible instance, renders the instance's own timelines and threads, and
+uses the Nodus backend only for the extensions that instance serves.
 
 ## Conventions
 
 - Markdown, one H1 per file, numbered files, `Status:` line at the top.
-- Backend behaviour is **linked, never restated**: ranking and similarity live in
-  `recommender/docs/`, the wire format and client state in `sdk`.
+- Backend behaviour is **linked, never restated**: the wire format and client state
+  live in `sdk`.
 - Any statement about "the instance" means a third-party Mastodon-compatible
   server we do not control; treat its responses as untrusted input.
 
@@ -70,7 +65,7 @@ Nodus is not affiliated with, endorsed by, or sponsored by Mastodon GmbH.
 describe compatibility. Two client obligations follow from that, and both are
 part of the release checklist in [05-quality.md](05-quality.md):
 
-- the about screen carries the disclaimer text verbatim from
-  [11-trademark.md](../../recommender/docs/11-trademark.md);
+- the about screen carries the standard "not affiliated with Mastodon GmbH"
+  disclaimer;
 - no Mastodon logo, wordmark or instance artwork is bundled — the client ships
   its own icon or none.

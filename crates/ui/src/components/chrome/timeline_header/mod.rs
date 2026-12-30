@@ -7,7 +7,7 @@ use crate::TimelineTabs;
 /// The heading of a timeline, its one sentence of orientation, and the tab strip when the
 /// screen is one the strip can switch between.
 ///
-/// `which` is the client's own name for the timeline — `home`, `feed`, `local`, `federated`,
+/// `which` is the client's own name for the timeline — `home`, `local`, `federated`,
 /// `tag:<tag>` or `list:<id>` — so the heading is read off the name the caller already holds
 /// and neither paint has to ask the router what page it is on. The sentence is a prop
 /// because it belongs to the screen's copy, and a screen with nothing to say passes none:
@@ -60,7 +60,6 @@ fn title_of(which: &str) -> String {
     }
     match which {
         "home" => "Home".to_owned(),
-        "feed" => "Feed".to_owned(),
         "local" => "Local".to_owned(),
         "federated" => "Federated".to_owned(),
         other => other.to_owned(),
@@ -69,13 +68,12 @@ fn title_of(which: &str) -> String {
 
 /// The tab strip's active address for a timeline, or `None` when the screen has no tab.
 ///
-/// The strip draws its own four links, so this only answers which one to mark. Home and its
-/// three siblings share one section, so the section stays lit on every one of them. A tag or
+/// The strip draws its own three links, so this only answers which one to mark. Home and its
+/// two siblings share one section, so the section stays lit on every one of them. A tag or
 /// a list is reached from elsewhere.
 fn tab_for(which: &str) -> Option<&'static str> {
     match which {
         "home" => Some("/home"),
-        "feed" => Some("/home/feed"),
         "local" => Some("/home/local"),
         "federated" => Some("/home/federated"),
         _ => None,

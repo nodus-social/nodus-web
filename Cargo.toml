@@ -27,10 +27,7 @@ repository = "https://github.com/nodus-social/nodus-web"
 url = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-nodus-shared = { path = "../sdk/crates/shared", version = "0.1.0" }
 nodus-client-sdk = { path = "../sdk/crates/client-sdk", version = "0.1.0" }
-# Our recommendation API, browser transport (`BrowserDiscovery`).
-nodus-discovery = { path = "../sdk/crates/discovery", version = "0.1.0", features = ["wasm"] }
 
 # Size is a product decision, not a preference: the client has a documented budget
 # (`docs/05-quality.md`). These are the settings that buy it — `opt-level = "z"`

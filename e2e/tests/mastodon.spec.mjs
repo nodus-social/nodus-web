@@ -2,7 +2,7 @@
 //
 // Nodus's own endpoints do not exist there, and the client must not treat that as a
 // failure: the timeline, the notifications and the composer are all the Mastodon API, and
-// everything the recommendation engine adds has to be absent rather than broken.
+// everything Nodus adds has to be absent rather than broken.
 //
 // A 404 is a normal answer from a Mastodon instance, so the browser logs it as a console
 // error too. What must never happen is an uncaught exception or a screen that gives up.
@@ -52,11 +52,10 @@ async function stubMastodon(page) {
     ),
   )
 
-  // The Nodus surface: the recommendation engine's meta, its feeds, its reactions and its
-  // per-account style document. A Mastodon instance answers none of them.
+  // The Nodus surface: its meta, reactions and per-account style document. A Mastodon
+  // instance answers none of them.
   await page.route('**/api/v1/meta', (route) => route.fulfill(missing))
   await page.route('**/api/v1/nodus/**', (route) => route.fulfill(missing))
-  await page.route('**/api/v1/feed/**', (route) => route.fulfill(missing))
   await page.route('**/api/v1/reactions/**', (route) => route.fulfill(missing))
   await page.route('**/public-api/**', (route) => route.fulfill(missing))
 }
@@ -106,7 +105,7 @@ test('favourite and bookmark toggles use the Mastodon POST verbs and paint the a
   expect(crashes, crashes.join('\n')).toEqual([])
 })
 
-test('the home timeline works without a recommendation engine', async ({ page }) => {
+test('the home timeline works on a plain Mastodon instance', async ({ page }) => {
   await stubMastodon(page)
   await signedIn(page, { host: MASTODON })
   const crashes = await open(page, '/home')
@@ -174,23 +173,8 @@ test('the strip offers only the timelines the instance serves', async ({ page })
   await signedIn(page)
   await page.goto('/home')
   await hydrated(page)
-  // The recommendation becomes a tab only once the account's instance has answered that
-  // it serves the extension surface; a Mastodon instance never does.
   await expect(page.getByRole('tab')).toHaveText(['Home', 'Local', 'Federated'])
   await expect(page.getByRole('tab', { name: 'Feed', exact: true })).toHaveCount(0)
-})
-
-test('the recommendation screen is unavailable, not an empty feed', async ({ page }) => {
-  await stubMastodon(page)
-  await signedIn(page, { host: MASTODON })
-  // `/home/feed` is the recommendation tab's own address; a Mastodon account that follows
-  // a link to it must be told what is missing rather than shown an empty ranking.
-  const crashes = await open(page, '/home/feed')
-
-  await expect(page.getByRole('heading', { name: 'Recommended posts', exact: true })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Go to the home timeline' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Feed', exact: true })).toHaveCount(0)
-  expect(crashes, crashes.join('\n')).toEqual([])
 })
 
 test('settings keep the cards a Mastodon instance can fill', async ({ page }) => {
@@ -212,25 +196,12 @@ test('settings keep the cards a Mastodon instance can fill', async ({ page }) =>
   ).toHaveCount(0)
   await expect(page.getByText('The visual editor is served by Nodus')).toBeVisible()
 
-  // Timelines and background sync are instance-wide settings, under the instance section.
-  await page.goto('/settings/instance')
-  await hydrated(page)
-  await expect(page.getByRole('heading', { name: 'Background sync', exact: true })).toHaveCount(0)
-  const timelines = page
-    .locator('section.card')
-    .filter({ has: page.getByRole('heading', { name: 'Timelines', exact: true }) })
-  await expect(timelines).toBeVisible()
-  // Every other row is a browser preference and stays; the recommendation row is a switch
-  // for a screen this instance cannot serve.
-  await expect(timelines.locator('label').filter({ hasText: 'Feed' })).toHaveCount(0)
-  await expect(timelines.locator('label').filter({ hasText: 'Local' })).toHaveCount(1)
-
   await page.goto('/settings/styling')
   await hydrated(page)
   await expect(page.getByRole('heading', { name: 'Session styling', exact: true })).toBeVisible()
 })
 
-test('a Nodus account keeps the recommendation and styling surfaces', async ({ page }) => {
+test('a Nodus account keeps the styling surfaces', async ({ page }) => {
   await stubApi(page)
   await signedIn(page)
   await open(page, '/settings/appearance')
@@ -246,47 +217,6 @@ test('a Nodus account keeps the recommendation and styling surfaces', async ({ p
   await page.goto('/settings/styling')
   await hydrated(page)
   await expect(page.locator('[data-style-editor]')).toBeVisible()
-
-  await page.goto('/settings/instance')
-  await hydrated(page)
-  await expect(page.getByRole('heading', { name: 'Background sync', exact: true })).toBeVisible()
-  const timelines = page
-    .locator('section.card')
-    .filter({ has: page.getByRole('heading', { name: 'Timelines', exact: true }) })
-  await expect(timelines.locator('label').filter({ hasText: 'Feed' })).toHaveCount(1)
-
-  await page.goto('/home/feed')
-  await hydrated(page)
-  await expect(page.getByRole('heading', { name: 'Feed', exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Recommended posts', exact: true })).toHaveCount(0)
-})
-
-test('an answer that arrives late still opens the screen it allows', async ({ page }) => {
-  // The gates read the answer synchronously, so they are closed on the first frame. That
-  // frame is not the verdict: when the instance answers, the route arm must be asked again
-  // rather than stay on the screen it painted while the answer was unknown.
-  await stubApi(page)
-  await page.route('**/api/v1/meta', async (route) => {
-    await new Promise((done) => setTimeout(done, 900))
-    await route.fulfill({
-      headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' },
-      json: {
-        api: '1',
-        contract: '0.1.0',
-        min_contract: '0.1.0',
-        // The capability the screen needs, so the answer that arrives late is the one that
-        // opens it — the point of the test.
-        features: ['feed_accounts'],
-      },
-    })
-  })
-  await signedIn(page)
-  await open(page, '/home/feed')
-
-  await expect(page.getByRole('heading', { name: 'Feed', exact: true })).toBeVisible({
-    timeout: 8000,
-  })
-  await expect(page.getByRole('heading', { name: 'Recommended posts', exact: true })).toHaveCount(0)
 })
 
 test('a 200 that is not the API does not open the extension panels', async ({ page }) => {

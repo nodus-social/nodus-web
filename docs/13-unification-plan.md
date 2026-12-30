@@ -137,7 +137,6 @@ rename and a reader can find the code for `/local` without a search:
 
 ```
 pages/index.rs            /
-pages/feed.rs             /feed
 pages/local.rs            /local
 pages/federated.rs        /federated
 pages/notifications/      /notifications        (row, request, banner)
@@ -162,9 +161,9 @@ client's status route, and it keeps its own name because its URL says so.
 
 Shared and wired: every settings card (`components::panel::Panel`), the administration and
 moderation areas (`pages::admin`, `pages::moderation`), the composer (`pages::compose`), the reply
-box (`pages::status::reply_card`), the status menu, the feed page and its cards
-(`pages::feed::{FeedPage, posts::PostCard, accounts::{Identity, ReasonBlock, AccountCard}}`), the
-timeline strip (`components::timeline_tabs`), and `pages::timeline::StatusList` — the list, its
+box (`pages::status::reply_card`), the status menu, the timeline page
+(`pages::timeline::{TimelinePage, StatusList}`), the timeline strip
+(`components::timeline_tabs`), and `pages::timeline::StatusList` — the list, its
 keys, its empty note and its "Load more", with the post itself supplied as a
 `components::card_renderer::CardRenderer`.
 
@@ -186,7 +185,7 @@ callbacks. The last markup moved out was:
   supplying the clock, the quick answers and the grid's cells);
 - the emoji hint list (`pages::compose::inline::hints`), the poll editor, the language picker,
   the media lightbox, and the composer's popover/anchor/field boxes;
-- the settings cards (`pages::settings::{SessionCard, AccountsCard, FeedsCard, FiltersCard,
+- the settings cards (`pages::settings::{SessionCard, AccountsCard, FiltersCard,
   FeaturedTagsCard, ClockCard, SensitiveCard, InstanceCard}`) and the settings shell
   (`SettingsPage`, `SettingsSection`, `SettingsTabs`);
 - sign-in (`pages::sign_in::SignInPage`), the landing body, the timeline header placeholder, and
@@ -230,8 +229,7 @@ timeline). The client wrappers for those routes are gone; the server paints ever
 through `RouteView` with a prefetched `StaticRuntime`, and unknown pages fall back to the same
 "Not available" screen. The server's `profile_page` and `thread_page` builders are gone.
 
-Still client-only by nature, not by omission: the algorithmic feed (`/feed` reads the local
-recommender and records impressions; the server has no feed), compose (ProseMirror mount, uploads,
+Still client-only by nature, not by omission: compose (ProseMirror mount, uploads,
 drafts, local clock), settings (per-card local state and localStorage), moderation/admin (the
 server has no admin token), and the anonymous `/s/{host}/{id}` public thread (its host travels in
 the URL and is read anonymously). These routes keep their client handlers until the platform
@@ -250,8 +248,7 @@ skeleton or a server-only builder.
 
 That replaces the last fake bodies:
 
-- `/feed` renders `FeedScreen` and the shared `FeedPage` with both lists;
-- `/settings/*` renders `SettingsPage` and the same `SessionCard`/`AccountsCard`/`FeedsCard`/
+- `/settings/*` renders `SettingsPage` and the same `SessionCard`/`AccountsCard`/
   `FiltersCard`/`FeaturedTagsCard`/`ClockCard`/`SensitiveCard`/`InstanceCard`/`ProfileFields`
   the client mounts;
 - `/compose` and `/compose/{id}` render `ComposeScreen` and `ComposeForm`/`ComposeLoading`;

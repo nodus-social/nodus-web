@@ -31,10 +31,9 @@ pub(crate) struct Screens {
     /// any SDK write bumped `revision`. A memo only notifies when the *value* changes, which is
     /// exactly when the screen has to change too.
     pub(crate) signed_in: Memo<bool>,
-    /// The recommendation, styling and staff surfaces are ours; a Mastodon account has no
-    /// server behind them. The route arms below and the rail read the same answer.
+    /// The styling and staff surfaces are ours; a Mastodon account has no server behind
+    /// them. The route arms below and the rail read the same answer.
     extensions: Signal<bool>,
-    feed_accounts: Signal<bool>,
     admin_on: Signal<bool>,
     moderation_on: Signal<bool>,
     /// Libraries are Nodus's own shelves; no other protocol has the route, so the door
@@ -78,7 +77,6 @@ impl Screens {
         // Mastodon or Misskey server publishes no `features` at all, and its baseline is what
         // says it serves administration and moderation.
         use nodus_ui::capabilities::Surface;
-        let feed_accounts = crate::state::bridge::capabilities::served(Surface::Feed);
         let admin_on = crate::state::bridge::capabilities::served(Surface::Admin);
         let moderation_on = crate::state::bridge::capabilities::served(Surface::Moderation);
         let libraries_on = crate::state::bridge::capabilities::served(Surface::Libraries);
@@ -86,7 +84,6 @@ impl Screens {
         Self {
             signed_in,
             extensions: crate::state::bridge::supports_extensions(),
-            feed_accounts,
             admin_on,
             moderation_on,
             libraries_on,
@@ -103,7 +100,6 @@ impl Screens {
     pub(crate) fn draw(&self, route: Route) -> AnyView {
         let signed_in = self.signed_in;
         let extensions = self.extensions;
-        let feed_accounts = self.feed_accounts;
         let admin_on = self.admin_on;
         let moderation_on = self.moderation_on;
         let libraries_on = self.libraries_on;
@@ -118,25 +114,6 @@ impl Screens {
         let signed_in_now = signed_in.get();
         match route {
             Route::OauthCallback => view! { <Callback/> }.into_any(),
-            Route::Feed if signed_in_now && extensions.get() && feed_accounts.get() => {
-                let header: ChildrenFn = std::sync::Arc::new(|| {
-                    view! { <crate::routes::home::TimelineHeader/> }.into_any()
-                });
-                view! {
-                    <nodus_route::route::RouteView
-                        runtime=crate::state::runtime::runtime()
-                        route=Route::Feed
-                        card=card.clone()
-                        header=Some(header)
-                    />
-                }
-                .into_any()
-            }
-            Route::Feed if signed_in_now => unavailable(
-                "Recommended posts",
-                "This instance has no recommendation engine, so there is nothing \
-                 to rank here. Your home timeline still works.",
-            ),
             Route::Home if signed_in_now => view! { <HomeTimeline/> }.into_any(),
             // Local and Federated are the same screen as Home: the store, the paging cursor
             // and the caption all come from the timeline kind. Their own arms exist because

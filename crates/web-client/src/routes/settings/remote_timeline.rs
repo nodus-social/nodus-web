@@ -1,4 +1,4 @@
-//! Settings card for adding/removing pinned remote Misskey live timelines.
+//! Settings card for adding or removing pinned remote Misskey live timelines.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -8,7 +8,7 @@ use crate::state::bridge::{remote_timeline, style};
 
 /// Lets Nodus users pin any remote Misskey server's live timeline into their sidebar.
 #[component]
-pub fn RemoteFeedsCard() -> impl IntoView {
+pub fn RemoteTimelinesCard() -> impl IntoView {
     let alive = Alive::new();
     let is_nodus = Memo::new(move |_| {
         matches!(

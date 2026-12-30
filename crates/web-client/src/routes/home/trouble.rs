@@ -6,12 +6,12 @@
 
 use leptos::prelude::*;
 
-use crate::state::bridge::feed_ui;
+use crate::state::bridge::startup_ui;
 
 /// The failure card, or nothing when the last read succeeded.
 #[component]
 pub fn Trouble() -> impl IntoView {
-    let message = feed_ui().error;
+    let message = startup_ui().error;
     view! {
         <Show when=move || message.get().is_some()>
             <div class="alert alert-warning mb-3" role="alert" data-trouble="">

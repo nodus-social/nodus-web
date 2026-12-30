@@ -5,7 +5,7 @@
 //! rather than in it so the mapping can grow a surface without the gate changing, and the
 //! prose a reader sees when a door is missing stays next to the row that decides it.
 //!
-//! Two kinds of row live here. The first sixteen are the areas a rail draws a door for. The
+//! Two kinds of row live here. The first fifteen are the areas a rail draws a door for. The
 //! rest are the pages inside the two staff areas: an instrument that serves `admin` may still
 //! not serve one of its screens, and the operator's rule is to omit that screen rather than
 //! the whole area. A page row is what lets one door stay while one tab goes.
@@ -27,8 +27,6 @@ mod rows;
 /// test suite pins the two spellings to each other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
-    /// Recommended posts, which only a server with a recommender serves.
-    Feed,
     /// The administration area.
     Admin,
     /// The moderation queue.
@@ -162,7 +160,6 @@ impl Surface {
         let path = path.trim_end_matches('/');
         let first = path.split('/').nth(1).unwrap_or_default();
         match first {
-            "feed" => Some(Self::Feed),
             "admin" => Some(Self::Admin),
             "moderation" => Some(Self::Moderation),
             "lists" => Some(Self::Lists),
@@ -209,7 +206,6 @@ impl Surface {
 
 /// Every row, in the order the areas are listed and then the pages they hold.
 const ALL: &[Surface] = &[
-    Surface::Feed,
     Surface::Admin,
     Surface::Moderation,
     Surface::Lists,

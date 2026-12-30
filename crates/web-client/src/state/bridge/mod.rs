@@ -13,10 +13,9 @@
 //! Views therefore never copy state and never keep their own cache — they read SDK
 //! state and dispatch commands, which is exactly the split we want.
 //!
-//! This module also owns the two things the SDK deliberately does not: the
+//! This module also owns the things the SDK deliberately does not: the
 //! browser-local session record (milestone 1, see [`save_session`]) and the
-//! transient request flags of the Feed tab ([`feed_ui`]) — "refreshing" and "the
-//! last request failed" describe a request, not the data.
+//! session-restore error the sign-in screen reads ([`startup_ui`]).
 //!
 //! See `web/docs/02-architecture.md` ("SDK owns state") and `sdk/README.md`.
 
@@ -27,7 +26,6 @@ use leptos::prelude::*;
 use nodus_client_sdk::instance_api::Instance;
 use nodus_client_sdk::state::Session;
 use nodus_client_sdk::{Command, Sdk, Subscription, SystemClock};
-use nodus_discovery::BrowserDiscovery;
 use nodus_protocol::BrowserInstance;
 use nodus_web::shared::account_state::{AccountKey, AccountMeta, AccountRegistry};
 use url::Url;
@@ -49,7 +47,7 @@ pub(crate) mod profile_media;
 pub mod provider;
 
 // Whether the account's instance serves the Nodus extension surface, as the answer for one
-// host. A session can live on any server, so "this deployment has a recommendation engine" is
+// host. A session can live on any server, so "this deployment serves Nodus extensions" is
 // not the question a screen needs answered: an account on a Mastodon instance can read its
 // own server's timelines and none of the surfaces built on top of ours. The answer is
 // therefore asked of the account's instance, once per host for this browser, and recorded
@@ -106,9 +104,6 @@ pub fn supports_extensions() -> Signal<bool> {
 /// a panel whose every request can only 404. The vocabulary the server publishes today, and
 /// what each name gates in this console:
 ///
-/// * `feed_accounts` — the recommendation feed;
-/// * `events` — interaction feedback is accepted;
-/// * `sync_token` — the server keeps an encrypted token and syncs follows;
 /// * `admin` — the `/admin` area;
 /// * `moderation` — the `/moderation` area;
 /// * `scanners` — the scanners section and the dashboard's scanner panel;
@@ -340,17 +335,13 @@ pub fn forget_extensions() {
 )]
 pub mod admin;
 mod admin_token;
-pub mod backfill;
 pub mod dynamic;
 pub mod export;
-mod feed;
-mod impressions;
 pub mod libraries;
 pub mod limits;
 pub mod notices;
 pub mod notifications;
 pub mod pages;
-mod posts;
 pub mod profile;
 pub mod push;
 pub mod remote_timeline;
@@ -367,25 +358,17 @@ mod xhr;
 
 // Re-exported so every call site keeps saying `bridge::<verb>`: the split into
 // files is a reading aid, not a new API surface.
-pub use feed::{follow_item, not_interested, reload_feed, unfollow_item};
-pub use impressions::{
-    begin as begin_impression, finish as finish_impression, install as install_impression_flush,
-};
-pub use posts::{ensure_posts_loaded, load_posts_once, posts_ui, reload_posts};
 pub use runtime::start as start_background_tick;
-pub use session::{
-    authorize_sync, load_sync_consent, set_sync, sign_in, sign_in_same_account, sign_out,
-};
+pub use session::{sign_in, sign_in_same_account, sign_out};
 
 /// The SDK as this app wires it: browser transports, memory cache, system clock.
 ///
 /// The transports carry the token, so a session change rebuilds this value
 /// instead of swapping a token underneath it.
-pub type WebSdk = Sdk<BrowserInstance, BrowserDiscovery, persistence::WebPersistence, SystemClock>;
+pub type WebSdk = Sdk<BrowserInstance, persistence::WebPersistence, SystemClock>;
 
 /// The error type [`WebSdk`] produces, for the one branch that inspects a variant.
-type WebSdkError =
-    nodus_client_sdk::SdkError<nodus_client_sdk::instance_api::Error, nodus_discovery::Error>;
+type WebSdkError = nodus_client_sdk::SdkError<nodus_client_sdk::instance_api::Error>;
 
 /// Where the API lives when the page has no `window` (native tests, prerender).
 const FALLBACK_API_BASE: &str = "http://127.0.0.1:3000";
@@ -407,11 +390,8 @@ thread_local! {
     /// `follow` (it is a state machine, not an action surface), and a follow is a
     /// plain instance write.
     static INSTANCE: RefCell<Option<BrowserInstance>> = const { RefCell::new(None) };
-    /// The feed snapshot id of the last loaded page: `EventBatch` needs it and
-    /// `FeedState` does not keep it.
-    static FEED_ID: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// Request flags for the Feed tab; created with [`init`].
-    static FEED_UI: RefCell<Option<FeedUi>> = const { RefCell::new(None) };
+    /// The session-restore error the sign-in screen reads; created with [`init`].
+    static STARTUP_UI: RefCell<Option<StartupUi>> = const { RefCell::new(None) };
     /// Bumped by every SDK subscription; views `.get()` it to track changes.
     static REVISION: RefCell<Option<RwSignal<u64>>> = const { RefCell::new(None) };
     /// Subscriptions must outlive `init`; dropping them stops the bumps.
@@ -422,28 +402,31 @@ thread_local! {
     static REGISTRY: RefCell<AccountRegistry<Live>> = RefCell::new(AccountRegistry::new());
 }
 
-/// The Feed tab's request state, which belongs to the view and not to the SDK.
+/// The session-restore state the sign-in screen reads, owned outside any component.
 #[derive(Debug, Clone, Copy)]
-pub struct FeedUi {
-    /// A feed request is in flight; the list stays visible, dimmed.
-    pub refreshing: RwSignal<bool>,
-    /// The last request's error, rendered inline with a retry.
+pub struct StartupUi {
+    /// The last session-restore failure, shown on the sign-in screen.
     pub error: RwSignal<Option<String>>,
 }
 
-impl FeedUi {
+impl StartupUi {
     fn new() -> Self {
         Self {
-            refreshing: RwSignal::new(false),
             error: RwSignal::new(None),
         }
     }
 }
 
-/// The Feed tab's request flags. Falls back to fresh signals if a view is built
-/// before [`init`], so rendering order can never panic.
-pub fn feed_ui() -> FeedUi {
-    FEED_UI.with_borrow_mut(|slot| *slot.get_or_insert_with(FeedUi::new))
+/// The session-restore state. Falls back to fresh signals if a view is built before
+/// [`init`], so rendering order can never panic.
+pub fn startup_ui() -> StartupUi {
+    STARTUP_UI.with_borrow_mut(|slot| *slot.get_or_insert_with(StartupUi::new))
+}
+
+/// Compatibility name for [`startup_ui`], kept for the sign-in screen.
+#[must_use]
+pub fn feed_ui() -> StartupUi {
+    startup_ui()
 }
 
 /// Wires the SDK into the reactive graph, then restores a stored session in the
@@ -530,8 +513,7 @@ pub fn install_reactive_root() {
     client_sync::install();
     custom_emojis::install();
     admin::install();
-    feed_ui();
-    posts::install();
+    startup_ui();
     // The banner reader carries ProfilePage's "one read per account" guard, so minting it
     // per render minted a fresh guard and a fresh request; one reader, created here.
     profile_banners::install();
@@ -571,14 +553,6 @@ pub fn dispatch(command: Command) {
     }
 }
 
-/// The snapshot id of the list currently on screen, if any.
-///
-/// A refresh passes it to the server so the request is understood as superseding that
-/// snapshot; a "load more" never does, because it is a read of the same list.
-pub(super) fn existing_feed_id() -> Option<String> {
-    FEED_ID.with_borrow(std::clone::Clone::clone)
-}
-
 /// The bearer behind the installed SDK, for the few calls that need the home API directly.
 pub(crate) fn session_token() -> Option<String> {
     REGISTRY.with_borrow(|reg| reg.token().map(str::to_owned))
@@ -599,20 +573,11 @@ pub(super) fn is_current_sdk(sdk: &Rc<WebSdk>) -> bool {
     handle().is_some_and(|current| Rc::ptr_eq(&current, sdk))
 }
 
-/// Called when the session ends, so a late batch cannot carry the previous
-/// account's snapshot id into the next one.
-pub(super) fn forget_feed_id() {
-    FEED_ID.with_borrow_mut(|slot| *slot = None);
-}
-
 /// Builds a [`WebSdk`] for `instance` and swaps it in. Replaces any previous one.
 fn build_live(instance: &Instance, token: &str) -> Result<Live, String> {
-    let base =
-        api_base().ok_or_else(|| "Could not determine the API origin for this page.".to_owned())?;
     let transport = BrowserInstance::new(instance, token);
     let sdk = Rc::new(Sdk::new(
         transport.clone(),
-        BrowserDiscovery::new(base, instance.base.host_str().unwrap_or_default(), token),
         persistence::web_persistence(),
         SystemClock,
     ));
@@ -624,7 +589,6 @@ fn build_live(instance: &Instance, token: &str) -> Result<Live, String> {
         subscriptions.push(state.capabilities.subscribe(bump));
         subscriptions.push(state.session.subscribe(bump));
         subscriptions.push(state.stream.subscribe(bump));
-        subscriptions.push(state.feed.subscribe(bump));
         subscriptions.push(state.timelines.subscribe(bump));
         // The page store backs notifications, messages, saved, scheduled, people and the
         // directory. Without this line the first visit to any of them loaded the data and
@@ -636,10 +600,6 @@ fn build_live(instance: &Instance, token: &str) -> Result<Live, String> {
         // or is favourited in another tab, must repaint every screen showing it.
         subscriptions.push(state.statuses.subscribe(bump));
         subscriptions.push(state.accounts.subscribe(bump));
-        // `sync` is a consent the *server* holds and the card's button is the only
-        // writer, so without this subscription the toggle kept rendering the value it
-        // read on mount until the operator reloaded the page.
-        subscriptions.push(state.sync.subscribe(bump));
     }
 
     // Dropping the previous vector unsubscribes from the previous SDK, before that
@@ -884,7 +844,6 @@ pub fn switch(key: &str) -> Result<(), String> {
         .map(|(live, meta)| (Rc::clone(&live.sdk), live.transport.clone(), meta))
     })?;
 
-    impressions::finish_all();
     // The new account may be on a different server than the one on screen, so the protocol
     // is asked again for its host before anything is drawn with it.
     let instance = Instance::parse(&meta.host).map_err(|error| error.to_string())?;
@@ -893,12 +852,10 @@ pub fn switch(key: &str) -> Result<(), String> {
     INSTANCE.with_borrow_mut(|slot| *slot = Some(transport));
     SDK.with_borrow_mut(|slot| *slot = Some(sdk));
     accounts::set_active(Some(key));
-    forget_feed_id();
     // The reads of the account that just left describe it, not the account arriving: the
     // rail would otherwise paint its cards, its unread count and its capabilities.
     forget_account_views();
-    feed_ui().error.set(None);
-    posts_ui().error.set(None);
+    startup_ui().error.set(None);
     session::activate(&meta.host, &meta.token, &meta.id, &meta.acct);
     style::on_account_activated(&meta.host, &meta.id);
     revision().update(|generation| *generation += 1);
@@ -1073,14 +1030,14 @@ fn instance_for(endpoint: &oauth::Endpoint) -> Result<Instance, String> {
 ///
 /// Follow and unfollow are actions, not state, so they cannot go through
 /// `dispatch`, and the SDK exposes no action surface: the transport is kept beside
-/// it and handed to the [`feed`] verbs instead.
+/// it and handed to the actions that need a plain instance write.
 pub(crate) fn instance_transport() -> Option<BrowserInstance> {
     INSTANCE.with_borrow(Clone::clone)
 }
 
 /// The API base for this page: this origin plus `/api`.
 ///
-/// The origin is the whole answer: every discovery path already begins with `/api/v1`,
+/// The origin is the whole answer: every API path already begins with `/api/v1`,
 /// so a base that carried `/api` would produce `/api/api/v1/...`.
 ///
 /// The `/api` prefix belongs to the deployment, not to the client: Trunk proxies it to
@@ -1261,7 +1218,7 @@ mod tests {
         let island = paint_island(serde_json::json!({
             "contract": "0.1.0",
             "provider": "nodus",
-            "features": ["admin", "moderation", "lists", "feed_accounts"],
+            "features": ["admin", "moderation", "lists", "pages"],
             "unknown": []
         }));
         capabilities::reread_island();

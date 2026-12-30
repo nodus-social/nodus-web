@@ -11,9 +11,9 @@ use nodus_client_core::model::{
     AccountDetail, AccountNote, AdminAccount, AdminAccountQuery, AdminAlert, AdminMeasure,
     AdminMeta, AdminOverview, Announcement, AnnouncementDraft, AssetUpload, AuditEntry,
     AuditFilter, DomainAllow, DomainBlock, DomainBlockDraft, DomainImportOutcome, DomainSeverity,
-    EmailDomainBlock, FlagState, ModerationAction, NewScanner, NodeLog, Report, ReportFilter,
-    ScanFlag, ScanRequest, ScanSeverity, Scanner, ScannerAsset, ScannerKind, ScannerRule, Topology,
-    TriggerOutcome, WarningPreset,
+    EmailDomainBlock, FlagState, Invite, ModerationAction, NewScanner, NodeLog, RegistrationPolicy,
+    Report, ReportFilter, ScanFlag, ScanRequest, ScanSeverity, Scanner, ScannerAsset, ScannerKind,
+    ScannerRule, Topology, TriggerOutcome, WarningPreset,
 };
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
@@ -1444,6 +1444,65 @@ pub async fn reject_account(id: &str) -> Result<AdminAccount, String> {
         .ok_or_else(|| "Not signed in.".to_owned())?;
     transport
         .reject_account(id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Every invitation this instance holds.
+pub async fn invites() -> Result<Vec<Invite>, String> {
+    let transport = admin_transport()
+        .or_else(instance_transport)
+        .ok_or_else(|| "Not signed in.".to_owned())?;
+    transport.invites().await.map_err(|error| error.to_string())
+}
+
+/// Creates an invitation limited to `max_uses` uses, optionally expiring after
+/// `expires_in_hours`.
+pub async fn create_invite(
+    max_uses: i32,
+    expires_in_hours: Option<i64>,
+    note: &str,
+) -> Result<Invite, String> {
+    let transport = admin_transport()
+        .or_else(instance_transport)
+        .ok_or_else(|| "Not signed in.".to_owned())?;
+    transport
+        .create_invite(max_uses, expires_in_hours, note)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Revokes one invitation by id.
+pub async fn revoke_invite(id: &str) -> Result<(), String> {
+    let transport = admin_transport()
+        .or_else(instance_transport)
+        .ok_or_else(|| "Not signed in.".to_owned())?;
+    transport
+        .revoke_invite(id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// The instance's registration policy.
+pub async fn registration_policy() -> Result<RegistrationPolicy, String> {
+    let transport = admin_transport()
+        .or_else(instance_transport)
+        .ok_or_else(|| "Not signed in.".to_owned())?;
+    transport
+        .registration_policy()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Saves the registration policy and returns the stored answer.
+pub async fn save_registration_policy(
+    policy: &RegistrationPolicy,
+) -> Result<RegistrationPolicy, String> {
+    let transport = admin_transport()
+        .or_else(instance_transport)
+        .ok_or_else(|| "Not signed in.".to_owned())?;
+    transport
+        .save_registration_policy(policy)
         .await
         .map_err(|error| error.to_string())
 }

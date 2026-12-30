@@ -20,8 +20,6 @@
 pub enum ScreenKind {
     /// The signed-in home timeline.
     Home,
-    /// Posts this instance suggests.
-    Feed,
     /// A public timeline: `local` or everything the instance has received.
     Public { local: bool },
     /// Mentions, boosts and other notifications.
@@ -144,11 +142,6 @@ pub const SCREENS: &[Screen] = &[
         path: "/home",
         title: "Home",
         kind: ScreenKind::Home,
-    },
-    Screen {
-        path: "/home/feed",
-        title: "Feed",
-        kind: ScreenKind::Feed,
     },
     Screen {
         path: "/home/local",

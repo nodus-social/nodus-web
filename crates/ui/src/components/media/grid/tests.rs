@@ -3,7 +3,11 @@
 use leptos::prelude::{Callback, Owner, RenderHtml as _, Signal};
 use nodus_client_core::model::{MediaAttachment, MediaKind};
 
-use super::{GalleryMode, MediaGrid, MediaGridProps, gallery_for, pictures};
+use super::{
+    GalleryMode, MediaGrid, MediaGridProps, direct_source, full_image_source_with_host,
+    gallery_for, image_fallback_with_host, pictures, preview_source, preview_source_with_host,
+};
+use crate::picture::remote_image;
 
 fn attachment(id: &str, kind: MediaKind, sensitive: bool) -> MediaAttachment {
     MediaAttachment {
@@ -11,6 +15,7 @@ fn attachment(id: &str, kind: MediaKind, sensitive: bool) -> MediaAttachment {
         kind,
         url: Some(format!("https://files.test/{id}.bin")),
         preview_url: Some(format!("https://files.test/{id}-preview.bin")),
+        remote_url: None,
         description: Some(format!("attachment {id}")),
         blurhash: None,
         meta_width: Some(640),
@@ -120,14 +125,20 @@ fn the_gallery_keeps_every_picture_and_opens_on_the_pressed_attachment() {
     assert_eq!(pictures(&items).len(), 5);
     let (all, position) = gallery_for(&items, "hidden");
     assert_eq!(all.len(), 5, "the viewer receives pictures beyond the cap");
-    assert_eq!(all[position].url, "https://files.test/hidden.bin");
+    assert_eq!(
+        all[position].url,
+        remote_image("https://files.test/hidden.bin")
+    );
 
     let mut mixed = images(2);
     mixed.push(attachment("video", MediaKind::Video, false));
     mixed.push(attachment("hidden-image", MediaKind::Image, false));
     let (all, position) = gallery_for(&mixed, "video");
     assert_eq!(all.len(), 3);
-    assert_eq!(all[position].url, "https://files.test/hidden-image.bin");
+    assert_eq!(
+        all[position].url,
+        remote_image("https://files.test/hidden-image.bin")
+    );
 }
 
 #[test]
@@ -234,8 +245,9 @@ fn hidden_media_paints_blurhash_placeholders_without_loading_image_previews() {
         false,
         true,
     );
+    let expected = remote_image("https://files.test/m1-preview.bin");
     assert!(
-        revealed.contains("src=\"https://files.test/m1-preview.bin\""),
+        revealed.contains(&format!("src=\"{expected}\"")),
         "{revealed}"
     );
     assert!(!revealed.contains("filter: blur(18px)"), "{revealed}");
@@ -331,8 +343,9 @@ fn mixed_sensitivity_tiles_veil_only_sensitive_items_with_per_tile_overlay() {
     let nsfw = with_blurhash(attachment("nsfw-img", MediaKind::Image, true));
     let html = render(vec![safe, nsfw], false, true, false);
 
+    let expected = remote_image("https://files.test/safe-img-preview.bin");
     assert!(
-        html.contains("src=\"https://files.test/safe-img-preview.bin\""),
+        html.contains(&format!("src=\"{expected}\"")),
         "safe tile renders immediately: {html}"
     );
     assert!(
@@ -342,4 +355,109 @@ fn mixed_sensitivity_tiles_veil_only_sensitive_items_with_per_tile_overlay() {
     assert_eq!(html.matches("filter: blur(18px)").count(), 1, "{html}");
     assert_eq!(html.matches("Sensitive content").count(), 1, "{html}");
     assert_eq!(html.matches("Show attachment").count(), 1, "{html}");
+}
+
+#[test]
+fn an_image_without_a_preview_uses_its_original_and_proxies_remote_urls() {
+    let mut item = attachment("only-original", MediaKind::Image, false);
+    item.preview_url = None;
+    let html = render(vec![item.clone()], false, false, false);
+    let expected = remote_image("https://files.test/only-original.bin");
+    assert!(html.contains(&format!("src=\"{expected}\"")), "{html}");
+
+    let host = Some("social.test");
+    assert_eq!(
+        preview_source_with_host(&item, host).as_deref(),
+        Some("/public-api/image?url=https%3A%2F%2Ffiles.test%2Fonly-original.bin")
+    );
+    assert_eq!(
+        full_image_source_with_host(&item, host).as_deref(),
+        Some("/public-api/image?url=https%3A%2F%2Ffiles.test%2Fonly-original.bin")
+    );
+}
+
+#[test]
+fn a_remote_fallback_is_proxied_for_images_and_kept_direct_for_media() {
+    let mut item = attachment("pending", MediaKind::Image, false);
+    item.url = Some("/media/pending/original".to_owned());
+    item.preview_url = Some("/media/pending/preview".to_owned());
+    item.remote_url = Some("https://remote.example/media/pending.png".to_owned());
+
+    let host = Some("social.test");
+    assert_eq!(
+        preview_source_with_host(&item, host).as_deref(),
+        Some("/media/pending/preview")
+    );
+    assert_eq!(
+        image_fallback_with_host("/media/pending/preview", &item, host).as_deref(),
+        Some("/public-api/image?url=https%3A%2F%2Fremote.example%2Fmedia%2Fpending.png")
+    );
+    assert_eq!(
+        image_fallback_with_host(
+            "/public-api/image?url=https%3A%2F%2Fremote.example%2Fmedia%2Fpending.png",
+            &item,
+            host,
+        ),
+        None,
+        "the fallback must not loop once the remote source is already showing"
+    );
+
+    let video = MediaAttachment {
+        kind: MediaKind::Video,
+        ..item.clone()
+    };
+    assert_eq!(direct_source(&video), "/media/pending/original");
+    assert_eq!(
+        super::direct_fallback("/media/pending/original", &video).as_deref(),
+        Some("https://remote.example/media/pending.png"),
+        "video/audio fallback keeps the direct URL rather than the image proxy"
+    );
+    assert_eq!(
+        preview_source_with_host(&video, host).as_deref(),
+        Some("/media/pending/preview")
+    );
+}
+
+#[test]
+fn preview_source_uses_the_remote_url_when_no_local_image_is_usable() {
+    let mut item = attachment("remote-only", MediaKind::Image, false);
+    item.url = None;
+    item.preview_url = Some("javascript:alert(1)".to_owned());
+    item.remote_url = Some("https://remote.example/media/remote-only.png".to_owned());
+    assert_eq!(
+        preview_source(&item).as_deref(),
+        Some(remote_image("https://remote.example/media/remote-only.png").as_str())
+    );
+}
+
+#[test]
+fn duplicate_and_empty_ids_paint_every_tile() {
+    let mut first = attachment("", MediaKind::Image, false);
+    first.preview_url = Some("https://files.test/first.png".to_owned());
+    let mut second = first.clone();
+    second.preview_url = Some("https://files.test/second.png".to_owned());
+    let html = render(vec![first, second], false, false, false);
+    assert_eq!(tile_count(&html), 2, "{html}");
+    let first_src = remote_image("https://files.test/first.png");
+    let second_src = remote_image("https://files.test/second.png");
+    assert!(html.contains(&format!("src=\"{first_src}\"")), "{html}");
+    assert!(html.contains(&format!("src=\"{second_src}\"")), "{html}");
+}
+
+#[test]
+fn a_compact_gallery_with_duplicate_ids_still_counts_overflow() {
+    let mut items: Vec<MediaAttachment> = (0..6)
+        .map(|index| {
+            let mut item = attachment("same", MediaKind::Image, false);
+            item.preview_url = Some(format!("https://files.test/{index}.png"));
+            item
+        })
+        .collect();
+    items[5].preview_url = None;
+    items[5].url = Some("https://files.test/only.png".to_owned());
+    let html = render(items, false, false, false);
+    assert_eq!(tile_count(&html), 4, "{html}");
+    assert!(html.contains("+2"), "{html}");
+    assert!(html.contains("2 more attachments"), "{html}");
+    assert_eq!(html.matches("src=").count(), 4, "{html}");
 }

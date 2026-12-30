@@ -369,3 +369,11 @@ body {
 [data-style-controls] [draggable="true"] {
   cursor: grab;
 }
+
+/* A status card uses `contain: layout style`, which gives each card its own stacking
+   context. An open reaction/emoji dropdown is painted inside that context, so a later
+   card would cover it unless the card with the open disclosure is raised. This stays
+   below the sticky header (z-30) and modals (z-50). */
+.card:has(details[open]) {
+  z-index: 20;
+}

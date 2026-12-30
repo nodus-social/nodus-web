@@ -57,7 +57,7 @@ itself, which is what the static deployment does.
 ## Core-first CSR navigation & zero passive loading transitions
 
 - `crates/web-client/src/router/prefetch.rs` checks whether the destination's core entity
-  is already cached (including Feed `PostItem`s cached via `cache_feed_posts`).
+  is already cached.
 - On cache hits, navigation commits synchronously in the same frame (0 ms).
 - On cold links, navigation fetches **only** the core entity (bounded 2.5 s timeout,
   stale-click cancellation via `NAV_SEQ`) before swapping routes; secondary data (replies,
@@ -131,4 +131,4 @@ curl -s -o /dev/null -w '%{http_code}\n' https://mastodon.luxuride.eu/api/v1/ins
 ## What this does not do
 
 * No server-side session renewal or refresh-token storage.
-* The share page `/s/<host>/<id>` belongs to the recommender backend, not this server.
+* The share page `/s/<host>/<id>` belongs to the backend, not this server.

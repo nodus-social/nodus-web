@@ -280,16 +280,15 @@ async fn ensure_account(
         if !empty {
             super::dispatch(Command::StatusesUpserted { statuses: items });
         }
-        let next_cursor = if had_existing && previous_cursor.is_some() {
-            previous_cursor.clone()
-        } else {
-            live::cursor_after_page(
-                previous_cursor.clone(),
-                meta.next,
-                empty,
-                meta.backfill_pending,
-            )
-        };
+        // The first page is authoritative: replace any stale cursor from an earlier read
+        // with this answer's cursor (including clearing it). The previous cursor survives
+        // only for the empty + pending retry case handled by `cursor_after_page`.
+        let next_cursor = live::cursor_after_page(
+            previous_cursor.clone(),
+            meta.next,
+            empty,
+            meta.backfill_pending,
+        );
         if changed || pending_changed || next_cursor != previous_cursor || !had_existing {
             let page = TimelinePage {
                 status_ids: combined.iter().map(|status| status.id.clone()).collect(),

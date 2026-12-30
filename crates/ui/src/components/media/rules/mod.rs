@@ -132,6 +132,7 @@ mod tests {
             kind: MediaKind::Image,
             url: Some("https://example.test/a.png".to_owned()),
             preview_url: None,
+            remote_url: None,
             description: None,
             blurhash: None,
             meta_width: width,

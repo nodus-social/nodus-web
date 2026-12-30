@@ -21,12 +21,6 @@ pub(super) type Row = (Feature, &'static str, &'static str, &'static str);
 )]
 pub(super) const fn row(surface: Surface) -> Row {
     match surface {
-        Surface::Feed => (
-            Feature::FeedAccounts,
-            "feed_accounts",
-            "Recommended posts",
-            "This instance has no recommendation engine, so there is nothing to rank here.",
-        ),
         Surface::Admin => (
             Feature::Admin,
             "admin",

@@ -48,6 +48,113 @@ pub struct Picture {
     pub alt: String,
 }
 
+/// One image URL routed through the same-origin proxy when it lives on another host.
+///
+/// A safe relative or same-host URL stays as written; an unsafe scheme is dropped so a
+/// remote attachment cannot turn into a script URL in the tile or the lightbox.
+fn image_source_with_host(url: &str, local_host: Option<&str>) -> Option<String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || !crate::html::safe_url(trimmed) {
+        return None;
+    }
+    Some(crate::picture::remote_picture_url(trimmed, local_host))
+}
+
+/// The first non-empty usable image among `urls`, proxied when remote.
+fn first_image_with_host<'a>(
+    urls: impl IntoIterator<Item = Option<&'a str>>,
+    local_host: Option<&str>,
+) -> Option<String> {
+    urls.into_iter()
+        .flatten()
+        .find_map(|url| image_source_with_host(url, local_host))
+}
+
+/// The preview source to paint for an attachment: `preview_url`, then `url`, then
+/// `remote_url` when the local copy is absent. Remote images go through the origin proxy.
+pub(super) fn preview_source_with_host(
+    media: &MediaAttachment,
+    local_host: Option<&str>,
+) -> Option<String> {
+    first_image_with_host(
+        [
+            media.preview_url.as_deref(),
+            media.url.as_deref(),
+            media.remote_url.as_deref(),
+        ],
+        local_host,
+    )
+}
+
+/// [`preview_source_with_host`] with this instance's host from the runtime.
+pub(super) fn preview_source(media: &MediaAttachment) -> Option<String> {
+    preview_source_with_host(media, crate::picture::local_host().as_deref())
+}
+
+/// The full-size image shown in the lightbox: the original when present, else the preview
+/// or the retained remote URL, proxied when it is on another host.
+pub(super) fn full_image_source_with_host(
+    media: &MediaAttachment,
+    local_host: Option<&str>,
+) -> Option<String> {
+    first_image_with_host(
+        [
+            media.url.as_deref(),
+            media.preview_url.as_deref(),
+            media.remote_url.as_deref(),
+        ],
+        local_host,
+    )
+}
+
+/// The full-size image source with this instance's host from the runtime.
+fn full_image_source(media: &MediaAttachment) -> String {
+    full_image_source_with_host(media, crate::picture::local_host().as_deref()).unwrap_or_default()
+}
+
+/// The proxied remote fallback for an image whose local source failed, when it differs.
+pub(super) fn image_fallback_with_host(
+    current: &str,
+    media: &MediaAttachment,
+    local_host: Option<&str>,
+) -> Option<String> {
+    let remote = media.remote_url.as_deref()?;
+    let proxied = image_source_with_host(remote, local_host)?;
+    (proxied != current.trim()).then_some(proxied)
+}
+
+/// [`image_fallback_with_host`] with this instance's host from the runtime.
+pub(super) fn image_fallback(current: &str, media: &MediaAttachment) -> Option<String> {
+    image_fallback_with_host(current, media, crate::picture::local_host().as_deref())
+}
+
+/// The direct playable/openable source for video, audio and other non-image attachments.
+///
+/// Non-image bytes must never be routed through the image proxy, so this only checks that
+/// the URL is safe and leaves it on the host that served it.
+pub(super) fn direct_source(media: &MediaAttachment) -> String {
+    [
+        media.url.as_deref(),
+        media.remote_url.as_deref(),
+        media.preview_url.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .find(|url| !url.is_empty() && crate::html::safe_url(url))
+    .unwrap_or_default()
+    .to_owned()
+}
+
+/// The direct remote URL to swap to when a video or audio source fails locally.
+pub(super) fn direct_fallback(current: &str, media: &MediaAttachment) -> Option<String> {
+    let remote = media.remote_url.as_deref()?.trim();
+    if remote.is_empty() || !crate::html::safe_url(remote) {
+        return None;
+    }
+    (remote != current.trim()).then(|| remote.to_owned())
+}
+
 /// The pictures of one status, in order, which is the order a gallery opens in.
 #[must_use]
 pub fn pictures(items: &[MediaAttachment]) -> Vec<Picture> {
@@ -55,7 +162,7 @@ pub fn pictures(items: &[MediaAttachment]) -> Vec<Picture> {
         .iter()
         .filter(|media| media.kind == MediaKind::Image)
         .map(|media| Picture {
-            url: media.url.clone().unwrap_or_default(),
+            url: full_image_source(media),
             alt: media.description.clone().unwrap_or_default(),
         })
         .collect()
@@ -133,7 +240,7 @@ pub fn MediaGrid(
 
     view! {
         <ul class=columns aria-hidden=move || hidden.get().to_string()>
-            <For each=rows key=|(_, media)| media.id.clone() let:entry>
+            <For each=rows key=|(index, media)| (*index, media.id.clone()) let:entry>
                 <MediaTile
                     items=items
                     index=entry.0

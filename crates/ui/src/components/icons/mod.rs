@@ -14,8 +14,6 @@ use leptos::prelude::*;
     reason = "the icon set is one list; a build uses the part its screens need"
 )]
 pub enum Icon {
-    /// The recommendation feed.
-    Sparkle,
     /// The home timeline.
     Home,
     /// Direct conversations.
@@ -73,11 +71,9 @@ impl Icon {
     ///
     /// The drawing is not this crate's to invent: Lucide is the set Mastodon's own clients use
     /// and its geometry is drawn on the same 24×24 grid with the same stroke, so a glyph here
-    /// looks like the glyph in a screenshot of the web client. Only the *meaning* is ours —
-    /// `Icon::Sparkle` is "the recommendation feed", whatever the picture is called upstream.
+    /// looks like the glyph in a screenshot of the web client. Only the *meaning* is ours.
     pub fn glyph(self) -> icondata::Icon {
         match self {
-            Self::Sparkle => icondata::LuSparkles,
             Self::Home => icondata::LuHome,
             Self::Repeat => icondata::LuRepeat2,
             Self::Star => icondata::LuStar,

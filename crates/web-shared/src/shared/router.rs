@@ -6,8 +6,8 @@
 //! parsing and formatting are here; pushing history and reading the address bar are
 //! `browser::router`'s job.
 //!
-//! The path is the only source of truth. Unknown paths render the feed, which is what a
-//! static host serving `index.html` for every URL will produce anyway.
+//! The path is the only source of truth. Unknown paths render the home timeline, which is
+//! what a static host serving `index.html` for every URL will produce anyway.
 
 /// Where the instance sends the browser back.
 ///
@@ -58,8 +58,6 @@ impl ProfileTab {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
-    /// The recommendation Feed tab.
-    Feed,
     /// The home timeline.
     Home,
     /// Posts from accounts on this instance.
@@ -244,7 +242,6 @@ impl Route {
     /// The route below the mount point.
     fn suffix(&self) -> String {
         match self {
-            Self::Feed => "/home/feed".to_owned(),
             Self::Home => "/home".to_owned(),
             Self::Local => "/home/local".to_owned(),
             Self::Federated => "/home/federated".to_owned(),
@@ -292,7 +289,7 @@ impl Route {
         }
     }
 
-    /// The route for an address-bar pathname; unknown paths fall back to the feed.
+    /// The route for an address-bar pathname; unknown paths fall back to the home timeline.
     ///
     /// A prefix match is how a route with an argument is parsed: the id is whatever
     /// follows, unencoded, because an instance id is a digit string and encoding it
@@ -446,7 +443,6 @@ impl Route {
         }
         match trimmed {
             "/home" => Self::Home,
-            "/home/feed" => Self::Feed,
             "/home/local" => Self::Local,
             "/home/federated" => Self::Federated,
             "/messages" => Self::Messages,

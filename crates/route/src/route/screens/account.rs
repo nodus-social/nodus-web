@@ -96,7 +96,7 @@ pub fn AccountScreen(
     let pinned_requested_for = RwSignal::new(None::<String>);
     let filtered_page = Memo::new(move |_| {
         let query = post_query.get();
-        if query.is_default() || !server_queries {
+        if query.is_default() || !server_queries.get() {
             return None;
         }
         runtime.get_value().revision().get();
@@ -106,7 +106,7 @@ pub fn AccountScreen(
     let posts_view = Memo::new(move |_| {
         let query = post_query.get();
         let total = account.get().map(|a| a.statuses_count);
-        if !query.is_default() && server_queries {
+        if !query.is_default() && server_queries.get() {
             match filtered_page.get() {
                 Some(nodus_state::page::PageEntry {
                     items: nodus_state::page::PageItems::Statuses(items),
@@ -193,7 +193,7 @@ pub fn AccountScreen(
 
     let load_filtered = Callback::new(
         move |(query, after): (super::post_controls::ProfilePostQuery, Option<String>)| {
-            if !server_queries || query.is_default() {
+            if !server_queries.get_untracked() || query.is_default() {
                 return;
             }
             let key = nodus_state::page::PageKind::AccountStatuses(page_id_key.get_value(), query);
@@ -214,7 +214,7 @@ pub fn AccountScreen(
     // Fetch page 1 of a filtered/sorted Posts query when not cached in the SDK store.
     Effect::new(move |_| {
         let query = post_query.get();
-        if query.is_default() || !server_queries {
+        if query.is_default() || !server_queries.get() {
             set_filtered_loading.set(false);
             return;
         }
@@ -340,7 +340,24 @@ pub fn AccountScreen(
     let stop_watch = runtime.get_value().watch_status_updates(Callback::new(
         move |incoming: nodus_client_core::model::Status| {
             alive.if_alive(|| {
-                if live::authored_by(&incoming, &watched_id) {
+                if !live::authored_by(&incoming, &watched_id) {
+                    return;
+                }
+                // A live upsert can be an edit or a backfilled historical row. Only a
+                // genuinely newer post may join the head of the account timeline; older
+                // rows stay in the entity store/page reads and never move the cursor.
+                let head = runtime
+                    .get_value()
+                    .timeline(&kind.get_value())
+                    .items
+                    .first()
+                    .map(|head| (head.created_at.clone(), head.id.clone()));
+                let Some((created_at, head_id)) = head else {
+                    return;
+                };
+                let newer = (incoming.created_at.as_str(), incoming.id.as_str())
+                    > (created_at.as_str(), head_id.as_str());
+                if newer {
                     runtime
                         .get_value()
                         .append_timeline_status(&kind.get_value(), incoming);
@@ -404,7 +421,11 @@ pub fn AccountScreen(
             start_profile.run(());
         }
         let held = snapshot.get_untracked();
-        if !held.held && !held.unavailable && !posts_loaded.get_untracked() {
+        // A Media tab seeded from its filtered page already has its posts; loading the
+        // unfiltered default timeline underneath it would throw that seed away.
+        let seeded_filter =
+            !post_query.get_untracked().is_default() && server_queries.get_untracked();
+        if !held.held && !held.unavailable && !seeded_filter && !posts_loaded.get_untracked() {
             load_posts.run(None);
         }
     });
@@ -425,7 +446,7 @@ pub fn AccountScreen(
 
     let load_active_posts = Callback::new(move |after: Option<String>| {
         let query = post_query.get_untracked();
-        if !query.is_default() && server_queries {
+        if !query.is_default() && server_queries.get_untracked() {
             load_filtered.run((query, after));
         } else {
             load_posts.run(after);
@@ -438,7 +459,7 @@ pub fn AccountScreen(
     let auto_more = runtime.get_value().infinite_more(
         Signal::derive(move || {
             matches!(tab.get(), Tab::Posts | Tab::Media)
-                && (posts_loaded.get() || (!post_query.get().is_default() && server_queries))
+                && (posts_loaded.get() || (!post_query.get().is_default() && server_queries.get()))
                 && cursor.get().is_some()
                 && !loading.get()
                 && !filtered_loading.get()

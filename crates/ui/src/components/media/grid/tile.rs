@@ -42,13 +42,17 @@ pub(super) fn MediaTile(
         set_tile_revealed.set(true);
         focus_tile_media(tile_ref);
     });
-    let (url, _) = signal(media.url.clone().unwrap_or_default());
+    // Video, audio and unknown attachments stay on the host that served them; image
+    // sources (previews and posters) go through the same-origin proxy when remote.
+    let (source_url, set_source_url) = signal(super::direct_source(&media));
     let safe_href = move || {
-        let href = url.get();
+        let href = source_url.get();
         crate::html::safe_url(&href).then_some(href)
     };
-    let (preview, _) = signal(media.preview_url.clone().unwrap_or_default());
-    let (source, _) = signal(media.preview_url.clone().unwrap_or_default());
+    let (preview, _) = signal(super::preview_source(&media).unwrap_or_default());
+    let (source, set_source) = signal(super::preview_source(&media).unwrap_or_default());
+    let (image_fell_back, set_image_fell_back) = signal(false);
+    let (direct_fell_back, set_direct_fell_back) = signal(false);
     let (description, _) = signal(media.description.clone().unwrap_or_default());
     // The instance reports the original's size, and the preview keeps the same ratio, so
     // declaring it reserves the row before a byte arrives. Without it every image load
@@ -93,6 +97,8 @@ pub(super) fn MediaTile(
         }
     });
     let has_placeholder = !placeholder.get_value().is_empty();
+    let media_for_images = StoredValue::new(media.clone());
+    let media_for_direct = StoredValue::new(media.clone());
     let (box_ratio, _) = signal(crate::media::style_for(media.meta_width, media.meta_height));
     let media_style = move || {
         let ratio = box_ratio.get();
@@ -164,6 +170,13 @@ pub(super) fn MediaTile(
                                 box_ratio.get_untracked(),
                                 has_placeholder,
                             )
+                            on:error=image_error_fallback(
+                                source,
+                                set_source,
+                                image_fell_back,
+                                set_image_fell_back,
+                                media_for_images.get_value(),
+                            )
                         />
                         <Show when=move || { overflow.get() > 0 }>
                             <OverflowBadge overflow=overflow/>
@@ -186,6 +199,13 @@ pub(super) fn MediaTile(
                         on:load=clear_placeholder_on_load(
                             box_ratio.get_untracked(),
                             has_placeholder,
+                        )
+                        on:error=image_error_fallback(
+                            source,
+                            set_source,
+                            image_fell_back,
+                            set_image_fell_back,
+                            media_for_images.get_value(),
                         )
                     />
                     <Show when=move || { overflow.get() > 0 }>
@@ -221,8 +241,15 @@ pub(super) fn MediaTile(
                     playsinline
                     preload="metadata"
                     poster=move || preview.get()
-                    src=move || url.get()
+                    src=move || source_url.get()
                     aria-label=move || description.get()
+                    on:error=direct_error_fallback(
+                        source_url,
+                        set_source_url,
+                        direct_fell_back,
+                        set_direct_fell_back,
+                        media_for_direct.get_value(),
+                    )
                 ></video>
                 <p class="mt-1 flex flex-wrap gap-x-3 text-xs opacity-60">
                     <span>{move || description.get()}</span>
@@ -257,6 +284,13 @@ pub(super) fn MediaTile(
                             box_ratio.get_untracked(),
                             has_placeholder,
                         )
+                        on:error=image_error_fallback(
+                            source,
+                            set_source,
+                            image_fell_back,
+                            set_image_fell_back,
+                            media_for_images.get_value(),
+                        )
                     />
                     <span class="absolute inset-0 flex items-center justify-center">
                         <span class="flex h-14 w-14 items-center justify-center rounded-full bg-base-100/80 text-xl">
@@ -274,11 +308,30 @@ pub(super) fn MediaTile(
                     preload="metadata"
                     loop
                     poster=move || preview.get()
-                    src=move || url.get()
+                    src=move || source_url.get()
+                    on:error=direct_error_fallback(
+                        source_url,
+                        set_source_url,
+                        direct_fell_back,
+                        set_direct_fell_back,
+                        media_for_direct.get_value(),
+                    )
                 ></video>
             </Show>
             <Show when=move || listens && interactive && listening.get()>
-                <audio class="w-full" controls preload="metadata" src=move || url.get()></audio>
+                <audio
+                    class="w-full"
+                    controls
+                    preload="metadata"
+                    src=move || source_url.get()
+                    on:error=direct_error_fallback(
+                        source_url,
+                        set_source_url,
+                        direct_fell_back,
+                        set_direct_fell_back,
+                        media_for_direct.get_value(),
+                    )
+                ></audio>
             </Show>
             <Show when=move || listens && interactive && !listening.get()>
                 <button
@@ -290,7 +343,19 @@ pub(super) fn MediaTile(
                 </button>
             </Show>
             <Show when=move || listens && !interactive>
-                <audio class="w-full" controls preload="metadata" src=move || url.get()></audio>
+                <audio
+                    class="w-full"
+                    controls
+                    preload="metadata"
+                    src=move || source_url.get()
+                    on:error=direct_error_fallback(
+                        source_url,
+                        set_source_url,
+                        direct_fell_back,
+                        set_direct_fell_back,
+                        media_for_direct.get_value(),
+                    )
+                ></audio>
             </Show>
             <Show when=move || !is_image && !plays && !listens && interactive>
                 <a
@@ -367,6 +432,49 @@ fn OverflowBadge(overflow: Signal<usize>) -> impl IntoView {
             <span aria-hidden="true">{move || format!("+{}", overflow.get())}</span>
             <span class="sr-only">{move || format!("{} more attachments", overflow.get())}</span>
         </span>
+    }
+}
+
+/// Swaps a broken image source to the proxied `remote_url` once, when one was retained.
+///
+/// The flag keeps a remote URL that also fails from re-triggering the handler forever.
+fn image_error_fallback(
+    current: ReadSignal<String>,
+    set_current: WriteSignal<String>,
+    fell_back: ReadSignal<bool>,
+    set_fell_back: WriteSignal<bool>,
+    media: MediaAttachment,
+) -> impl Fn(leptos::ev::ErrorEvent) + 'static {
+    move |_| {
+        if fell_back.get_untracked() {
+            return;
+        }
+        let source = current.get_untracked();
+        if let Some(fallback) = super::image_fallback(&source, &media) {
+            set_fell_back.set(true);
+            set_current.set(fallback);
+        }
+    }
+}
+
+/// Swaps a failed video/audio source to the direct `remote_url` once, never through the
+/// image proxy.
+fn direct_error_fallback(
+    current: ReadSignal<String>,
+    set_current: WriteSignal<String>,
+    fell_back: ReadSignal<bool>,
+    set_fell_back: WriteSignal<bool>,
+    media: MediaAttachment,
+) -> impl Fn(leptos::ev::ErrorEvent) + 'static {
+    move |_| {
+        if fell_back.get_untracked() {
+            return;
+        }
+        let source = current.get_untracked();
+        if let Some(fallback) = super::direct_fallback(&source, &media) {
+            set_fell_back.set(true);
+            set_current.set(fallback);
+        }
     }
 }
 

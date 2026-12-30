@@ -95,7 +95,7 @@ pub fn remote_picture_url(url: &str, local_host: Option<&str>) -> String {
 /// `NODUS_BASE_URL`. A build or test with neither leaves the host unknown, which keeps
 /// pictures unchanged rather than guessing an origin.
 #[cfg(target_arch = "wasm32")]
-fn local_host() -> Option<String> {
+pub(crate) fn local_host() -> Option<String> {
     web_sys::window()
         .and_then(|window| window.location().host().ok())
         .and_then(|host| local_host_name(&host))
@@ -103,7 +103,7 @@ fn local_host() -> Option<String> {
 
 /// The configured deployment host, when the environment names one.
 #[cfg(not(target_arch = "wasm32"))]
-fn local_host() -> Option<String> {
+pub(crate) fn local_host() -> Option<String> {
     ["NODUS_INSTANCE_HOST", "NODUS_BASE_URL"]
         .into_iter()
         .filter_map(|name| std::env::var(name).ok())

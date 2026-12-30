@@ -185,6 +185,30 @@ fn the_theme_has_high_contrast_and_forced_colours_branches() {
     );
 }
 
+/// A status card's `contain: layout style` creates a stacking context, so an open reaction or
+/// emoji dropdown inside a card would paint under the next card. The shared theme raises
+/// the card with the open disclosure, below the sticky header (`z-30`) and modals (`z-50`).
+#[test]
+fn an_open_details_raises_its_card_between_cards_and_chrome() {
+    let theme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../web-shared/style/theme.css");
+    let css = fs::read_to_string(&theme).expect("theme.css is part of the workspace");
+    let rule = css
+        .split_once(".card:has(details[open]) {")
+        .and_then(|(_, rest)| rest.split_once('}'))
+        .map(|(rule, _)| rule)
+        .expect("an open-card stacking rule for details dropdowns");
+    let z = rule
+        .split_once("z-index:")
+        .and_then(|(_, rest)| rest.split(';').next())
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .expect("the open-card rule must set a numeric z-index");
+    assert!(z > 0, "the open card must rise above its siblings: {rule}");
+    assert!(
+        z < 30,
+        "the open card must stay below the sticky header (z-30) and modals (z-50): {rule}"
+    );
+}
+
 /// Status bodies are sanitized remote HTML: their links carry no classes we chose, so the
 /// shared body class is the only scope that can restyle them without reaching UI anchors.
 #[test]

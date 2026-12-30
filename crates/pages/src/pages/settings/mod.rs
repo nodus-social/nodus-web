@@ -6,13 +6,11 @@
 //! same tree from `*PageProps`.
 //!
 //! Only the blocks that are still markup live here so far: the instance's identity and
-//! rules, the background-sync rows and its consent dialog, the account, clock, feed and
-//! list cards, the door into the layout editor, and the tab strip and page shell that
-//! hold them.
+//! rules, the account, clock and list cards, the door into the layout editor, and the
+//! tab strip and page shell that hold them.
 
 pub mod account;
 pub mod appearance;
-pub mod feeds;
 pub mod form;
 pub mod instance;
 pub mod instance_card;
@@ -26,6 +24,5 @@ pub mod preferences;
 pub mod profile;
 pub mod push;
 pub mod sessions;
-pub mod sync;
 pub mod translation;
 pub mod two_factor;

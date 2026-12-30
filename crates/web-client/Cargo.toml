@@ -39,9 +39,7 @@ nodus-route = { path = "../route" }
 nodus-shell = { path = "../shell" }
 nodus-editor = { path = "../editor" }
 leptos = { version = "0.8.23" }
-nodus-shared = { workspace = true }
 nodus-client-sdk = { workspace = true }
-nodus-discovery = { workspace = true }
 nodus-client-core = { path = "../../../sdk/crates/client-core", version = "0.1.0" }
 nodus-protocol = { path = "../../../sdk/crates/nodus", version = "0.1.0", features = ["wasm"] }
 nodus-misskey = { path = "../../../sdk/crates/misskey", version = "0.1.0", features = ["wasm"] }

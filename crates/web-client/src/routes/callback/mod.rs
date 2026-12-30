@@ -67,7 +67,7 @@ pub fn Callback() -> impl IntoView {
                 // and persists the session itself; saving it again here would only
                 // write the same two lines twice.
                 match bridge::sign_in(&host, &token).await {
-                    Ok(()) => navigate(Route::Feed),
+                    Ok(()) => navigate(Route::Home),
                     Err(message) => alive.if_alive(|| error.set(Some(message))),
                 }
             }
@@ -87,8 +87,8 @@ pub fn Callback() -> impl IntoView {
         <nodus_ui::Screen width=nodus_ui::Width::Narrow>
             <nodus_pages::pages::signing_in::SigningIn
                 error=error
-                back=Some(Route::Feed.path())
-                on_back=Callback::new(move |()| navigate(Route::Feed))
+                back=Some(Route::Home.path())
+                on_back=Callback::new(move |()| navigate(Route::Home))
             />
         </nodus_ui::Screen>
     }

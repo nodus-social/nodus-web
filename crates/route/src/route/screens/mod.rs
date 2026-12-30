@@ -9,7 +9,6 @@ pub mod account;
 pub mod admin;
 pub mod compose;
 pub mod directory;
-pub mod feed;
 pub mod follow_list;
 pub mod lists;
 pub mod messages;

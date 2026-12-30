@@ -204,7 +204,7 @@ mod tests {
             on_description: Callback::new(|_| {}),
             on_visibility: Callback::new(|_| {}),
             on_channel: Callback::new(|_| {}),
-            on_create: Callback::new(|_| {}),
+            on_create: Callback::new(|()| {}),
         }
     }
 

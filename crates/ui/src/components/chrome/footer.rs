@@ -12,7 +12,7 @@ pub fn AppFooter(#[prop(into)] host: Signal<Option<String>>) -> impl IntoView {
         <footer class="mt-8 border-t border-base-300 px-4 py-6 text-xs opacity-70">
             <div class="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-3 gap-y-2">
                 <span class="font-semibold tracking-tight text-base-content">"nodus"</span>
-                <span>"A Mastodon client with a recommendation feed."</span>
+                <span>"A Mastodon client."</span>
                 {move || {
                     host.get()
                         .map(|host| {

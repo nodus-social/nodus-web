@@ -160,7 +160,7 @@ fn appearance_gates_the_layout_editor_on_the_extension_surface() {
     let served = render_under(
         SettingsSection::Appearance,
         Arc::new(SettingsRuntime::new(None)),
-        Capabilities::from_parts("0.1.0", &["sync_token".to_owned()]),
+        Capabilities::from_parts("0.1.0", &["pages".to_owned()]),
     );
     assert!(
         served.contains(r#"href="/settings/styling/editor"#),

@@ -12,7 +12,6 @@ use nodus_client_core::model::{
     Account, Context, Conversation, Filter, FollowListQuery, List, Poll, ProfilePostQuery,
     Relationship, Status, Tag,
 };
-use nodus_shared::{AccountItem, PostItem};
 use nodus_state::page::{PageEntry, PageKind};
 use nodus_web::shared::pagination::PageMeta;
 use nodus_web::shared::router::Route;
@@ -27,7 +26,6 @@ use screens::account::AccountScreen;
 use screens::admin::{AdminScreen, ModerationScreen};
 use screens::compose::ComposeScreen;
 use screens::directory::DirectoryScreen;
-use screens::feed::FeedScreen;
 use screens::lists::ListsScreen;
 use screens::messages::MessagesScreen;
 use screens::notifications::NotificationsScreen;
@@ -91,32 +89,6 @@ pub struct ThreadSlice {
     pub descendants: Vec<Status>,
     /// The cursor and pending state this read carried.
     pub meta: PageMeta,
-}
-
-/// The recommended accounts already in hand.
-#[derive(Clone, Debug, Default)]
-pub struct FeedPeopleView {
-    pub items: Vec<AccountItem>,
-    pub degraded: Option<String>,
-    pub cursor: Option<String>,
-    pub error: Option<String>,
-    pub refreshing: bool,
-}
-
-/// The recommended posts already in hand.
-#[derive(Clone, Debug, Default)]
-pub struct FeedPostsView {
-    pub items: Vec<PostItem>,
-    pub cursor: Option<String>,
-    pub error: Option<String>,
-    pub refreshing: bool,
-}
-
-/// Which half of the feed a load names.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FeedKind {
-    People,
-    Posts,
 }
 
 /// The signed-in account, as much as a view needs.
@@ -328,41 +300,6 @@ pub trait Runtime: Send + Sync + 'static {
     ) {
     }
 
-    /// The recommended accounts already in hand.
-    fn feed_people(&self) -> FeedPeopleView {
-        FeedPeopleView::default()
-    }
-
-    /// The recommended posts already in hand.
-    fn feed_posts(&self) -> FeedPostsView {
-        FeedPostsView::default()
-    }
-
-    /// Loads one feed page; `None` is the first page or a refresh.
-    fn load_feed(
-        &self,
-        _kind: FeedKind,
-        _cursor: Option<String>,
-        done: Callback<Result<(), String>>,
-    ) {
-        done.run(Err("The feed needs the app.".to_owned()));
-    }
-
-    /// The client's account row; the server has none because it has no items.
-    fn feed_people_row(&self) -> Option<Callback<AccountItem, AnyView>> {
-        None
-    }
-
-    /// The client's post row; the server has none because it has no items.
-    fn feed_posts_row(&self) -> Option<Callback<PostItem, AnyView>> {
-        None
-    }
-
-    /// Opens the feed settings, a browser route.
-    fn feed_settings(&self) -> Option<Callback<()>> {
-        None
-    }
-
     /// Loads a post from a host that has no session, for a shared link.
     fn load_public_thread(
         &self,
@@ -460,8 +397,10 @@ pub trait Runtime: Send + Sync + 'static {
 
     /// Whether the connected instance natively supports server-side profile post and
     /// follower/following queries (`filter`, `sort`, `q`, `offset`).
-    fn server_profile_queries(&self) -> bool {
-        false
+    ///
+    /// A signal rather than a snapshot: the protocol probe lands after the first paint.
+    fn server_profile_queries(&self) -> Signal<bool> {
+        Signal::derive(|| false)
     }
 
     /// Loads a filtered/sorted page of a public account's posts (anonymous or cross-host).
@@ -963,23 +902,6 @@ pub fn RouteView(
             <PeopleList runtime id=String::new() kind=crate::pages::people::Kind::Blocks/>
         }
         .into_any(),
-        Route::Feed => {
-            let header = header.or_else(|| {
-                let header: ChildrenFn = Arc::new(|| {
-                    view! {
-                        <crate::pages::compose::inline::StaticComposer
-                            active=Signal::derive(|| "/home/feed".to_owned())
-                        />
-                    }
-                    .into_any()
-                });
-                Some(header)
-            });
-            view! {
-                <FeedScreen runtime card header/>
-            }
-            .into_any()
-        }
         Route::Compose | Route::ComposeEdit(_) => {
             let edit = match route {
                 Route::ComposeEdit(id) => Some(id),
@@ -1003,7 +925,7 @@ pub fn RouteView(
         }
         .into_any(),
         // A library is the account's own shelf, read with its session. The address still
-        // answers so a shared link says where it leads instead of falling back to the feed.
+        // answers so a shared link says where it leads instead of falling back to Home.
         Route::Libraries | Route::Library(_) => view! {
             <crate::Screen>
                 <crate::PageHeader
@@ -1039,7 +961,6 @@ pub fn RouteView(
 fn surface_of(route: &Route) -> Option<nodus_ui::capabilities::Surface> {
     use nodus_ui::capabilities::Surface;
     match route {
-        Route::Feed => Some(Surface::Feed),
         Route::Admin(_) => Some(Surface::Admin),
         Route::Moderation(_) => Some(Surface::Moderation),
         Route::Libraries | Route::Library(_) => Some(Surface::Libraries),
@@ -1159,7 +1080,7 @@ pub(crate) fn TimelineScreen(
     });
 
     view! {
-        <crate::pages::feed::FeedPage
+        <crate::pages::timeline::TimelinePage
             title=title
             description=description
             empty_note=empty_note
@@ -1171,7 +1092,7 @@ pub(crate) fn TimelineScreen(
             has_items=has_items
         >
             {rows()}
-        </crate::pages::feed::FeedPage>
+        </crate::pages::timeline::TimelinePage>
     }
 }
 

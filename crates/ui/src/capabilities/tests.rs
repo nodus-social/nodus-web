@@ -35,7 +35,6 @@ fn misskey_with(features: &[Feature]) -> Capabilities {
 /// `(surface, nodus, mastodon, misskey)`. Nodus is a server publishing the full list; the
 /// two baselines are the SDK's rows, which answer whether the server has the route at all.
 const SURFACES: &[(Surface, bool, bool, bool)] = &[
-    (Surface::Feed, true, false, false),
     (Surface::Admin, true, true, true),
     (Surface::Moderation, true, true, true),
     (Surface::Lists, true, true, true),
@@ -80,7 +79,7 @@ const SURFACES: &[(Surface, bool, bool, bool)] = &[
 
 /// The three answers a gate has to hold for: our own list, and the two baselines the SDK
 /// probed. What the surfaces are worth is the point — a door the server serves is drawn, and
-/// nothing else is, on every row — the sixteen areas and the twenty-one pages inside the two
+/// nothing else is, on every row — the fifteen areas and the twenty-one pages inside the two
 /// staff ones.
 #[test]
 fn the_three_answers_gate_every_surface() {
@@ -214,7 +213,7 @@ fn the_extension_surface_is_offered_only_where_the_answer_says_nodus() {
 /// and a Nodus answer without `style_public` means the endpoint would only 404.
 #[test]
 fn an_absent_style_public_capability_reads_nothing() {
-    let without = nodus(&["feed_accounts"]);
+    let without = nodus(&["lists"]);
     assert!(!reads_public_banners(Some(&without), true));
     assert!(!reads_public_banners(None, false));
     assert!(reads_public_banners(None, true));

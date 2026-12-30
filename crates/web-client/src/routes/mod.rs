@@ -5,7 +5,6 @@
 pub mod admin;
 pub mod callback;
 pub mod compose;
-pub mod feed;
 pub mod filtering;
 pub mod format;
 pub mod groups;

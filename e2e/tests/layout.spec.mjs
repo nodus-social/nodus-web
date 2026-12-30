@@ -12,7 +12,7 @@ async function railLabels(page) {
     .then((labels) => labels.map((label) => label.trim().split('\n')[0]).filter(Boolean))
 }
 
-test('the rail groups reading, finding and library, with the feeds under Feed', async ({ page }) => {
+test('the rail groups reading, finding and library, with timelines under Home', async ({ page }) => {
   // The phone and tablet shell swaps the rail for `MobileBar` + `MobileSheet`; the groups are
   // a desktop affordance, so a narrow window is not the place to assert them.
   test.skip(test.info().project.name !== 'desktop', 'the rail is the desktop shell');
@@ -33,7 +33,7 @@ test('the rail groups reading, finding and library, with the feeds under Feed', 
     page.locator('nav [data-notice-bell], nav [data-nav-rail] > p').first(),
   ).toContainText('Notifications')
 
-  // Home is the front door; the feeds are tabs inside it, not doors of their own. The
+  // Home is the front door; the timelines are tabs inside it, not doors of their own. The
   // notifications door is the bell above, so it is not in a category.
   const order = [
     'Home', 'Messages',
@@ -115,11 +115,11 @@ test('a rail click is a client-side navigation, not a page load', async ({ page 
   await expect(page.locator('nav a.menu-active')).toContainText('Messages')
 })
 
-test('the composer sits above the feed timeline, open', async ({ page }) => {
+test('the composer sits above the home timeline, open', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'the composer sits inside the sheet on a phone');
   await stubApi(page)
   await signedIn(page)
-  await page.goto('/feed')
+  await page.goto('/home')
   await hydrated(page)
 
   // Above the timeline, inside `main`, and already a form: no button to reveal it.
@@ -128,7 +128,7 @@ test('the composer sits above the feed timeline, open', async ({ page }) => {
   await expect(composer).toBeVisible()
   await expect(page.getByRole('button', { name: 'Post', exact: true })).toBeVisible()
 
-  // The feed's list may be empty in this fixture, so assert the document order the test is
+  // The timeline's list may be empty in this fixture, so assert the document order the test is
   // about: the composer precedes the timeline, whatever the timeline contains.
   const precedes = await page.evaluate(() => {
     const main = document.querySelector('main')
@@ -137,33 +137,6 @@ test('the composer sits above the feed timeline, open', async ({ page }) => {
     return Boolean(composer && timeline && composer.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING)
   })
   expect(precedes).toBe(true)
-})
-
-test('a feed can be hidden from the home tabs in settings', async ({ page }) => {
-  test.skip(test.info().project.name !== 'desktop', 'the rail is hidden on a phone');
-  await stubApi(page)
-  await signedIn(page)
-  await page.goto('/')
-  await hydrated(page)
-  const tabs = page.getByRole('tablist').first()
-  await expect(tabs.getByRole('tab', { name: 'Local' })).toBeVisible()
-
-  await page.goto('/settings/instance')
-  await hydrated(page)
-  await page.getByRole('checkbox', { name: /Local/ }).uncheck()
-
-  // The tab is gone, and it is gone without a reload: the strip is rendered from the
-  // preference signal.
-  await page.goto('/')
-  await hydrated(page)
-  await expect(page.getByRole('tablist').first().getByRole('tab', { name: 'Local' })).toHaveCount(0)
-  // Home is untouched.
-  await expect(page.getByRole('tablist').first().getByRole('tab', { name: 'Home' })).toHaveCount(1)
-
-  // Turning it back on restores it, so the test leaves the profile as it found it.
-  await page.goto('/settings/instance')
-  await hydrated(page)
-  await page.getByRole('checkbox', { name: /Local/ }).check()
 })
 
 test('the account menu lists the signed-in identity', async ({ page }) => {
@@ -182,23 +155,3 @@ test('the account menu lists the signed-in identity', async ({ page }) => {
   await expect(card).toContainText('on screen')
   await expect(card).not.toContainText(ACCOUNT_ID)
 })
-
-test('home stays in the navigation, and the feed can be closed', async ({ page }) => {
-  test.skip(test.info().project.name !== 'desktop', 'the rail is hidden on a phone');
-  await stubApi(page);
-  await signedIn(page);
-  await page.goto('/settings/instance');
-  await hydrated(page)
-  // Home is the front door: its switch exists so the rule is visible, not so it can be
-  // turned off.
-  const home = page.locator('label', { hasText: 'Home' }).locator('input[type="checkbox"]').first();
-  await expect(home).toBeDisabled();
-  await expect(home).toBeChecked();
-
-  const feed = page.locator('label', { hasText: 'Feed' }).locator('input[type="checkbox"]').first();
-  await feed.uncheck();
-  await page.goto('/local');
-  await hydrated(page)
-  await expect(page.getByRole('tablist').getByRole('tab', { name: 'Feed' })).toHaveCount(0);
-  await expect(page.getByRole('tablist').getByRole('tab', { name: 'Home' })).toHaveCount(1);
-});

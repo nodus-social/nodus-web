@@ -59,7 +59,7 @@ Mechanisms:
   then fails validation on the `memory.copy` it still emits (`wasm-validator
   error … memory.copy operations require bulk memory operations`).
 - Route-level lazy components: thread, profile, settings and compose each load in
-  their own chunk; the first route ships the shell, timeline, status card and feed.
+  their own chunk; the first route ships the shell, timeline and status card.
 - No icon font (inline SVG sprite), no analytics, no third-party scripts, no
   runtime CSS-in-Rust.
 - Preload the wasm module from `index.html`; `Cache-Control: immutable` for
@@ -111,20 +111,19 @@ right tool, because at that point there are two builds to keep in step.
 | Layer | Tool | What it covers |
 | --- | --- | --- |
 | `nodus-client-core` (model) | `cargo test` | serde round-trips for statuses/notifications, `Page`/`PageParams` invariants |
-| `nodus-client-sdk` | `cargo test` (native) | the whole state machine: session/feed/timeline transitions, cache round-trip via `MemoryPersistence`, `FixedClock`, discovery-outage degradation |
+| `nodus-client-sdk` | `cargo test` (native) | the whole state machine: session/timeline transitions, cache round-trip via `MemoryPersistence`, `FixedClock` |
 | SDK ports (wasm impl) | `wasm-bindgen-test` + stub `fetch` | bearer header, stream URL construction, 401 path, IndexedDB adapter |
 | `crates/web` logic | `wasm-bindgen-test` | sanitizer payload battery, outbox replay order, bridge wiring |
 | API client | `wasm-bindgen-test` + stub | contract version header, `426` handling, error envelope mapping |
-| UI flows | Playwright (dev-only Node) | sign-in (against a mock instance), timeline render, compose, feed follow, offline banner, keyboard shortcuts |
+| UI flows | Playwright (dev-only Node) | sign-in (against a mock instance), timeline render, compose, offline banner, keyboard shortcuts |
 | Accessibility | Playwright + axe | key routes, each milestone |
 | Visual | Playwright screenshots, manual review | theme and layout regressions |
 
 **The mock instance** is a small axum fixture in this repository that implements
 the endpoints the client uses (instance, apps, oauth token, timelines,
 notifications, accounts, statuses, streaming stub). It makes CI deterministic,
-lets us test hostile payloads (XSS, broken HTML, weird visibility), and is
-reusable by recommender integration tests. Playwright is the only Node dependency
-and it never enters the shipped bundle.
+lets us test hostile payloads (XSS, broken HTML, weird visibility). Playwright is
+the only Node dependency and it never enters the shipped bundle.
 
 ## CI (this repository)
 
@@ -152,20 +151,16 @@ bump is part of the lockfile review.
   are the paths that only break in production.
 - Naming and trademarks: the about screen shows the "not affiliated with Mastodon
   GmbH" disclaimer, `dist` bundles no Mastodon logo or instance artwork, and no
-  new route, endpoint or asset name reintroduces the mark
-  ([11-trademark.md](../../recommender/docs/11-trademark.md)).
+  new route, endpoint or asset name reintroduces the mark.
 
 ## Risks and mitigations
 
 | Risk | Mitigation |
 | --- | --- |
-| Full-client scope swallows the recommender | M2 is the cut line: timelines, thread, compose, notifications, feed. Parity waits ([01-scope.md](01-scope.md)). |
 | WASM bundle exceeds budget | lazy routes from day one, gate in CI, `wasm-opt` in the pipeline |
 | Instance differences (Akkoma, GoToSocial, older Mastodon) | capability probing from `/api/v2/instance`; degrade, never crash; fixture tests per capability set |
-| Browser-held token stolen by XSS | strict CSP, no third-party scripts, sanitizer + payload tests, `SecretString`, sign-out revokes at the instance ([08-privacy.md](../../recommender/docs/08-privacy.md)) |
+| Browser-held token stolen by XSS | strict CSP, no third-party scripts, sanitizer + payload tests, `SecretString`, sign-out revokes at the instance |
 | Leptos API churn | pin the version in `Cargo.toml`, upgrade deliberately per milestone, keep components thin over our state layer |
-| Browser and worker rate limits collide | the worker self-limits to 50% of the reported budget and backs off when headers show the browser consuming it ([04-ingestion.md](../../recommender/docs/04-ingestion.md)) |
-| Nobody switches clients (so nobody sees the Feed) | measured, not assumed: M3 exit criterion is a 5-person pilot using it as their primary client for two weeks |
 
 ## Composer assets (2026-11-08)
 

@@ -28,7 +28,6 @@ async function stubMastodon(page) {
   await page.route('**/api/v1/notifications**', (route) => route.fulfill(json([])))
   await page.route('**/api/v1/meta', (route) => route.fulfill(missing))
   await page.route('**/api/v1/nodus/**', (route) => route.fulfill(missing))
-  await page.route('**/api/v1/feed/**', (route) => route.fulfill(missing))
 }
 
 test('a Mastodon instance still draws the rail', async ({ page }) => {

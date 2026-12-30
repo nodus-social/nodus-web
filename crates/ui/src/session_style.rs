@@ -944,19 +944,15 @@ pub enum ModuleKind {
     TrendingPosts,
     /// Links pulled out of those posts.
     TrendingLinks,
-    /// Accounts the recommender thinks this reader will want.
-    RecommendedAccounts,
-    /// Posts the recommender picked for this reader.
-    RecommendedPosts,
 }
 
 impl ModuleKind {
     /// Every card this build can draw, in the order the picker offers them.
     ///
-    /// The recommender cards and the link roll are deliberately absent: the client has no
-    /// read that answers them yet, and offering a card that can only ever say "nothing here"
-    /// is worse than not offering it. The variants stay so a layout written by a build that
-    /// has them still parses, and so adding the read is a one-line change here.
+    /// The link roll is deliberately absent: the client has no read that answers it yet,
+    /// and offering a card that can only ever say "nothing here" is worse than not offering
+    /// it. The variant stays so a layout written by a build that has it still parses, and so
+    /// adding the read is a one-line change here.
     pub const ALL: [Self; 5] = [
         Self::LiveFeed,
         Self::Notifications,
@@ -975,8 +971,6 @@ impl ModuleKind {
             Self::TrendingUsers => "trending_users",
             Self::TrendingPosts => "trending_posts",
             Self::TrendingLinks => "trending_links",
-            Self::RecommendedAccounts => "recommended_accounts",
-            Self::RecommendedPosts => "recommended_posts",
         }
     }
 
@@ -990,8 +984,6 @@ impl ModuleKind {
             Self::TrendingUsers => "Trending people",
             Self::TrendingPosts => "Trending posts",
             Self::TrendingLinks => "Trending links",
-            Self::RecommendedAccounts => "Suggested by the recommender",
-            Self::RecommendedPosts => "Picked by the recommender",
         }
     }
 
@@ -1005,15 +997,7 @@ impl ModuleKind {
             Self::TrendingUsers => "Accounts this instance is pointing at",
             Self::TrendingPosts => "Posts with the most replies, boosts and favourites",
             Self::TrendingLinks => "Links shared the most in those posts",
-            Self::RecommendedAccounts => "Who your own reading suggests you follow",
-            Self::RecommendedPosts => "From the people you follow, ranked for you",
         }
-    }
-
-    /// Whether the card needs the recommender rather than the instance API.
-    #[must_use]
-    pub const fn nods_to_recommender(self) -> bool {
-        matches!(self, Self::RecommendedAccounts | Self::RecommendedPosts)
     }
 
     /// The kind behind a stored identifier.

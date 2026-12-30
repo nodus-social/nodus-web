@@ -260,7 +260,7 @@ mod tests {
             "capabilities": {
                 "contract": "0.1.0",
                 "provider": "nodus",
-                "features": ["admin", "moderation", "lists", "feed_accounts"],
+                "features": ["admin", "moderation", "lists", "pages"],
                 "unknown": []
             }
         });

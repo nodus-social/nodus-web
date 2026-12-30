@@ -1,4 +1,4 @@
-//! The timeline strip: Home, Feed, Local, Federated — links, because a timeline is an address.
+//! The timeline strip: Home, Local, Federated — links, because a timeline is an address.
 
 use leptos::prelude::*;
 
@@ -9,12 +9,12 @@ pub struct TimelineLink {
     pub href: String,
 }
 
-/// The four timelines, in the order the tab strip shows them.
+/// The three timelines, in the order the tab strip shows them.
 #[must_use]
 pub fn timelines() -> Vec<TimelineLink> {
-    ["Home", "Feed", "Local", "Federated"]
+    ["Home", "Local", "Federated"]
         .into_iter()
-        .zip(["/home", "/home/feed", "/home/local", "/home/federated"])
+        .zip(["/home", "/home/local", "/home/federated"])
         .map(|(label, href)| TimelineLink {
             label: label.to_owned(),
             href: href.to_owned(),

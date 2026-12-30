@@ -118,6 +118,7 @@ fn attachment(id: &str, sensitive: bool) -> MediaAttachment {
         kind: MediaKind::Image,
         url: Some(format!("https://files.test/{id}.png")),
         preview_url: Some(format!("https://files.test/{id}-preview.png")),
+        remote_url: None,
         description: Some(format!("attachment {id}")),
         blurhash: None,
         meta_width: Some(640),
