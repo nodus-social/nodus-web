@@ -481,7 +481,7 @@ fn online_status_meta(status: Option<&str>) -> Option<(&'static str, &'static st
     }
 }
 
-/// Small presence indicator dot placed at the bottom-right corner of an avatar wrapper.
+/// Small presence indicator dot placed at the bottom-left corner of an avatar wrapper.
 #[component]
 #[expect(
     clippy::needless_pass_by_value,
@@ -495,7 +495,7 @@ pub fn OnlineIndicator(
         return ().into_any();
     };
     let class = format!(
-        "pointer-events-none absolute -bottom-0.5 -right-0.5 z-20 size-3 rounded-full ring-2 ring-base-100 {dot_class}"
+        "pointer-events-none absolute -bottom-0.5 -left-0.5 z-20 size-3 rounded-full ring-2 ring-base-100 {dot_class}"
     );
     view! {
         <span
@@ -1040,6 +1040,8 @@ mod tests {
             "{dot_online}"
         );
         assert!(dot_online.contains("bg-success"), "{dot_online}");
+        assert!(dot_online.contains("-left-0.5"), "{dot_online}");
+        assert!(!dot_online.contains("-right-0.5"), "{dot_online}");
 
         let dot_active = Owner::new().with(|| {
             super::OnlineIndicator(super::OnlineIndicatorProps {
@@ -1048,6 +1050,14 @@ mod tests {
             .to_html()
         });
         assert!(dot_active.contains("bg-warning"), "{dot_active}");
+
+        let dot_offline = Owner::new().with(|| {
+            super::OnlineIndicator(super::OnlineIndicatorProps {
+                status: Some("offline".to_owned()),
+            })
+            .to_html()
+        });
+        assert!(dot_offline.contains("bg-base-content/40"), "{dot_offline}");
 
         let dot_unknown = Owner::new().with(|| {
             super::OnlineIndicator(super::OnlineIndicatorProps {
