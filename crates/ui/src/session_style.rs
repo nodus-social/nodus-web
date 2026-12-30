@@ -1480,41 +1480,10 @@ pub struct StyleEditor {
     draft: RwSignal<SessionStyle>,
     active: RwSignal<bool>,
     dragging: RwSignal<Option<Dragged>>,
-    /// How a collection picture becomes a slot. The bridge owns that translation; the
-    /// shell holds the door open rather than the address.
-    library_placer: RwSignal<Option<Callback<(LibraryPicture, PictureTarget)>>>,
     /// A region a page asked the editor to open on, taken once when it does.
     focus: RwSignal<Option<BannerRegionKind>>,
-    /// Where a click in the collection tray places a picture for this editing session.
+    /// The region this editing session targets.
     target: RwSignal<Option<BannerRegionKind>>,
-}
-
-/// One picture in the account's own collection, ready to be dragged onto the page.
-///
-/// `thumbnail` is what the tray draws; `id` names the media attachment the drop resolves
-/// into a slot, and `media_url` is the attachment's permanent address when the server has
-/// already named one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LibraryPicture {
-    /// The media attachment's id.
-    pub id: String,
-    /// The attachment's permanent address, when the server already named one.
-    pub media_url: Option<String>,
-    /// The picture's name, used as its description when it lands.
-    pub name: String,
-    /// An address the browser can draw on this page only.
-    pub thumbnail: String,
-}
-
-/// A file dropped on the collection's upload target, already read into memory.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UploadRequest {
-    /// The file's name.
-    pub name: String,
-    /// The type the browser reported, which the server checks again.
-    pub mime: String,
-    /// The file's bytes.
-    pub bytes: Vec<u8>,
 }
 
 /// What a drag in the editor is carrying.
@@ -1523,9 +1492,6 @@ pub struct UploadRequest {
 /// and clears the same signal. A drop handler that does not accept a variant refuses it by
 /// type: a picture dragged onto a rail reaches a handler that only knows pictures, so the
 /// picture stays where it was instead of landing in the navigation.
-///
-/// `Library` is the collection's payload, the one thing here that is not already in the
-/// draft: a media-library picture that has not been placed yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Dragged {
     /// A card, by kind.
@@ -1539,8 +1505,6 @@ pub enum Dragged {
         region: BannerRegionKind,
         index: usize,
     },
-    /// A picture from the collection, not yet placed.
-    Library { picture: LibraryPicture },
     /// A brand-new category card, waiting to be dropped on a rail.
     NewCategory,
     /// The staff doors, which are one card whatever they contain.
@@ -1568,7 +1532,6 @@ impl StyleEditor {
             draft,
             active,
             dragging: RwSignal::new(None),
-            library_placer: RwSignal::new(None),
             focus: RwSignal::new(None),
             target: RwSignal::new(None),
         }
@@ -1608,21 +1571,15 @@ impl StyleEditor {
         self.focus.get_untracked().inspect(|_| self.focus.set(None))
     }
 
-    /// Make `kind` the region this editing session's tray clicks fill.
+    /// Make `kind` the region this editing session targets; `None` clears it.
     pub fn set_target_region(self, kind: Option<BannerRegionKind>) {
         self.target.set(kind);
     }
 
-    /// The region the tray fills, tracked so a banner repaints its target mark.
+    /// The region the editor targets, tracked so a banner repaints its target mark.
     #[must_use]
     pub fn target_region(self) -> Option<BannerRegionKind> {
         self.target.get()
-    }
-
-    /// The region the tray fills, without subscribing the caller.
-    #[must_use]
-    pub fn target_region_now(self) -> Option<BannerRegionKind> {
-        self.target.get_untracked()
     }
 
     /// Show or hide a region, keeping its pictures.
@@ -1893,44 +1850,6 @@ impl StyleEditor {
         self.drag(Dragged::Picture { region, index });
     }
 
-    /// The same, for a picture the collection offers.
-    pub fn drag_library(self, picture: LibraryPicture) {
-        self.drag(Dragged::Library { picture });
-    }
-
-    /// Install the browser's answer to "how does this collection picture become a slot?".
-    pub fn set_library_placer(self, place: Callback<(LibraryPicture, PictureTarget)>) {
-        self.library_placer.set(Some(place));
-    }
-
-    /// Put a collection picture in the tray's target region, the same place a click in the
-    /// tray promises. The keyboard door onto the same edit a drag makes.
-    ///
-    /// The target is the region asked for, so a click fills that banner; the top banner is
-    /// only the fallback for a session that entered the editor without one.
-    pub fn place_library(self, picture: LibraryPicture) -> bool {
-        match self.library_placer.get_untracked() {
-            Some(place) => {
-                let target = self.target_region_now().unwrap_or(BannerRegionKind::Top);
-                place.run((picture, PictureTarget::Region(target)));
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Put a resolved collection picture on the page.
-    pub fn place_library_slot(self, target: PictureTarget, slot: ImageSlot) -> bool {
-        self.draft
-            .try_update(|style| match target {
-                PictureTarget::Region(kind) => style.region_mut(kind).add_slot(slot),
-                PictureTarget::Slot(kind, index) => {
-                    style.region_mut(kind).replace_slot(index, slot)
-                }
-            })
-            .unwrap_or(false)
-    }
-
     /// Take the payload a drop should apply, clearing it.
     pub fn take_drag(self) -> Option<Dragged> {
         self.dragging
@@ -1940,9 +1859,9 @@ impl StyleEditor {
 
     /// Drop a picture on `target` at `index`.
     ///
-    /// A picture from another region moves there (keeping its slot in the draft), a
-    /// collection picture is added, and anything else is refused rather than rerouted: a
-    /// module or a category dropped on a banner does nothing.
+    /// A picture from another region moves there (keeping its slot in the draft), and
+    /// anything else is refused rather than rerouted: a module or a category dropped on a
+    /// banner does nothing.
     pub fn drop_picture(self, target: BannerRegionKind, index: usize) -> bool {
         match self.take_drag() {
             Some(Dragged::Picture {
@@ -1967,36 +1886,6 @@ impl StyleEditor {
                         true
                     })
                     .unwrap_or(false)
-            }
-            Some(Dragged::Library { picture }) => {
-                // A drop on an occupied place replaces that picture, the same edit the
-                // picture's own replace control asks for; a drop past the end adds one.
-                let occupied = self
-                    .draft
-                    .with_untracked(|style| index < style.region(target).slots.len());
-                let place = if occupied {
-                    PictureTarget::Slot(target, index)
-                } else {
-                    PictureTarget::Region(target)
-                };
-                match self.library_placer.get_untracked() {
-                    Some(place_it) => {
-                        place_it.run((picture, place));
-                        true
-                    }
-                    None => false,
-                }
-            }
-            _ => false,
-        }
-    }
-
-    /// Take a picture off the page when it is dropped back on the collection.
-    pub fn drop_on_collection(self) -> bool {
-        match self.take_drag() {
-            Some(Dragged::Picture { region, index }) => {
-                self.remove_slot(region, index);
-                true
             }
             _ => false,
         }
@@ -2048,7 +1937,7 @@ impl StyleEditor {
                 });
                 moved
             }
-            Some(Dragged::Picture { .. } | Dragged::Library { .. }) | None => false,
+            Some(Dragged::Picture { .. }) | None => false,
         }
     }
 
@@ -2897,41 +2786,6 @@ mod tests {
     }
 
     #[test]
-    fn a_collection_picture_dropped_on_a_slot_replaces_that_slot() {
-        let mut style = SessionStyle::default();
-        for url in ["https://cdn.example/a.png", "https://cdn.example/b.png"] {
-            assert!(style.top.add_slot(ImageSlot::new(url, None, None).unwrap()));
-        }
-        let editor = StyleEditor::new(RwSignal::new(style), RwSignal::new(true));
-        // The browser normally resolves the media attachment into a slot; the test supplies
-        // that answer directly, which is the only part of the drop that is not the shell's.
-        editor.set_library_placer(Callback::new(
-            move |(_, target): (LibraryPicture, PictureTarget)| {
-                editor.place_library_slot(
-                    target,
-                    ImageSlot::new("https://cdn.example/c.png", None, Some("attached"))
-                        .expect("a safe address"),
-                );
-            },
-        ));
-        editor.drag_library(LibraryPicture {
-            id: String::from("file-1"),
-            media_url: Some(String::from("https://cdn.example/c.png")),
-            name: String::from("c.png"),
-            thumbnail: String::from("blob:test"),
-        });
-        assert!(editor.drop_picture(BannerRegionKind::Top, 1));
-        let top = editor.draft().get_untracked().top;
-        assert_eq!(
-            top.slots.len(),
-            2,
-            "a collection drop replaces, never grows"
-        );
-        assert_eq!(top.slots[0].url, "https://cdn.example/a.png");
-        assert_eq!(top.slots[1].url, "https://cdn.example/c.png");
-    }
-
-    #[test]
     fn an_add_target_accepts_the_same_edit_by_drop_and_by_click() {
         // The tray's Add button and a drop on the same card are one edit; the button is
         // the keyboard door onto it, so both have to end in the same placement.
@@ -2951,21 +2805,6 @@ mod tests {
                 .module_rail(ModuleKind::LiveFeed),
             "the drop and the click must choose the same rail"
         );
-    }
-
-    #[test]
-    fn a_collection_drag_is_cleared_when_the_browser_cancels_the_drop() {
-        let editor = StyleEditor::new(RwSignal::new(SessionStyle::default()), RwSignal::new(true));
-        editor.drag_library(LibraryPicture {
-            id: String::from("file-1"),
-            media_url: None,
-            name: String::from("c.png"),
-            thumbnail: String::from("blob:test"),
-        });
-        // No drop target accepts it, and the browser then fires `dragend`: the shared
-        // signal must be empty, or the next hover promises a drop that cannot happen.
-        editor.drag_end();
-        assert!(editor.take_drag().is_none());
     }
 
     #[test]
@@ -2996,29 +2835,6 @@ mod tests {
     }
 
     #[test]
-    fn a_placed_picture_dropped_back_on_the_shelf_is_taken_off_the_page() {
-        let mut style = SessionStyle::default();
-        assert!(
-            style
-                .left
-                .add_slot(ImageSlot::new("https://cdn.example/a.png", None, None).unwrap())
-        );
-        let editor = StyleEditor::new(RwSignal::new(style), RwSignal::new(true));
-        editor.drag_picture(BannerRegionKind::Left, 0);
-        assert!(editor.drop_on_collection());
-        assert_eq!(editor.draft().get_untracked().left.slots, Vec::new());
-        assert!(editor.take_drag().is_none());
-        // A collection picture dragged onto the shelf is already home: nothing to remove.
-        editor.drag_library(LibraryPicture {
-            id: String::from("file-1"),
-            media_url: None,
-            name: String::from("c.png"),
-            thumbnail: String::from("blob:test"),
-        });
-        assert!(!editor.drop_on_collection());
-    }
-
-    #[test]
     fn a_cancelled_drag_leaves_no_phantom_target() {
         let mut style = SessionStyle::default();
         assert!(
@@ -3036,8 +2852,6 @@ mod tests {
 
 #[cfg(test)]
 mod target_region_tests {
-    use std::sync::{Arc, Mutex};
-
     use super::*;
 
     #[test]
@@ -3049,44 +2863,6 @@ mod target_region_tests {
         assert!(
             editor.take_focus_region().is_none(),
             "the next visit to the editor is ordinary"
-        );
-    }
-
-    #[test]
-    fn the_tray_places_into_the_region_the_profile_asked_for() {
-        let placed = Arc::new(Mutex::new(None));
-        let editor = StyleEditor::new(RwSignal::new(SessionStyle::default()), RwSignal::new(true));
-        let record = Arc::clone(&placed);
-        editor.set_library_placer(Callback::new(move |(_, target)| {
-            *record.lock().expect("the test records one placement") = Some(target);
-        }));
-        let picture = || LibraryPicture {
-            id: String::from("file-1"),
-            media_url: None,
-            name: String::from("a.png"),
-            thumbnail: String::from("blob:test"),
-        };
-
-        assert!(editor.place_library(picture()));
-        assert_eq!(
-            *placed.lock().expect("the test records one placement"),
-            Some(PictureTarget::Region(BannerRegionKind::Top)),
-            "an editor opened the ordinary way still fills the top banner"
-        );
-
-        editor.set_target_region(Some(BannerRegionKind::Left));
-        assert!(editor.place_library(picture()));
-        assert_eq!(
-            *placed.lock().expect("the test records one placement"),
-            Some(PictureTarget::Region(BannerRegionKind::Left))
-        );
-
-        editor.set_target_region(None);
-        assert!(editor.place_library(picture()));
-        assert_eq!(
-            *placed.lock().expect("the test records one placement"),
-            Some(PictureTarget::Region(BannerRegionKind::Top)),
-            "the target lasts only as long as the visit it was set for"
         );
     }
 

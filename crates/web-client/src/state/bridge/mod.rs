@@ -38,7 +38,6 @@ pub mod capabilities;
 pub mod client_sync;
 pub(crate) mod custom_emojis;
 pub mod groups;
-pub mod media;
 pub mod migration;
 pub mod misskey;
 pub mod persistence;

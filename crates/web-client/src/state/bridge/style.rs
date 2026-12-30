@@ -10,8 +10,7 @@ use nodus_client_sdk::instance_api::Instance;
 use nodus_protocol::BrowserInstance;
 use nodus_protocol::rest::Transport as _;
 use nodus_ui::session_style::{
-    BannerRegionKind, ImageSlot, LibraryPicture, PictureTarget, STYLE_KEYS, SessionStyle,
-    StyleEditor, UploadRequest,
+    BannerRegionKind, ImageSlot, PictureTarget, STYLE_KEYS, SessionStyle, StyleEditor,
 };
 use nodus_web::shared::account_state::{
     AccountCache, AccountKey, STYLE_NOT_ON_SITE, sync_style_after_announce,
@@ -32,14 +31,6 @@ thread_local! {
     static NOTICE: RefCell<Option<RwSignal<Option<String>>>> = const { RefCell::new(None) };
     static EDITOR: RefCell<Option<StyleEditor>> = const { RefCell::new(None) };
     static INSTALLED: RefCell<bool> = const { RefCell::new(false) };
-    /// The account's own pictures, as the editor's tray shows them.
-    static LIBRARY: RefCell<Option<RwSignal<Vec<LibraryPicture>>>> = const { RefCell::new(None) };
-    static LIBRARY_STATUS: RefCell<Option<RwSignal<Option<String>>>> = const { RefCell::new(None) };
-    /// Object URLs this page minted for the tray; revoked when the tray is read again.
-    static LIBRARY_URLS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    /// Bumped by every read of the collection, so a slow read that lost the race appends
-    /// nothing to the tray the reader is now looking at.
-    static LIBRARY_EPOCH: Cell<u64> = const { Cell::new(0) };
     /// Bumped whenever an editing session starts or ends. A picture upload that spans either
     /// boundary belongs to the editor that is gone, so its result is dropped.
     static PICK_EPOCH: Cell<u64> = const { Cell::new(0) };
@@ -100,16 +91,6 @@ pub fn notice() -> RwSignal<Option<String>> {
     NOTICE.with_borrow_mut(|slot| *slot.get_or_insert_with(|| RwSignal::new(None)))
 }
 
-/// The account's own pictures, the shelf the editor drags from.
-pub fn library() -> RwSignal<Vec<LibraryPicture>> {
-    LIBRARY.with_borrow_mut(|slot| *slot.get_or_insert_with(|| RwSignal::new(Vec::new())))
-}
-
-/// What the tray says while the collection is being read, or why it could not be.
-pub fn library_status() -> RwSignal<Option<String>> {
-    LIBRARY_STATUS.with_borrow_mut(|slot| *slot.get_or_insert_with(|| RwSignal::new(None)))
-}
-
 /// Start editing from the style currently in force.
 pub fn begin_edit() {
     PICK_EPOCH.set(PICK_EPOCH.get() + 1);
@@ -119,98 +100,6 @@ pub fn begin_edit() {
     // what makes it last exactly one visit: the next way into the editor has none.
     editor().set_target_region(editor().take_focus_region());
     editing().set(true);
-    reload_library();
-}
-
-/// Read the account's uploaded pictures into the tray from the media library: one listing,
-/// then one drawable thumbnail each.
-///
-/// A picture's bytes are behind the instance, so each thumbnail is fetched through the
-/// signed-in transport and handed to the page as an object URL; that address lives as long
-/// as this editing session and is never stored.
-pub fn reload_library() {
-    let pictures = library();
-    let status = library_status();
-    let epoch = LIBRARY_EPOCH.get() + 1;
-    LIBRARY_EPOCH.set(epoch);
-    for url in LIBRARY_URLS.with_borrow_mut(std::mem::take) {
-        let _ = web_sys::Url::revoke_object_url(&url);
-    }
-    pictures.set(Vec::new());
-    status.set(Some(String::from("Reading your pictures…")));
-    leptos::task::spawn_local(async move {
-        let listed = match super::media::load().await {
-            Ok(rows) => rows,
-            Err(error) => {
-                if LIBRARY_EPOCH.get() == epoch {
-                    status.set(Some(format!("Could not read your pictures: {error}")));
-                }
-                return;
-            }
-        };
-        // Only pictures can be placed in a banner; one whose preview is not ready yet is
-        // skipped when its bytes fail to fetch below.
-        let images: Vec<_> = listed
-            .into_iter()
-            .filter(|row| row.kind == "image")
-            .take(60)
-            .collect();
-        if images.is_empty() {
-            if LIBRARY_EPOCH.get() == epoch {
-                status.set(Some(String::from(
-                    "You have not uploaded a picture yet. Upload one below.",
-                )));
-            }
-            return;
-        }
-        if LIBRARY_EPOCH.get() == epoch {
-            status.set(None);
-        }
-        for row in images {
-            let Some(bytes) = media_preview_bytes(&row.id).await else {
-                continue;
-            };
-            let Some(thumbnail) = object_url(&bytes) else {
-                continue;
-            };
-            if LIBRARY_EPOCH.get() != epoch {
-                let _ = web_sys::Url::revoke_object_url(&thumbnail);
-                return;
-            }
-            LIBRARY_URLS.with_borrow_mut(|urls| urls.push(thumbnail.clone()));
-            let id = row.id;
-            let media_url = (!row.url.trim().is_empty()).then_some(row.url);
-            let name = if row.description.trim().is_empty() {
-                String::from("Picture")
-            } else {
-                row.description
-            };
-            pictures.update(|tray| {
-                tray.push(LibraryPicture {
-                    id,
-                    media_url,
-                    name,
-                    thumbnail,
-                });
-            });
-        }
-    });
-}
-
-/// The bytes of one uploaded picture's preview, through the signed-in transport.
-async fn media_preview_bytes(id: &str) -> Option<Vec<u8>> {
-    let transport = super::instance_transport()?;
-    let url = transport.url_segments(&["media", id, "preview"]).ok()?;
-    transport.fetch_bytes(transport.get(url)).await.ok()
-}
-
-/// A browser-only address for these bytes, good until the tray is read again.
-fn object_url(bytes: &[u8]) -> Option<String> {
-    let part = js_sys::Uint8Array::from(bytes);
-    let parts = js_sys::Array::new();
-    parts.push(&part.buffer());
-    let blob = web_sys::Blob::new_with_u8_array_sequence(&parts).ok()?;
-    web_sys::Url::create_object_url_with_blob(&blob).ok()
 }
 
 /// What one upload answer gives the editor: a picture to place, and whether the instance is
@@ -277,73 +166,6 @@ fn uploaded_picture(
         return Err(UploadRefusal::Unsupported);
     };
     Ok(PlacedUpload { slot, processing })
-}
-
-/// The browser's half of a collection drop: turn the media attachment into a slot and let
-/// the editor file it. The attachment is already stored, so the slot keeps its id and
-/// permanent address without asking for another copy.
-fn place_library_picture(picture: LibraryPicture, target: PictureTarget) {
-    let Some(transport) = super::instance_transport() else {
-        notice().set(Some(String::from("Sign in to place a picture.")));
-        return;
-    };
-    let uploaded = match uploaded_picture(
-        &picture.id,
-        picture.media_url.as_deref(),
-        Some(&picture.name),
-        transport.base(),
-    ) {
-        Ok(uploaded) => uploaded,
-        Err(refusal) => {
-            notice().set(Some(refusal.message().to_owned()));
-            return;
-        }
-    };
-    editor().place_library_slot(target, uploaded.slot);
-    notice().set(uploaded.processing.then(|| {
-        String::from(
-            "That picture is still being processed; it will appear when the instance finishes.",
-        )
-    }));
-}
-
-/// Put a dropped file into the collection, so it can be dragged from there like the rest.
-///
-/// The upload goes through the same media endpoint the composer uses; the returned
-/// attachment's id and address are what a later drop places in the draft.
-pub fn upload_to_library(request: UploadRequest) {
-    leptos::task::spawn_local(async move {
-        let UploadRequest { name, mime, bytes } = request;
-        let Some(thumbnail) = object_url(&bytes) else {
-            notice().set(Some(String::from("Could not read that picture.")));
-            return;
-        };
-        let mime = if mime.is_empty() {
-            String::from("image/png")
-        } else {
-            mime
-        };
-        match super::actions::upload_media_with_progress(bytes, &mime, Some(&name), |_| {}).await {
-            Ok(attachment) => {
-                let id = attachment.id;
-                let media_url = attachment.url.filter(|url| !url.trim().is_empty());
-                LIBRARY_URLS.with_borrow_mut(|urls| urls.push(thumbnail.clone()));
-                library().update(|tray| {
-                    tray.push(LibraryPicture {
-                        id,
-                        media_url,
-                        name,
-                        thumbnail,
-                    });
-                });
-                notice().set(None);
-            }
-            Err(error) => {
-                let _ = web_sys::Url::revoke_object_url(&thumbnail);
-                notice().set(Some(format!("Could not upload that picture: {error}")));
-            }
-        }
-    });
 }
 
 /// Asks the browser for a picture and files it where `target` says of the draft.
@@ -515,11 +337,6 @@ pub fn install() {
     // than to whichever component happened to read them first.
     let _ = editing();
     let _ = draft();
-    let _ = library();
-    let _ = library_status();
-    editor().set_library_placer(Callback::new(|(picture, target)| {
-        place_library_picture(picture, target);
-    }));
     let _ = editor();
     let _ = notice();
     let already = INSTALLED.replace(true);
@@ -536,9 +353,9 @@ pub fn install() {
 ///
 /// HIG is explicit that a pointer operation must be cancellable without completing it, and
 /// a drag has no visible Cancel button wherever it started. The drag itself is remembered
-/// in one signal, so one document listener can end any of them — rail entries, banners,
-/// staff slots and library pictures — and say that it did, because a move that silently
-/// disappears looks like a lost click.
+/// in one signal, so one document listener can end any of them — rail entries, banners
+/// and staff slots — and say that it did, because a move that silently disappears looks
+/// like a lost click.
 fn install_drag_cancel() {
     let handler = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(
         move |event: web_sys::KeyboardEvent| {

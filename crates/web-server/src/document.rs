@@ -22,7 +22,6 @@ use nodus_client_core::model::{Context, Status};
 
 // The rows live beside the page builders: they are the parts a page is made of, and they are
 // the only place markup is produced for them.
-pub(crate) use crate::rows::*;
 
 /// The assets `trunk` produced. Discovered at startup, because the names carry content
 /// hashes: writing them down here would mean a stale page after every build.
@@ -805,9 +804,7 @@ pub fn feed_with_style(
         let route = timeline_route(which);
         let card: nodus_ui::components::card_renderer::CardRenderer =
             std::sync::Arc::new(|status, gallery| {
-                leptos::html::div()
-                    .inner_html(status_card_with_gallery(&status, gallery))
-                    .into_any()
+                crate::rows::status_card_view(&status, None, gallery)
             });
         let header: leptos::prelude::ChildrenFn = {
             let heading = timeline_header(path);

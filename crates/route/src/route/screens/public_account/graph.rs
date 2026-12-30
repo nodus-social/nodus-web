@@ -8,7 +8,7 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use nodus_client_core::model::{Account, FollowListQuery};
 
-use super::Tab;
+use super::super::profile_tabs::Tab;
 use crate::route::Runtime;
 
 pub(super) fn merge_unique(target: &mut Vec<Account>, incoming: Vec<Account>) {

@@ -8,11 +8,12 @@
 //! the age in words — arrives as a prop. This crate reads no router and no clock, which is
 //! what lets the server paint the same tree it hands to the browser.
 
+use std::sync::Arc;
+
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
-use crate::components::account_roles::{RoleChips, RoleChipsProps};
-use crate::{display_handle, display_name};
+use crate::AccountIdentity;
 
 /// Who wrote a status, and when.
 ///
@@ -37,74 +38,28 @@ pub fn StatusHeader(
     #[prop(optional)]
     on_navigate: Option<Callback<String>>,
 ) -> impl IntoView {
-    let name = display_name(&status.account.display_name, &status.account.acct);
-    let emojis = status.account.emojis.clone();
-    let roles = status.account.roles.clone();
-    let avatar = crate::picture::avatar(&status.account.avatar);
-    let still = crate::picture::avatar_still(&status.account.avatar);
-    let shape = crate::picture::avatar_box(status.account.avatar_shape());
-    let blurhash = status.account.avatar_blurhash.clone();
-    let decorations_below = status.account.avatar_decorations.clone();
-    let decorations_above = decorations_below.clone();
-    let is_cat = status.account.is_cat;
-    let online_status = status.account.online_status.clone();
-    let handle = display_handle(&status.account.acct);
+    let account = status.account.clone();
     let pinned = status.pinned == Some(true);
-    // The paths also live in stored values, because four click handlers read them: a
-    // `String` captured by value would make the first handler `FnOnce`, and a stored value
-    // is `Copy`.
-    let author = StoredValue::new(author_path.clone());
     let thread = StoredValue::new(thread_path.clone());
+    let trailing: Option<ChildrenFn> = pinned.then(|| {
+        Arc::new(|| {
+            view! {
+                <span class="badge badge-outline badge-xs" title="Pinned post">"Pinned"</span>
+            }
+            .into_any()
+        }) as ChildrenFn
+    });
 
     view! {
         <header class="flex items-center gap-3">
-            <a
-                class="avatar relative overflow-visible rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                aria-label=format!("View {}'s profile", name)
-                href=author_path.clone()
-                on:click=move |event| follow_click(&event, author, on_navigate)
-            >
-                <crate::picture::CatEars is_cat=is_cat/>
-                <crate::picture::AvatarDecorations decorations=decorations_below below=true/>
-                <div class="relative z-0 h-10 w-10 shrink-0 overflow-hidden rounded-full bg-base-300">
-                    <crate::picture::Picture
-                        src=avatar
-                        still=still
-                        width=40
-                        height=40
-                        shape=shape
-                        blurhash=blurhash
-                        class="h-10 w-10 rounded-full object-cover"
-                    />
-                </div>
-                <crate::picture::AvatarDecorations decorations=decorations_above below=false/>
-                <crate::picture::OnlineIndicator status=online_status/>
-            </a>
-            <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1">
-                <a
-                    class="max-w-full truncate rounded-sm px-0.5 -mx-0.5 font-semibold leading-tight hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-                    href=author_path.clone()
-                    on:click=move |event| follow_click(&event, author, on_navigate)
-                >
-                    <crate::EmojiText text=name emojis=emojis/>
-                </a>
-                {RoleChips(RoleChipsProps {
-                    roles,
-                    badges_only: true,
-                    limit: 3,
-                    chip_class: "badge badge-outline badge-xs gap-1",
-                })}
-                <a
-                    class="max-w-full truncate rounded-sm px-0.5 -mx-0.5 text-sm opacity-60 hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-                    href=author_path
-                    on:click=move |event| follow_click(&event, author, on_navigate)
-                >
-                    {handle}
-                </a>
-                {pinned.then(|| view! {
-                    <span class="badge badge-outline badge-xs" title="Pinned post">"Pinned"</span>
-                })}
-            </div>
+            <AccountIdentity
+                account=account
+                href=author_path
+                on_open=on_navigate
+                inline=true
+                role_limit=3
+                trailing=trailing
+            />
             <a
                 class="rounded-sm px-0.5 -mx-0.5 text-xs whitespace-nowrap opacity-50 hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                 href=thread_path

@@ -18,6 +18,7 @@ pub mod people;
 pub mod post_controls;
 pub mod profile;
 mod profile_state;
+mod profile_tabs;
 pub mod public_account;
 pub mod remote_account;
 pub mod saved;

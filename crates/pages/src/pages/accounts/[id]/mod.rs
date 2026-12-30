@@ -19,7 +19,7 @@ use nodus_client_core::model::{Account, CustomEmoji, Relationship, Status};
 use nodus_ui::session_style::PublishedStyle;
 
 use crate::components::CardRenderer;
-use crate::status_card::StatusCard;
+use crate::status_card::{StatusCard, StatusCardProps};
 use crate::{display_handle, display_name};
 
 /// How a profile reads the banners an account published for other readers.
@@ -155,22 +155,8 @@ pub fn ProfilePage(
     });
     let avatar_state = Memo::new(move |_| {
         account.with(|a| {
-            let avatar = nodus_ui::picture::avatar(&a.avatar);
-            let avatar_shape = nodus_ui::picture::avatar_box(a.avatar_shape());
-            let avatar_blurhash = a.avatar_blurhash.clone();
-            let avatar_decorations = a.avatar_decorations.clone();
-            let is_cat = a.is_cat;
-            let online_status = a.online_status.clone();
             let has_header = !nodus_ui::picture::banner(&a.header).is_empty();
-            (
-                avatar,
-                avatar_shape,
-                avatar_blurhash,
-                avatar_decorations,
-                is_cat,
-                online_status,
-                has_header,
-            )
+            (a.clone(), has_header)
         })
     });
     let bio_state = Memo::new(move |_| {
@@ -253,29 +239,8 @@ pub fn ProfilePage(
                 <div class="card-body gap-3 p-4">
                     <div class="flex items-start gap-3">
                         {move || {
-                            let (
-                                avatar,
-                                avatar_shape,
-                                avatar_blurhash,
-                                avatar_decorations,
-                                is_cat,
-                                online_status,
-                                has_header,
-                            ) = avatar_state.get();
-                            let has_avatar = !avatar.is_empty();
-                            let picture = StoredValue::new(avatar.clone());
-                            face(
-                                has_avatar,
-                                avatar,
-                                avatar_shape,
-                                avatar_blurhash,
-                                avatar_decorations,
-                                is_cat,
-                                online_status,
-                                picture,
-                                on_avatar,
-                                !has_header,
-                            )
+                            let (profile_account, has_header) = avatar_state.get();
+                            face(profile_account, on_avatar, !has_header)
                         }}
                         <div class="min-w-0 flex-1">
                             <h1 class="truncate text-lg font-semibold">
@@ -518,63 +483,25 @@ fn owner_door() -> AnyView {
 /// a callback the box is a `span` with the client's title and none of its affordance: the
 /// server paints the same rectangle the client boots in, and a picture that is not there
 /// would move the name by twelve units.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "renders the profile avatar with optional shape, blurhash, decorations, and expand handler"
-)]
-fn face(
-    has_avatar: bool,
-    avatar: String,
-    shape: Option<nodus_ui::picture::PictureBox>,
-    blurhash: Option<String>,
-    decorations: Vec<nodus_client_core::model::AvatarDecoration>,
-    is_cat: bool,
-    online_status: Option<String>,
-    source: StoredValue<String>,
-    on_avatar: Option<Callback<String>>,
-    priority: bool,
-) -> AnyView {
-    let still = nodus_ui::picture::avatar_still(&avatar);
-    let decorations_below = decorations.clone();
-    let decorations_above = decorations;
-    let picture = has_avatar.then(|| {
-        view! {
-            <nodus_ui::picture::Picture
-                src=avatar
-                still=still
-                width=64
-                height=64
-                shape=shape
-                blurhash=blurhash
-                class="h-16 w-16 rounded-full object-cover"
-                priority=priority
-            />
-        }
-    });
+fn face(account: Account, on_avatar: Option<Callback<String>>, priority: bool) -> AnyView {
     if let Some(on_avatar) = on_avatar {
         return view! {
-            <button
-                class="avatar relative cursor-zoom-in overflow-visible rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                type="button"
-                title="Expand picture"
-                on:click=move |_| on_avatar.run(source.get_value())
-            >
-                <nodus_ui::picture::CatEars is_cat=is_cat/>
-                <nodus_ui::picture::AvatarDecorations decorations=decorations_below below=true/>
-                <div class="relative z-0 h-16 w-16 shrink-0 overflow-hidden rounded-full bg-base-300">{picture}</div>
-                <nodus_ui::picture::AvatarDecorations decorations=decorations_above below=false/>
-                <nodus_ui::picture::OnlineIndicator status=online_status/>
-            </button>
+            <nodus_ui::picture::AccountAvatar
+                account=account
+                size=nodus_ui::picture::AvatarSize::Lg64
+                priority=priority
+                on_click=Some(on_avatar)
+            />
         }
         .into_any();
     }
     view! {
         <span class="avatar relative cursor-default overflow-visible pointer-events-none" title="Expand picture">
-            <nodus_ui::picture::CatEars is_cat=is_cat/>
-            <nodus_ui::picture::AvatarDecorations decorations=decorations_below below=true/>
-            <div class="relative z-0 h-16 w-16 shrink-0 overflow-hidden rounded-full bg-base-300">{picture}</div>
-            <nodus_ui::picture::AvatarDecorations decorations=decorations_above below=false/>
-            <nodus_ui::picture::OnlineIndicator status=online_status/>
+            <nodus_ui::picture::AccountAvatar
+                account=account
+                size=nodus_ui::picture::AvatarSize::Lg64
+                priority=priority
+            />
         </span>
     }
     .into_any()
@@ -764,19 +691,11 @@ fn default_card(status: Status, age_of: Option<Callback<String, String>>) -> Any
         })
         .to_owned();
     let age = age_of.map_or_else(String::new, |age_of| age_of.run(created_at));
-    let inner = status.reblog.as_deref().unwrap_or(&status);
-    let author_path = nodus_ui::links::account_path(&inner.account.acct);
-    let thread_path =
-        nodus_ui::links::status_path(&inner.account.acct, &inner.id, inner.url.as_deref());
-    view! {
-        <StatusCard
-            status=status
-            age=age
-            author_path=author_path
-            thread_path=thread_path
-            interactive=false
-        />
-    }
+    StatusCard(StatusCardProps::read_only(
+        status,
+        age,
+        nodus_ui::media_grid::GalleryMode::Compact,
+    ))
     .into_any()
 }
 

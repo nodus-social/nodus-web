@@ -49,14 +49,6 @@ pub fn QuoteCard(
         .iter()
         .any(|role| role.badge && !role.name.trim().is_empty());
     let handle = crate::display_handle(&account.acct);
-    let avatar = crate::picture::avatar(&account.avatar);
-    let still = crate::picture::avatar_still(&account.avatar);
-    let shape = crate::picture::avatar_box(account.avatar_shape());
-    let decorations_below = account.avatar_decorations.clone();
-    let decorations_above = decorations_below.clone();
-    let is_cat = account.is_cat;
-    let online_status = account.online_status.clone();
-    let has_avatar = !avatar.is_empty();
     let href = crate::links::status_path(&account.acct, &quote.id, quote.url.as_deref());
     let open_path = StoredValue::new(href.clone());
 
@@ -124,26 +116,10 @@ pub fn QuoteCard(
                     }
                 >
                     <span class="relative h-8 w-8 shrink-0 overflow-visible">
-                        <crate::picture::CatEars is_cat=is_cat/>
-                        <crate::picture::AvatarDecorations decorations=decorations_below below=true/>
-                        <span class="relative z-0 block h-8 w-8 overflow-hidden rounded-full bg-base-300">
-                            {has_avatar
-                                .then(|| {
-                                    view! {
-                                        <crate::picture::Picture
-                                            src=avatar
-                                            still=still
-                                            width=32
-                                            height=32
-                                            shape=shape
-                                            class="size-8 rounded-full object-cover"
-                                            alt=String::new()
-                                        />
-                                    }
-                                })}
-                        </span>
-                        <crate::picture::AvatarDecorations decorations=decorations_above below=false/>
-                        <crate::picture::OnlineIndicator status=online_status/>
+                        <crate::picture::AccountAvatar
+                            account=account.clone()
+                            size=crate::picture::AvatarSize::Sm32
+                        />
                     </span>
                     <span class="min-w-0 flex-1">
                         <span class="block truncate text-sm font-semibold">

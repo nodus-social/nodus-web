@@ -14,11 +14,10 @@ use super::people::PeopleList;
 use super::profile_state::failure as profile_failure;
 use super::scroll;
 mod support;
-mod tab;
 
+use super::profile_tabs::{ProfileTabs, Tab, shows_posts};
 pub(super) use support::profile_rows;
 use support::toggle;
-use tab::Tab;
 
 /// A profile page.
 #[component]
@@ -40,7 +39,7 @@ pub fn AccountScreen(
     let account_loaded = RwSignal::new(account.get_untracked().is_some());
     let account_error = RwSignal::new(None::<String>);
     let profile_requested = RwSignal::new(false);
-    let tab = RwSignal::new(Tab::from_profile_tab(initial_tab));
+    let tab = RwSignal::new(initial_tab);
     let post_filter = RwSignal::new(
         if initial_tab == nodus_web::shared::router::ProfileTab::Media {
             super::post_controls::PostFilter::MediaOnly
@@ -458,7 +457,7 @@ pub fn AccountScreen(
     let next = scroll::cursor_cell(cursor.into());
     let auto_more = runtime.get_value().infinite_more(
         Signal::derive(move || {
-            matches!(tab.get(), Tab::Posts | Tab::Media)
+            shows_posts(tab.get())
                 && (posts_loaded.get() || (!post_query.get().is_default() && server_queries.get()))
                 && cursor.get().is_some()
                 && !loading.get()
@@ -477,49 +476,19 @@ pub fn AccountScreen(
             |found| nodus_ui::links::account_path(&found.acct),
         )
     });
-    let tabs: ChildrenFn = Arc::new(move || {
+    let select_tab = Callback::new(move |which: Tab| {
+        if which == Tab::Media {
+            post_filter.set(super::post_controls::PostFilter::MediaOnly);
+        } else if which == Tab::Posts
+            && post_filter.get_untracked() == super::post_controls::PostFilter::MediaOnly
+        {
+            post_filter.set(super::post_controls::PostFilter::All);
+        }
+        tab.set(which);
+    });
+    let filter_bar: ChildrenFn = Arc::new(move || {
         view! {
-            <nav
-                class="tabs tabs-box flex flex-wrap gap-1 bg-base-200 p-1"
-                role="tablist"
-                aria-label="Profile sections"
-            >
-                {Tab::ALL.into_iter().map(|which| {
-                    let href = move || format!("{}{}", base_href.get(), which.suffix());
-                    let is_active = move || tab.get() == which;
-                    view! {
-                        <a
-                            href=href
-                            role="tab"
-                            class="tab min-h-10 rounded-lg px-3 text-sm font-medium transition-colors"
-                            class:tab-active=is_active
-                            aria-selected=move || is_active().to_string()
-                            on:click=move |ev| {
-                                if ev.button() == 0
-                                    && !ev.meta_key()
-                                    && !ev.ctrl_key()
-                                    && !ev.shift_key()
-                                    && !ev.alt_key()
-                                {
-                                    if which == Tab::Media {
-                                        post_filter
-                                            .set(super::post_controls::PostFilter::MediaOnly);
-                                    } else if which == Tab::Posts
-                                        && post_filter.get_untracked()
-                                            == super::post_controls::PostFilter::MediaOnly
-                                    {
-                                        post_filter.set(super::post_controls::PostFilter::All);
-                                    }
-                                    tab.set(which);
-                                }
-                            }
-                        >
-                            {which.label()}
-                        </a>
-                    }
-                }).collect_view()}
-            </nav>
-            <Show when=move || matches!(tab.get(), Tab::Posts | Tab::Media)>
+            <Show when=move || shows_posts(tab.get())>
                 <div class="mt-2">
                     <super::post_controls::PostFilterBar
                         filter=post_filter
@@ -531,13 +500,24 @@ pub fn AccountScreen(
         }
         .into_any()
     });
+    let tabs: ChildrenFn = Arc::new(move || {
+        view! {
+            <ProfileTabs
+                tab=Signal::derive(move || tab.get())
+                base_href=base_href
+                on_select=Some(select_tab)
+                below=Some(filter_bar.clone())
+            />
+        }
+        .into_any()
+    });
 
     let followers_total = Signal::derive(move || account.get().map(|a| a.followers_count));
     let following_total = Signal::derive(move || account.get().map(|a| a.following_count));
     let page_id = StoredValue::new(id);
     let after: ChildrenFn = Arc::new(move || {
         view! {
-            <Show when=move || matches!(tab.get(), Tab::Posts | Tab::Media)>
+            <Show when=move || shows_posts(tab.get())>
                 <Show when=move || {
                     posts_view.with(|v| v.items.is_empty())
                         && posts_error.get().is_none()
@@ -644,7 +624,7 @@ pub fn AccountScreen(
             super::profile_state::rough_account(raw_id.clone(), raw_id.clone(), raw_id)
         })
     });
-    let show_statuses = Signal::derive(move || matches!(tab.get(), Tab::Posts | Tab::Media));
+    let show_statuses = Signal::derive(move || shows_posts(tab.get()));
     let show_verbs = Signal::derive(move || {
         (relationship.get().is_some()
             || (runtime.get_value().session().is_some() && !relationship_failed.get()))

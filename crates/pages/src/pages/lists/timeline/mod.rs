@@ -87,35 +87,10 @@ pub fn ListTimeline(
 /// optional: a setter for one takes the bare value, and a panel that only has the option to
 /// forward it would have to invent one.
 fn read_only_card(status: Status, age: String) -> AnyView {
-    let author_path = nodus_ui::links::account_path(&status.account.acct);
-    let thread_path =
-        nodus_ui::links::status_path(&status.account.acct, &status.id, status.url.as_deref());
-
-    StatusCard(StatusCardProps {
+    StatusCard(StatusCardProps::read_only(
         status,
         age,
-        author_path,
-        thread_path,
-        on_navigate: None,
-        on_open: None,
-        on_boost: None,
-        on_favourite: None,
-        on_bookmark: None,
-        on_reply: None,
-        before_verbs: None,
-        after_verbs: None,
-        on_open_media: None,
-        on_vote: None,
-        interactive: false,
-        revealed_init: false,
-        body: None,
-        extra: None,
-        reactions: None,
-        on_react: None,
-        on_unreact: None,
-        reactions_note: None,
-        picker: None,
-        gallery: nodus_ui::media_grid::GalleryMode::Compact,
-    })
+        nodus_ui::media_grid::GalleryMode::Compact,
+    ))
     .into_any()
 }

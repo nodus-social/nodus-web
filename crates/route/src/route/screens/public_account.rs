@@ -13,8 +13,7 @@ use super::account::profile_rows;
 use super::profile_state::failure as profile_failure;
 use super::scroll;
 mod graph;
-mod tab;
-use tab::Tab;
+use super::profile_tabs::{ProfileTabs, Tab, shows_posts};
 
 #[cfg(test)]
 mod tests;
@@ -76,7 +75,7 @@ pub fn PublicAccountScreen(
             .get_untracked()
             .map_or_else(|| id.clone(), |found| found.id),
     );
-    let tab = RwSignal::new(Tab::from_profile_tab(initial_tab));
+    let tab = RwSignal::new(initial_tab);
     let post_filter = RwSignal::new(
         if initial_tab == nodus_web::shared::router::ProfileTab::Media {
             super::post_controls::PostFilter::MediaOnly
@@ -461,7 +460,7 @@ pub fn PublicAccountScreen(
     let next = scroll::cursor_cell(older_cursor);
     let auto_more = runtime.get_value().infinite_more(
         Signal::derive(move || {
-            matches!(tab.get(), Tab::Posts | Tab::Media)
+            shows_posts(tab.get())
                 && (statuses_loaded.get() || !post_query.get().is_default())
                 && older_cursor.get().is_some()
                 && !older_pending.get()
@@ -553,49 +552,19 @@ pub fn PublicAccountScreen(
             |found| nodus_ui::links::account_path(&found.acct),
         )
     });
-    let tabs: ChildrenFn = Arc::new(move || {
+    let select_tab = Callback::new(move |which: Tab| {
+        if which == Tab::Media {
+            post_filter.set(super::post_controls::PostFilter::MediaOnly);
+        } else if which == Tab::Posts
+            && post_filter.get_untracked() == super::post_controls::PostFilter::MediaOnly
+        {
+            post_filter.set(super::post_controls::PostFilter::All);
+        }
+        tab.set(which);
+    });
+    let filter_bar: ChildrenFn = Arc::new(move || {
         view! {
-            <nav
-                class="tabs tabs-box flex flex-wrap gap-1 bg-base-200 p-1"
-                role="tablist"
-                aria-label="Profile sections"
-            >
-                {[Tab::Posts, Tab::Media, Tab::Followers, Tab::Following].into_iter().map(|which| {
-                    let href = move || format!("{}{}", base_href.get(), which.suffix());
-                    let is_active = move || tab.get() == which;
-                    view! {
-                        <a
-                            href=href
-                            role="tab"
-                            class="tab min-h-10 rounded-lg px-3 text-sm font-medium transition-colors"
-                            class:tab-active=is_active
-                            aria-selected=move || is_active().to_string()
-                            on:click=move |ev| {
-                                if ev.button() == 0
-                                    && !ev.meta_key()
-                                    && !ev.ctrl_key()
-                                    && !ev.shift_key()
-                                    && !ev.alt_key()
-                                {
-                                    if which == Tab::Media {
-                                        post_filter
-                                            .set(super::post_controls::PostFilter::MediaOnly);
-                                    } else if which == Tab::Posts
-                                        && post_filter.get_untracked()
-                                            == super::post_controls::PostFilter::MediaOnly
-                                    {
-                                        post_filter.set(super::post_controls::PostFilter::All);
-                                    }
-                                    tab.set(which);
-                                }
-                            }
-                        >
-                            {which.label()}
-                        </a>
-                    }
-                }).collect_view()}
-            </nav>
-            <Show when=move || matches!(tab.get(), Tab::Posts | Tab::Media)>
+            <Show when=move || shows_posts(tab.get())>
                 <div class="mt-2">
                     <super::post_controls::PostFilterBar
                         filter=post_filter
@@ -607,13 +576,24 @@ pub fn PublicAccountScreen(
         }
         .into_any()
     });
+    let tabs: ChildrenFn = Arc::new(move || {
+        view! {
+            <ProfileTabs
+                tab=Signal::derive(move || tab.get())
+                base_href=base_href
+                on_select=Some(select_tab)
+                below=Some(filter_bar.clone())
+            />
+        }
+        .into_any()
+    });
     let list_host = host.clone();
     let rows: ChildrenFn = Arc::new(move || {
         let host = list_host.clone();
         let sentinel = auto_more.clone();
         view! {
             <div>
-                {move || if matches!(tab.get(), Tab::Posts | Tab::Media) {
+                {move || if shows_posts(tab.get()) {
                     let sentinel = sentinel.clone();
                     view! {
                         <Show when=move || {
@@ -807,7 +787,7 @@ pub fn PublicAccountScreen(
             )
         })
     });
-    let show_statuses = Signal::derive(move || matches!(tab.get(), Tab::Posts | Tab::Media));
+    let show_statuses = Signal::derive(move || shows_posts(tab.get()));
     let loading_profile = Signal::derive(move || !account_loaded.get());
 
     view! {

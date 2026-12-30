@@ -228,8 +228,6 @@ fn NoticeRow(
     let who_emojis = account.emojis.clone();
     let roles = account.roles.clone();
     let profile = nodus_ui::links::account_path(&account.acct);
-    let avatar = nodus_ui::picture::avatar(&account.avatar);
-    let still = nodus_ui::picture::avatar_still(&account.avatar);
     let age = relative_age(&notice.created_at, clock::now_ms() as f64);
     let created_at = notice.created_at.clone();
     let verb = phrase(&notice, group.others);
@@ -250,15 +248,10 @@ fn NoticeRow(
             <div class="card-body gap-2 p-4">
                 <div class="flex items-center gap-2">
                     <a class="avatar" href=profile_href on:click=move |_| notifications::mark_seen(&avatar_id)>
-                        <div class="h-8 w-8 shrink-0 overflow-hidden rounded-full bg-base-300">
-                            <nodus_ui::picture::Picture
-                                src=avatar
-                                still=still
-                                width=32
-                                height=32
-                                class=""
-                            />
-                        </div>
+                        <nodus_ui::picture::AccountAvatar
+                            account=account.clone()
+                            size=nodus_ui::picture::AvatarSize::Sm32
+                        />
                     </a>
                     <div class="min-w-0 flex-1 flex flex-wrap items-center gap-x-1 text-sm">
                         <a class="font-semibold hover:underline" href=profile.clone()>

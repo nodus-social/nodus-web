@@ -12,9 +12,6 @@ use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
 use crate::media_grid::GalleryMode;
-use crate::status_body::{StatusBody, StatusBodyProps};
-use crate::status_footer::{ReactionChips, ReactionChipsProps};
-use crate::{display_handle, display_name};
 
 /// Asks which instance a host-less link should be read from.
 ///
@@ -134,53 +131,11 @@ pub fn PublicThreadPage(
 #[component]
 fn ReadOnly(status: Status, age_of: Callback<String, String>) -> impl IntoView {
     let age = age_of.run(status.created_at.clone());
-    let account = status.account.clone();
-    let name = display_name(&account.display_name, &account.acct);
-    let emojis = account.emojis.clone();
-    let handle = display_handle(&account.acct);
-    let avatar = nodus_ui::picture::avatar(&account.avatar);
-    let still = nodus_ui::picture::avatar_still(&account.avatar);
-    let alt = handle.clone();
-    let show_reactions = status
-        .reactions
-        .iter()
-        .any(|reaction| !reaction.reaction.trim().is_empty());
-    let reaction_status = status.clone();
-
-    view! {
-        <div class="card bg-base-100 shadow-sm">
-            <div class="card-body gap-2 p-3">
-                <header class="flex items-center gap-2">
-                    <nodus_ui::picture::Picture
-                        src=avatar
-                        still=still
-                        width=32
-                        height=32
-                        class="size-8 rounded-full bg-base-300 object-cover"
-                        alt=alt
-                    />
-                    <div class="min-w-0">
-                        <p class="truncate text-sm font-semibold">
-                            <crate::EmojiText text=name emojis=emojis/>
-                        </p>
-                        <p class="truncate text-xs opacity-60">{format!("{handle} · {age}")}</p>
-                    </div>
-                </header>
-                {StatusBody(StatusBodyProps {
-                    status,
-                    on_open_media: None,
-                    on_open_quote: None,
-                    on_vote: None,
-                    on_attendance: None,
-                    interactive: false,
-                    revealed_init: false,
-                    target_language: "en".to_owned(),
-                    gallery: GalleryMode::Full,
-                })}
-                {show_reactions.then(|| ReactionChips(ReactionChipsProps { status: reaction_status }))}
-            </div>
-        </div>
-    }
+    crate::status_card::StatusCard(crate::status_card::StatusCardProps::read_only(
+        status,
+        age,
+        GalleryMode::Full,
+    ))
 }
 
 /// Keeps a submit from reloading the page, on the target that has a page to reload.

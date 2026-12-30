@@ -20,6 +20,57 @@ use crate::status_body::{StatusBody, StatusBodyProps};
 use crate::status_footer::{ReactionTally, StatusFooter, StatusFooterProps};
 use crate::status_header::{StatusHeader, StatusHeaderProps};
 
+impl StatusCardProps {
+    /// Props for a read-only card: same layout and boxes, with every callback absent.
+    ///
+    /// Used by search, list timelines, notification rows, profile defaults, and the public
+    /// status page so all read-only status cards share one props shape and one `<li>` tree.
+    #[must_use]
+    pub fn read_only(status: Status, age: String, gallery: GalleryMode) -> Self {
+        Self::read_only_with_open(status, age, gallery, None)
+    }
+
+    /// Read-only props that still open the thread when the caller has a callback.
+    #[must_use]
+    pub fn read_only_with_open(
+        status: Status,
+        age: String,
+        gallery: GalleryMode,
+        on_open: Option<Callback<String>>,
+    ) -> Self {
+        let inner = status.reblog.as_deref().unwrap_or(&status);
+        let author_path = crate::links::account_path(&inner.account.acct);
+        let thread_path =
+            crate::links::status_path(&inner.account.acct, &inner.id, inner.url.as_deref());
+        Self {
+            status,
+            age,
+            author_path,
+            thread_path,
+            on_navigate: None,
+            on_open,
+            on_boost: None,
+            on_favourite: None,
+            on_bookmark: None,
+            on_reply: None,
+            before_verbs: None,
+            after_verbs: None,
+            on_open_media: None,
+            on_vote: None,
+            interactive: false,
+            revealed_init: false,
+            body: None,
+            extra: None,
+            reactions: None,
+            on_react: None,
+            on_unreact: None,
+            reactions_note: None,
+            picker: None,
+            gallery,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
 

@@ -16,7 +16,7 @@ use leptos::prelude::*;
 use nodus_client_core::model::Account;
 
 use super::request::{FollowRequestActions, FollowRequestActionsProps};
-use crate::display_name;
+use nodus_ui::picture::{AccountIdentity, AccountIdentityProps, AvatarSize};
 
 /// The pending-request strip, or nothing when nothing is pending.
 #[component]
@@ -45,48 +45,28 @@ pub fn RequestBanner(
                             let:account
                         >
                             {
-                                let name = display_name(&account.display_name, &account.acct);
-                                let emojis = account.emojis.clone();
-                                let roles = account.roles.clone();
                                 // The handle path keeps the reader on this origin: `/@name`
                                 // for a local account and `/@name@server` for a remote one.
                                 let href = nodus_ui::links::account_path(&account.acct);
-                                let open_path = href.clone();
-                                // The account payload carries no pixel size; the 32px box
-                                // below is the layout's own dimension.
-                                let still = nodus_ui::picture::avatar_still(&account.avatar);
                                 view! {
                                     <li class="flex items-center gap-2">
-                                        <a class="avatar" href=href.clone()>
-                                            <div class="h-8 w-8 shrink-0 overflow-hidden rounded-full bg-base-300">
-                                                <nodus_ui::picture::Picture
-                                                    src=nodus_ui::picture::avatar(&account.avatar)
-                                                    still=still
-                                                    width=32
-                                                    height=32
-                                                    class=""
-                                                />
-                                            </div>
-                                        </a>
-                                        <div class="min-w-0 flex-1">
-                                            <a
-                                                class="block truncate text-sm hover:underline"
-                                                href=href
-                                                on:click=move |event| {
-                                                    open_account(&event, open_path.clone(), on_open);
-                                                }
-                                            >
-                                                <crate::EmojiText text=name emojis=emojis/>
-                                            </a>
-                                            {nodus_ui::components::account_roles::RoleChips(
-                                                nodus_ui::components::account_roles::RoleChipsProps {
-                                                    roles,
-                                                    badges_only: true,
-                                                    limit: 2,
-                                                    chip_class: "badge badge-outline badge-xs gap-1",
-                                                },
-                                            )}
-                                        </div>
+                                        {AccountIdentity(
+                                            AccountIdentityProps {
+                                                account: account.clone(),
+                                                href,
+                                                size: AvatarSize::Sm32,
+                                                on_open,
+                                                show_handle: true,
+                                                inline: false,
+                                                role_limit: 2,
+                                                role_class: "badge badge-outline badge-xs gap-1",
+                                                online_indicator: true,
+                                                online_badge: false,
+                                                avatar_priority: false,
+                                                trailing: None,
+                                                children: None,
+                                            },
+                                        )}
                                         {FollowRequestActions(FollowRequestActionsProps {
                                             account_id: account.id.clone(),
                                             busy,
@@ -100,22 +80,6 @@ pub fn RequestBanner(
                 </div>
             </section>
         </Show>
-    }
-}
-
-/// Follows an account link inside the app when there is a callback for it.
-///
-/// Without one the press is left alone: the `href` is the whole answer, which is what the
-/// server's paint relies on (it emits no listener at all). The non-wasm build keeps a use of
-/// `event` so the listener argument is not reported as unused on the target that has no
-/// `prevent_default`.
-fn open_account(event: &leptos::ev::MouseEvent, path: String, on_open: Option<Callback<String>>) {
-    #[cfg(not(target_arch = "wasm32"))]
-    let _ = event;
-    if let Some(on_open) = on_open {
-        #[cfg(target_arch = "wasm32")]
-        event.prevent_default();
-        on_open.run(path);
     }
 }
 

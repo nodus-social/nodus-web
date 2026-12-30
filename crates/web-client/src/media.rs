@@ -15,6 +15,7 @@ thread_local! {
     static OPEN: RefCell<Option<RwSignal<Option<Gallery>>>> = const { RefCell::new(None) };
 }
 
+use nodus_ui::components::media::lightbox::preload_sources;
 pub use nodus_ui::media_grid::Picture;
 
 /// Everything the viewer is looking at, and where in it they are.
@@ -94,6 +95,7 @@ pub fn expand_one(url: impl Into<String>, alt: impl Into<String>) {
         vec![Picture {
             url: url.into(),
             alt: alt.into(),
+            requires_reveal: false,
         }],
         0,
     );
@@ -137,6 +139,11 @@ pub fn ImageModal() -> impl IntoView {
     let url = move || picture().map(|picture| picture.url).unwrap_or_default();
     let alt = move || picture().map(|picture| picture.alt).unwrap_or_default();
     let many = move || gallery().is_some_and(|gallery| gallery.len() > 1);
+    let preload = move || {
+        gallery()
+            .map(|gallery| preload_sources(&gallery.pictures))
+            .unwrap_or_default()
+    };
     let press = RwSignal::new(None::<(f64, f64)>);
     let dragging = RwSignal::new(false);
     let drag_x = RwSignal::new(0.0_f64);
@@ -205,6 +212,7 @@ pub fn ImageModal() -> impl IntoView {
             url=Signal::derive(url)
             alt=Signal::derive(alt)
             many=Signal::derive(many)
+            preload=Signal::derive(preload)
             position=Signal::derive(position)
             swiped=Signal::derive(move || swiped.get())
             drag_offset=Signal::derive(move || drag_x.get())

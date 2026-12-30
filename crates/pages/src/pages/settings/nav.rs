@@ -4,7 +4,7 @@
 //! names the capability it needs. A link is a promise that the page behind it works; drawing
 //! one for a name the server never published is how a settings page fills with blank panels.
 //!
-//! Sixteen sections is past the five a view switcher can carry, so this is a sidebar list of
+//! Fifteen sections is past the five a view switcher can carry, so this is a sidebar list of
 //! links rather than a tab strip (HIG `patterns/nav/view-switchers.html` and
 //! `patterns/nav/tabs.html`). A list of links is not a composite widget: Tab and the
 //! browser's own link order are the keyboard model, and no arrow-key handler is needed. The
@@ -34,12 +34,11 @@ pub enum SettingsSection {
     Sessions,
     TwoFactor,
     Export,
-    Media,
     Instance,
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 15] = [
         Self::Account,
         Self::Profile,
         Self::Appearance,
@@ -54,7 +53,6 @@ impl SettingsSection {
         Self::Sessions,
         Self::TwoFactor,
         Self::Export,
-        Self::Media,
         Self::Instance,
     ];
 
@@ -74,7 +72,6 @@ impl SettingsSection {
             Self::Sessions => "sessions",
             Self::TwoFactor => "two-factor",
             Self::Export => "export",
-            Self::Media => "media",
             Self::Instance => "instance",
         }
     }
@@ -95,7 +92,6 @@ impl SettingsSection {
             Self::Sessions => "Sessions",
             Self::TwoFactor => "Two-factor",
             Self::Export => "Export",
-            Self::Media => "Media",
             Self::Instance => "Instance",
         }
     }
@@ -116,7 +112,6 @@ impl SettingsSection {
             Self::Sessions => "Browsers and apps signed in to your account.",
             Self::TwoFactor => "A second proof when you sign in.",
             Self::Export => "A copy of what this instance holds about you.",
-            Self::Media => "Every picture you uploaded, and what still holds each one.",
             Self::Instance => "What this server says about itself, and this app’s settings.",
         }
     }
@@ -153,23 +148,7 @@ impl SettingsSection {
             Self::Sessions => Some(Feature::Sessions),
             Self::TwoFactor => Some(Feature::TwoFactor),
             Self::Export => Some(Feature::Exports),
-            // The media library is a Nodus extension: it asks `GET|DELETE
-            // /api/v1/media/library`, which Nodus publishes as `media_library`. Mastodon
-            // and Misskey publish no such name, so the tab is drawn only where the
-            // handshake names it.
-            Self::Media => Some(Feature::MediaLibrary),
         }
-    }
-
-    /// Whether the strip offers this section as a tab.
-    ///
-    /// Every section but the Media library is offered: each one either names its gate or
-    /// is a form this shell owns, and [`Self::drawn`] is the only filter left — a known
-    /// answer that omits the name withholds the tab while the section keeps its address.
-    /// The Media library stays reachable by direct address but is withdrawn from the strip.
-    #[must_use]
-    pub const fn offered(self) -> bool {
-        !matches!(self, Self::Media)
     }
 
     /// Whether a paint with this answer should draw the section.
@@ -179,7 +158,7 @@ impl SettingsSection {
     /// behind it would make a request this server has said it cannot answer.
     #[must_use]
     pub fn drawn(self, at: Option<&Capabilities>) -> bool {
-        self.offered() && crate::capabilities::admits_feature(at, self.gate())
+        crate::capabilities::admits_feature(at, self.gate())
     }
 
     /// What a direct visit says when the server does not serve this section.
@@ -203,7 +182,6 @@ impl SettingsSection {
             Self::Sessions => "This instance does not serve a list of signed-in sessions.",
             Self::TwoFactor => "This instance does not serve two-factor authentication.",
             Self::Export => "This instance does not export account data.",
-            Self::Media => "This instance does not serve a media library.",
         }
     }
 
@@ -217,7 +195,7 @@ impl SettingsSection {
 
 /// A named group of sections in the settings sidebar.
 ///
-/// Sixteen flat rows are hard to scan, and the rail already answers the same problem with
+/// Fifteen flat rows are hard to scan, and the rail already answers the same problem with
 /// titled cards. The groups are data so the narrow and wide paints draw the same order;
 /// a group with no drawn section is skipped rather than left as a bare heading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -275,7 +253,7 @@ impl SettingsSection {
             | Self::Lists
             | Self::FeaturedTags => SettingsGroup::Content,
             Self::Sessions | Self::TwoFactor => SettingsGroup::Security,
-            Self::Export | Self::Media => SettingsGroup::Data,
+            Self::Export => SettingsGroup::Data,
             Self::Instance => SettingsGroup::Server,
         }
     }
@@ -300,9 +278,7 @@ pub fn SettingsNav(
             .filter_map(|group| {
                 let sections = SettingsSection::ALL
                     .into_iter()
-                    .filter(|item| {
-                        item.group() == group && item.offered() && item.drawn(at.as_ref())
-                    })
+                    .filter(|item| item.group() == group && item.drawn(at.as_ref()))
                     .collect::<Vec<_>>();
                 (!sections.is_empty()).then_some((group, sections))
             })

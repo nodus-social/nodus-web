@@ -130,7 +130,7 @@ fn a_misskey_session_draws_no_bookmarks() {
 }
 
 /// A server that still lists the retired `drive` name is not an error: the name is ignored
-/// and the media library remains the only surface for the account's uploads.
+/// and no surface claims the retired `/drive` address.
 #[test]
 fn a_legacy_drive_feature_does_not_name_a_surface() {
     let old = nodus(&["drive", "lists"]);

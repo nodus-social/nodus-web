@@ -26,6 +26,14 @@ pub(super) fn MediaTile(
     on_open: Option<Callback<(Vec<Picture>, usize)>>,
 ) -> impl IntoView {
     let is_image = media.kind == MediaKind::Image;
+    // A gallery opened on a post's own page paints every attachment, including the ones
+    // below the fold and video posters, so switching or scrolling to one does not wait for
+    // its request to start. A timeline card keeps only the tiles near the viewport.
+    let loading = if gallery == GalleryMode::Full {
+        "eager"
+    } else {
+        "lazy"
+    };
     let kind = media.kind;
     let media_sensitive = media.sensitive;
     // Video and audio are played in place: a link that opens a tab is a worse answer than
@@ -151,7 +159,7 @@ pub(super) fn MediaTile(
                         }
                         #[cfg(not(target_arch = "wasm32"))]
                         let _ = &event;
-                        open_gallery(items, &id.get_value(), on_open);
+                        open_gallery(items, &id.get_value(), hidden, revealed, on_open);
                     }
                 >
                     <div class="relative w-full overflow-hidden rounded-box bg-base-300">
@@ -163,7 +171,7 @@ pub(super) fn MediaTile(
                             title=move || description.get()
                             width=move || width.get().map(|width| width.to_string())
                             height=move || height.get().map(|height| height.to_string())
-                            loading="lazy"
+                            loading=loading
                             decoding="async"
                             referrerpolicy="no-referrer"
                             on:load=clear_placeholder_on_load(
@@ -193,7 +201,7 @@ pub(super) fn MediaTile(
                         alt=move || description.get()
                         width=move || width.get().map(|width| width.to_string())
                         height=move || height.get().map(|height| height.to_string())
-                        loading="lazy"
+                        loading=loading
                         decoding="async"
                         referrerpolicy="no-referrer"
                         on:load=clear_placeholder_on_load(
@@ -277,7 +285,7 @@ pub(super) fn MediaTile(
                         alt=move || description.get()
                         width=move || width.get().map(|width| width.to_string())
                         height=move || height.get().map(|height| height.to_string())
-                        loading="lazy"
+                        loading=loading
                         decoding="async"
                         referrerpolicy="no-referrer"
                         on:load=clear_placeholder_on_load(
@@ -384,7 +392,7 @@ pub(super) fn MediaTile(
                         }
                         #[cfg(not(target_arch = "wasm32"))]
                         let _ = &event;
-                        open_gallery(items, &id.get_value(), on_open);
+                        open_gallery(items, &id.get_value(), hidden, revealed, on_open);
                     }
                 >
                     <span aria-hidden="true">{move || format!("+{}", overflow.get())}</span>
@@ -510,13 +518,25 @@ fn clear_placeholder_on_load(
 }
 
 /// Opens the viewer with every picture, at the position belonging to this attachment.
+///
+/// Attachments behind a closed sensitive-media gate stay marked for deferred preload, so
+/// opening a gallery on a safe attachment never fetches an unrevealed sensitive one.
 fn open_gallery(
     items: Signal<Vec<MediaAttachment>>,
     media_id: &str,
+    hidden: Signal<bool>,
+    revealed: Signal<bool>,
     on_open: Option<Callback<(Vec<Picture>, usize)>>,
 ) {
     let Some(on_open) = on_open else { return };
     let all = items.get_untracked();
-    let (pictures, position) = gallery_for(&all, media_id);
+    let outer_hidden = hidden.get_untracked();
+    let outer_revealed = revealed.get_untracked();
+    let (pictures, position) = gallery_for(&all, media_id, |media| {
+        !outer_hidden
+            && (outer_revealed
+                || !media.sensitive
+                || crate::sensitive::is_revealed(&format!("media:{}", media.id)))
+    });
     on_open.run((pictures, position));
 }

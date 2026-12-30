@@ -22,11 +22,13 @@ pub fn status_card(status: &Status) -> String {
 }
 
 /// The same card with the media gallery variant the calling surface asked for.
+#[cfg(test)]
 pub fn status_card_with_gallery(status: &Status, gallery: GalleryMode) -> String {
     let hosts = nodus_ui::links::hosts();
     status_card_in(status, &hosts, gallery)
 }
 
+#[cfg(test)]
 fn status_card_in(
     status: &Status,
     hosts: &nodus_ui::links::LinkHosts,
@@ -73,6 +75,7 @@ pub fn status_card_public(status: &Status, host: &str, gallery: GalleryMode) -> 
 }
 
 /// The visitor card with the full link hosts already resolved by the paint.
+#[cfg(test)]
 pub fn status_card_public_for(
     status: &Status,
     hosts: &nodus_ui::links::LinkHosts,
@@ -82,6 +85,7 @@ pub fn status_card_public_for(
     painted(status, hosts, &author_path, &thread_path, gallery)
 }
 
+#[cfg(test)]
 fn painted(
     status: &Status,
     hosts: &nodus_ui::links::LinkHosts,

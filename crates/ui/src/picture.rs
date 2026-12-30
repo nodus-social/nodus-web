@@ -18,7 +18,7 @@
 //! `Cross-Origin-Resource-Policy: same-origin`.
 
 use leptos::prelude::*;
-use nodus_client_core::model::AvatarDecoration;
+use nodus_client_core::model::{Account, AvatarDecoration};
 
 /// The same-origin path a remote profile picture is fetched through.
 const IMAGE_PROXY_PATH: &str = "/public-api/image";
@@ -534,14 +534,296 @@ pub fn OnlineBadge(
     .into_any()
 }
 
+/// The three avatar boxes every screen uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AvatarSize {
+    /// 32px: notification rows, quote authors, request banners.
+    Sm32,
+    /// 40px: status headers, account rows, search results.
+    #[default]
+    Md40,
+    /// 64px: profile headers.
+    Lg64,
+}
+
+impl AvatarSize {
+    /// The box and image edge in CSS pixels.
+    #[must_use]
+    pub const fn px(self) -> u32 {
+        match self {
+            Self::Sm32 => 32,
+            Self::Md40 => 40,
+            Self::Lg64 => 64,
+        }
+    }
+
+    /// The `h-* w-*` box class for this size.
+    #[must_use]
+    pub const fn box_class(self) -> &'static str {
+        match self {
+            Self::Sm32 => "h-8 w-8",
+            Self::Md40 => "h-10 w-10",
+            Self::Lg64 => "h-16 w-16",
+        }
+    }
+
+    /// The image class for this size.
+    #[must_use]
+    pub const fn image_class(self) -> &'static str {
+        match self {
+            Self::Sm32 => "h-8 w-8 rounded-full object-cover",
+            Self::Md40 => "h-10 w-10 rounded-full object-cover",
+            Self::Lg64 => "h-16 w-16 rounded-full object-cover",
+        }
+    }
+}
+
+/// One account's avatar: cat ears, decorations, picture, and presence dot.
+///
+/// This is the single stack every screen draws, so SSR and CSR cannot drift on decorations,
+/// blurhash, size, or presence. The caller owns the link/button semantics unless it hands an
+/// `on_click` callback to the component, in which case the stack becomes the profile's
+/// expand-media button.
+#[component]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a Leptos component receives its props by value"
+)]
+pub fn AccountAvatar(
+    /// The account whose picture is drawn.
+    account: Account,
+    /// Box size: 32px, 40px, or 64px.
+    #[prop(default = AvatarSize::Md40)]
+    size: AvatarSize,
+    /// Overrides the shape published by the account when a caller knows better.
+    #[prop(optional_no_strip)]
+    shape: Option<PictureBox>,
+    /// Overrides the decorations attached to the account.
+    #[prop(optional_no_strip)]
+    decorations: Option<Vec<AvatarDecoration>>,
+    /// Whether the presence dot is drawn.
+    #[prop(default = true)]
+    online: bool,
+    /// Whether this is the first picture on the page.
+    #[prop(default = false)]
+    priority: bool,
+    /// Turns the stack into the profile's expand-picture button, receiving the avatar URL.
+    #[prop(optional_no_strip)]
+    on_click: Option<Callback<String>>,
+) -> impl IntoView {
+    let src = avatar(&account.avatar);
+    let still = avatar_still(&account.avatar);
+    let shape = shape.or_else(|| avatar_box(account.avatar_shape()));
+    let blurhash = account.avatar_blurhash.clone();
+    let decorations = decorations.unwrap_or_else(|| account.avatar_decorations.clone());
+    let decorations_below = decorations.clone();
+    let is_cat = account.is_cat;
+    let online_status = online.then(|| account.online_status.clone()).flatten();
+    let has_avatar = !src.trim().is_empty();
+    let px = size.px();
+    let box_class = format!(
+        "relative z-0 {} shrink-0 overflow-hidden rounded-full bg-base-300",
+        size.box_class()
+    );
+    let image_class = size.image_class().to_owned();
+    let source = src.clone();
+
+    let stack = view! {
+        <CatEars is_cat=is_cat/>
+        <AvatarDecorations decorations=decorations_below below=true/>
+        <span class=box_class>
+            {has_avatar.then(move || {
+                view! {
+                    <Picture
+                        src=src
+                        still=still
+                        width=px
+                        height=px
+                        shape=shape
+                        blurhash=blurhash
+                        class=image_class
+                        priority=priority
+                    />
+                }
+            })}
+        </span>
+        <AvatarDecorations decorations=decorations below=false/>
+        <OnlineIndicator status=online_status/>
+    }
+    .into_any();
+
+    if let Some(on_click) = on_click {
+        view! {
+            <button
+                type="button"
+                class="avatar relative cursor-zoom-in overflow-visible rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                title="Expand picture"
+                on:click=move |_| on_click.run(source.clone())
+            >
+                {stack}
+            </button>
+        }
+        .into_any()
+    } else {
+        stack
+    }
+}
+
+/// Compatibility alias for callers that name the avatar stack a face.
+pub use AccountAvatar as AvatarFace;
+/// Compatibility alias for the generated props type.
+pub type AvatarFaceProps = AccountAvatarProps;
+
+/// Who an account is: avatar, display name with emoji and role chips, handle, and optional
+/// online badge.
+///
+/// Every screen that introduces an account uses this component so the same identity markup
+/// is painted by SSR and mounted by the browser. `inline` keeps the name, chips and handle on
+/// one wrapping baseline (status headers and notification rows); the default stacks the
+/// handle under the name row (account rows and request banners).
+#[component]
+#[expect(
+    clippy::needless_pass_by_value,
+    clippy::fn_params_excessive_bools,
+    reason = "the identity variants are independent flags across status, row, notification, and request contexts"
+)]
+pub fn AccountIdentity(
+    /// The account being introduced.
+    account: Account,
+    /// The profile address the avatar, name, and handle link to.
+    #[prop(into)]
+    href: String,
+    /// Avatar box size.
+    #[prop(default = AvatarSize::Md40)]
+    size: AvatarSize,
+    /// Follows an address inside the app when the links are pressed.
+    #[prop(optional_no_strip)]
+    on_open: Option<Callback<String>>,
+    /// Draws the handle under or beside the name.
+    #[prop(default = true)]
+    show_handle: bool,
+    /// Keeps name, roles, and handle on one wrapping line.
+    #[prop(default = false)]
+    inline: bool,
+    /// Maximum badge chips shown beside the name.
+    #[prop(default = 3)]
+    role_limit: usize,
+    /// Class for each role chip.
+    #[prop(default = "badge badge-outline badge-xs gap-1")]
+    role_class: &'static str,
+    /// Draws the avatar's presence dot.
+    #[prop(default = true)]
+    online_indicator: bool,
+    /// Draws the presence badge next to the handle.
+    #[prop(default = false)]
+    online_badge: bool,
+    /// Whether the avatar is the first picture on the page.
+    #[prop(default = false)]
+    avatar_priority: bool,
+    /// Extra content in the name line, such as a pinned badge or notification verb.
+    #[prop(optional_no_strip)]
+    trailing: Option<ChildrenFn>,
+    /// Content under the identity block, such as an account row bio.
+    #[prop(optional_no_strip)]
+    children: Option<ChildrenFn>,
+) -> impl IntoView {
+    let name = crate::display_name(&account.display_name, &account.acct);
+    let emojis = account.emojis.clone();
+    let roles = account.roles.clone();
+    let handle = crate::display_handle(&account.acct);
+    let online_status = account.online_status.clone();
+    let target = StoredValue::new(href.clone());
+    let trailing = StoredValue::new(trailing);
+    let children = StoredValue::new(children);
+    let row_class = if inline {
+        "contents"
+    } else {
+        "flex min-w-0 flex-wrap items-center gap-1"
+    };
+    let content_class = if inline {
+        "flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1 text-sm"
+    } else {
+        "min-w-0 flex-1"
+    };
+    let handle_class = if inline {
+        "max-w-full truncate rounded-sm px-0.5 -mx-0.5 text-sm opacity-60 hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+    } else {
+        "block truncate text-xs opacity-60 hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+    };
+
+    view! {
+        <div class="flex min-w-0 flex-1 items-center gap-3">
+            <a
+                class="avatar relative overflow-visible rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                href=href.clone()
+                on:click=move |event| open_identity(&event, target, on_open)
+            >
+                <AccountAvatar
+                    account=account.clone()
+                    size=size
+                    online=online_indicator
+                    priority=avatar_priority
+                />
+            </a>
+            <div class=content_class>
+                <div class=row_class>
+                    <a
+                        class="max-w-full truncate rounded-sm px-0.5 -mx-0.5 font-semibold leading-tight hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                        href=href.clone()
+                        on:click=move |event| open_identity(&event, target, on_open)
+                    >
+                        <crate::EmojiText text=name emojis=emojis/>
+                    </a>
+                    {crate::components::account_roles::RoleChips(
+                        crate::components::account_roles::RoleChipsProps {
+                            roles,
+                            badges_only: true,
+                            limit: role_limit,
+                            chip_class: role_class,
+                        },
+                    )}
+                    {show_handle.then(|| view! {
+                        <a
+                            class=handle_class
+                            href=href
+                            on:click=move |event| open_identity(&event, target, on_open)
+                        >
+                            {handle}
+                        </a>
+                    })}
+                    {online_badge.then(|| view! { <OnlineBadge status=online_status/> })}
+                    {trailing.with_value(|trailing| trailing.as_ref().map(|trailing| trailing()))}
+                </div>
+                {children.with_value(|children| children.as_ref().map(|children| children()))}
+            </div>
+        </div>
+    }
+}
+
+/// Opens an identity link inside the app when a callback is present.
+fn open_identity(
+    event: &leptos::ev::MouseEvent,
+    path: StoredValue<String>,
+    on_open: Option<Callback<String>>,
+) {
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = event;
+    if let Some(on_open) = on_open {
+        #[cfg(target_arch = "wasm32")]
+        event.prevent_default();
+        on_open.run(path.get_value());
+    }
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use leptos::prelude::{Owner, RenderHtml as _};
     use nodus_client_core::model::{Account, AvatarDecoration};
 
     use super::{
-        AvatarDecorations, AvatarDecorationsProps, Picture, PictureBox, PictureProps, avatar,
-        avatar_box, avatar_still, banner_box, banner_still, remote_picture_url, still_for,
+        AccountAvatar, AccountAvatarProps, AccountIdentity, AccountIdentityProps,
+        AvatarDecorations, AvatarDecorationsProps, AvatarSize, Picture, PictureBox, PictureProps,
+        avatar, avatar_box, avatar_still, banner_box, banner_still, remote_picture_url, still_for,
     };
     use crate::components::lists::account_row::{AccountRow, AccountRowProps};
 
@@ -1075,5 +1357,57 @@ mod tests {
         });
         assert!(badge.contains("data-online-badge=\"online\""), "{badge}");
         assert!(badge.contains("Online"), "{badge}");
+    }
+
+    #[test]
+    fn account_avatar_owns_the_shared_stack_across_sizes_and_decorations() {
+        let mut acct = account();
+        acct.is_cat = true;
+        acct.online_status = Some("online".to_owned());
+        acct.avatar_decorations = sample_decorations();
+        let html = Owner::new().with(|| {
+            AccountAvatar(AccountAvatarProps {
+                account: acct.clone(),
+                size: AvatarSize::Lg64,
+                shape: None,
+                decorations: None,
+                online: true,
+                priority: true,
+                on_click: None,
+            })
+            .to_html()
+        });
+        assert!(html.contains("h-16 w-16"), "{html}");
+        assert!(html.contains("width=\"64\""), "{html}");
+        assert!(html.contains("data-cat-ears"), "{html}");
+        assert!(html.contains("data-avatar-decoration"), "{html}");
+        assert!(html.contains("data-online-status=\"online\""), "{html}");
+        assert!(html.contains("loading=\"eager\""), "{html}");
+
+        let identity = Owner::new().with(|| {
+            AccountIdentity(AccountIdentityProps {
+                account: acct,
+                href: "/@alice@example.org".to_owned(),
+                size: AvatarSize::Md40,
+                on_open: None,
+                show_handle: true,
+                inline: false,
+                role_limit: 3,
+                role_class: "badge badge-outline badge-xs gap-1",
+                online_indicator: true,
+                online_badge: false,
+                avatar_priority: false,
+                trailing: None,
+                children: None,
+            })
+            .to_html()
+        });
+        assert!(
+            identity.contains("href=\"/@alice@example.org\""),
+            "{identity}"
+        );
+        assert!(identity.contains(">Alice</a>"), "{identity}");
+        assert!(identity.contains(">@alice@example.org</a>"), "{identity}");
+        assert!(identity.contains("<picture>"), "{identity}");
     }
 }

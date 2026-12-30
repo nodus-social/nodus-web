@@ -6,7 +6,62 @@
 
 use leptos::prelude::*;
 
+use super::grid::Picture;
 use crate::icons::Icon;
+
+/// The URLs the opened viewer should start loading.
+///
+/// Every picture that is not still behind a closed reveal gate, in gallery order, with
+/// blanks, unsafe schemes and repeats dropped. The server paint has no loader; the browser
+/// starts these detached so the markup stays identical and unrevealed media is not fetched.
+#[must_use]
+pub fn preload_sources(pictures: &[Picture]) -> Vec<String> {
+    let mut sources: Vec<String> = Vec::new();
+    for picture in pictures.iter().filter(|picture| !picture.requires_reveal) {
+        let url = picture.url.trim();
+        if url.is_empty() || !crate::html::safe_url(url) || sources.iter().any(|seen| seen == url) {
+            continue;
+        }
+        sources.push(url.to_owned());
+    }
+    sources
+}
+
+/// Starts the browser's loader for every preloadable picture when the viewer opens.
+///
+/// The detached images are held until the next gallery opens: dropping one before its
+/// request settles lets the browser cancel it, and keeping them out of the document means
+/// they never take part in layout.
+#[cfg(target_arch = "wasm32")]
+fn install_preload(open: Signal<bool>, preload: Signal<Vec<String>>) {
+    let held = StoredValue::new(Vec::<web_sys::Element>::new());
+    Effect::new(move |was_open: Option<bool>| {
+        let now = open.get();
+        if now && was_open != Some(true) {
+            let urls = preload.get_untracked();
+            held.update_value(|images| {
+                for image in images.drain(..) {
+                    let _ = image.remove_attribute("src");
+                }
+                let document = web_sys::window().and_then(|window| window.document());
+                for url in urls {
+                    if let Some(image) = document
+                        .as_ref()
+                        .and_then(|document| document.create_element("img").ok())
+                    {
+                        let _ = image.set_attribute("src", &url);
+                        images.push(image);
+                    }
+                }
+            });
+        }
+        now
+    });
+}
+
+/// The server has no images to start loading; the view still calls one name in both builds.
+#[cfg(not(target_arch = "wasm32"))]
+fn install_preload(_open: Signal<bool>, _preload: Signal<Vec<String>>) {}
 
 /// One picture, filling the screen.
 #[component]
@@ -31,6 +86,9 @@ pub fn Lightbox(
     #[prop(optional_no_strip)] on_swipe_consumed: Option<Callback<()>>,
     #[prop(optional, into)] drag_offset: Option<Signal<f64>>,
     #[prop(optional, into)] dragging: Option<Signal<bool>>,
+    /// Every image URL the gallery may prefetch once open; empty when nothing is known.
+    #[prop(optional, into)]
+    preload: Option<Signal<Vec<String>>>,
 ) -> impl IntoView {
     let panel_element = NodeRef::<leptos::html::Div>::new();
     let panel_for_focus = panel_element;
@@ -40,6 +98,10 @@ pub fn Lightbox(
         open,
         Signal::derive(|| Some("nodus-lightbox-close".to_owned())),
         panel_for_focus,
+    );
+    install_preload(
+        open,
+        preload.unwrap_or_else(|| Signal::derive(Vec::<String>::new)),
     );
 
     view! {

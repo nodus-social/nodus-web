@@ -258,9 +258,10 @@ fn a_public_thread_handle_prints_exactly_one_leading_at() {
             .to_html()
         });
         assert!(
-            html.contains(&format!("{expected} · 1h")),
+            html.contains(&format!(">{expected}</a>")),
             "handle {expected} missing for {acct}: {html}"
         );
+        assert!(html.contains(">1h</a>"), "age missing for {acct}: {html}");
         assert!(!html.contains("@@"), "handle doubled for {acct}: {html}");
     }
 }

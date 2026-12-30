@@ -123,7 +123,7 @@ fn the_gallery_keeps_every_picture_and_opens_on_the_pressed_attachment() {
     items.push(attachment("fifth", MediaKind::Image, false));
 
     assert_eq!(pictures(&items).len(), 5);
-    let (all, position) = gallery_for(&items, "hidden");
+    let (all, position) = gallery_for(&items, "hidden", |_| true);
     assert_eq!(all.len(), 5, "the viewer receives pictures beyond the cap");
     assert_eq!(
         all[position].url,
@@ -133,7 +133,7 @@ fn the_gallery_keeps_every_picture_and_opens_on_the_pressed_attachment() {
     let mut mixed = images(2);
     mixed.push(attachment("video", MediaKind::Video, false));
     mixed.push(attachment("hidden-image", MediaKind::Image, false));
-    let (all, position) = gallery_for(&mixed, "video");
+    let (all, position) = gallery_for(&mixed, "video", |_| true);
     assert_eq!(all.len(), 3);
     assert_eq!(
         all[position].url,
@@ -264,6 +264,49 @@ fn a_full_gallery_paints_every_attachment_without_an_overflow_badge() {
     assert_eq!(tile_count(&html), 7, "{html}");
     assert!(!html.contains("more attachments"), "{html}");
     assert!(!html.contains("+3"), "{html}");
+}
+
+#[test]
+fn a_full_gallery_loads_every_image_eagerly_while_a_compact_grid_stays_lazy() {
+    let full = render_with_gallery(images(7), false, true, false, GalleryMode::Full);
+    assert_eq!(full.matches("loading=\"eager\"").count(), 7, "{full}");
+    assert!(!full.contains("loading=\"lazy\""), "{full}");
+
+    let compact = render(images(7), false, true, false);
+    assert_eq!(compact.matches("loading=\"lazy\"").count(), 4, "{compact}");
+    assert!(!compact.contains("loading=\"eager\""), "{compact}");
+
+    let poster = attachment("v", MediaKind::Video, false);
+    let full_poster =
+        render_with_gallery(vec![poster.clone()], false, true, false, GalleryMode::Full);
+    assert_eq!(
+        full_poster.matches("loading=\"eager\"").count(),
+        1,
+        "{full_poster}"
+    );
+    let compact_poster = render(vec![poster], false, true, false);
+    assert_eq!(
+        compact_poster.matches("loading=\"lazy\"").count(),
+        1,
+        "{compact_poster}"
+    );
+}
+
+#[test]
+fn a_gallery_marks_attachments_behind_a_closed_gate_for_deferred_preload() {
+    let safe = attachment("safe", MediaKind::Image, false);
+    let sensitive = attachment("nsfw", MediaKind::Image, true);
+    let items = vec![safe, sensitive];
+
+    let (pictures, _) = gallery_for(&items, "safe", |media| !media.sensitive);
+    assert!(!pictures[0].requires_reveal, "{pictures:?}");
+    assert!(pictures[1].requires_reveal, "{pictures:?}");
+
+    let (pictures, _) = gallery_for(&items, "safe", |_| true);
+    assert!(!pictures[1].requires_reveal, "{pictures:?}");
+
+    let (pictures, _) = gallery_for(&items, "safe", |_| false);
+    assert!(pictures.iter().all(|picture| picture.requires_reveal));
 }
 
 #[test]

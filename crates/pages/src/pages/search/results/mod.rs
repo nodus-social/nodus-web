@@ -12,7 +12,7 @@ use leptos::prelude::*;
 use nodus_client_core::model::{Account, Status, Tag};
 
 use crate::status_card::{StatusCard, StatusCardProps};
-use crate::{display_handle, display_name};
+use nodus_ui::components::lists::account_row::{AccountRow, AccountRowProps};
 
 /// Resolves a direct remote-profile query into `("@user@host", "/@user@host")`.
 ///
@@ -66,10 +66,6 @@ fn format_profile_target(user: &str, host: &str) -> Option<(String, String)> {
 
 /// Accounts, hashtags and posts that matched.
 #[component]
-#[expect(
-    clippy::too_many_lines,
-    reason = "renders the direct profile jump alongside account, hashtag and status result lists"
-)]
 pub fn Results(
     /// The search query, used to offer a direct profile jump for remote handles or URLs.
     #[prop(optional)]
@@ -139,55 +135,12 @@ pub fn Results(
             <h2 class="text-sm font-semibold opacity-70">"Accounts"</h2>
             <ul class="flex flex-col gap-2">
                 <For each=move || accounts.get() key=|account| account.id.clone() let:account>
-                    {
-                        let name = display_name(&account.display_name, &account.acct);
-                        let emojis = account.emojis.clone();
-                        let roles = account.roles.clone();
-                        let decorations_below = account.avatar_decorations.clone();
-                        let decorations_above = decorations_below.clone();
-                        let is_cat = account.is_cat;
-                        let online_status = account.online_status.clone();
-                        let handle = display_handle(&account.acct);
-                        view! {
-                    <li class="card border border-base-300 bg-base-100 shadow-sm">
-                        <a
-                            class="card-body flex-row items-center gap-3 p-3"
-                            href=nodus_ui::links::account_path(&account.acct)
-                        >
-                            <div class="avatar relative overflow-visible">
-                                <nodus_ui::picture::CatEars is_cat=is_cat/>
-                                <nodus_ui::picture::AvatarDecorations decorations=decorations_below below=true/>
-                                <div class="relative z-0 h-10 w-10 shrink-0 overflow-hidden rounded-full bg-base-300">
-                                    <nodus_ui::picture::Picture
-                                        src=nodus_ui::picture::avatar(&account.avatar)
-                                        still=nodus_ui::picture::avatar_still(&account.avatar)
-                                        blurhash=account.avatar_blurhash.clone()
-                                        width=40
-                                        height=40
-                                        class=""
-                                    />
-                                </div>
-                                <nodus_ui::picture::AvatarDecorations decorations=decorations_above below=false/>
-                                <nodus_ui::picture::OnlineIndicator status=online_status/>
-                            </div>
-                            <div class="min-w-0">
-                                <p class="flex flex-wrap items-center gap-1 text-sm font-semibold">
-                                    <crate::EmojiText text=name emojis=emojis/>
-                                    {nodus_ui::components::account_roles::RoleChips(
-                                        nodus_ui::components::account_roles::RoleChipsProps {
-                                            roles,
-                                            badges_only: true,
-                                            limit: 3,
-                                            chip_class: "badge badge-outline badge-xs gap-1",
-                                        },
-                                    )}
-                                </p>
-                                <p class="truncate text-xs opacity-60">{handle}</p>
-                            </div>
-                        </a>
-                    </li>
-                        }
-                    }
+                    {AccountRow(AccountRowProps {
+                        account,
+                        note: String::new(),
+                        on_open: None,
+                        after: None,
+                    })}
                 </For>
             </ul>
         </Show>
@@ -242,36 +195,11 @@ pub fn Results(
 /// optional: a setter for one takes the bare value, and a section that only has the option to
 /// forward it would have to invent one.
 fn read_only_card(status: Status, age: String) -> AnyView {
-    let author_path = nodus_ui::links::account_path(&status.account.acct);
-    let thread_path =
-        nodus_ui::links::status_path(&status.account.acct, &status.id, status.url.as_deref());
-
-    StatusCard(StatusCardProps {
+    StatusCard(StatusCardProps::read_only(
         status,
         age,
-        author_path,
-        thread_path,
-        on_navigate: None,
-        on_open: None,
-        on_boost: None,
-        on_favourite: None,
-        on_bookmark: None,
-        on_reply: None,
-        before_verbs: None,
-        after_verbs: None,
-        on_open_media: None,
-        on_vote: None,
-        interactive: false,
-        revealed_init: false,
-        body: None,
-        extra: None,
-        reactions: None,
-        on_react: None,
-        on_unreact: None,
-        reactions_note: None,
-        picker: None,
-        gallery: nodus_ui::media_grid::GalleryMode::Compact,
-    })
+        nodus_ui::media_grid::GalleryMode::Compact,
+    ))
     .into_any()
 }
 

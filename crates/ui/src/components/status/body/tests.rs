@@ -566,6 +566,10 @@ fn an_opened_status_body_shows_the_whole_gallery_and_keeps_the_sensitive_gate() 
     assert!(hidden.contains("Show 6 attachments"), "{hidden}");
     assert!(!hidden.contains("more attachments"), "{hidden}");
     assert!(!hidden.contains("+2"), "{hidden}");
+    assert!(
+        !hidden.contains("loading=\"eager\""),
+        "a veiled gallery must not fetch its images before reveal: {hidden}"
+    );
 
     let shown = painted_with_gallery(status, "en", true, GalleryMode::Full);
     assert_eq!(
@@ -575,6 +579,12 @@ fn an_opened_status_body_shows_the_whole_gallery_and_keeps_the_sensitive_gate() 
     );
     assert!(!shown.contains("Sensitive content"), "{shown}");
     assert!(!shown.contains("+2"), "{shown}");
+    assert_eq!(
+        shown.matches("loading=\"eager\"").count(),
+        6,
+        "an opened full gallery preloads all six images: {shown}"
+    );
+    assert!(!shown.contains("loading=\"lazy\""), "{shown}");
 }
 
 #[test]

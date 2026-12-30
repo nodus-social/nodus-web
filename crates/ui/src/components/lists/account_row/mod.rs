@@ -14,10 +14,13 @@
 //! move the name. A row with no bio has no bio line: an empty paragraph would only cost a
 //! line box, and the box it would occupy is already the handle's.
 
+use std::sync::Arc;
+
 use leptos::prelude::*;
 use nodus_client_core::model::Account;
 
-use crate::{display_handle, display_name};
+use crate::AccountIdentity;
+use crate::picture::AvatarSize;
 
 /// One account: who they are and the line under their handle.
 ///
@@ -41,106 +44,36 @@ pub fn AccountRow(
     #[prop(optional)]
     after: Option<ChildrenFn>,
 ) -> impl IntoView {
-    let name = display_name(&account.display_name, &account.acct);
-    let emojis = account.emojis.clone();
-    let roles = account.roles.clone();
-    let handle = display_handle(&account.acct);
-    let avatar = crate::picture::avatar(&account.avatar);
-    let still = crate::picture::avatar_still(&account.avatar);
-    let blurhash = account.avatar_blurhash.clone();
-    let decorations_below = account.avatar_decorations.clone();
-    let decorations_above = decorations_below.clone();
-    let is_cat = account.is_cat;
-    let online_status = account.online_status.clone();
-    let has_avatar = !avatar.is_empty();
     let href = crate::links::account_path(&account.acct);
-    // The path is read by two handlers, so it lives in a stored value: a `String` captured by
-    // value would make the first handler `FnOnce`, and a stored value is `Copy`.
-    let target = StoredValue::new(href.clone());
-
+    let emojis = account.emojis.clone();
     let links = crate::links::hosts();
     let note = crate::html::prepared_with_hosts(&note, &emojis, &links);
+    let bio: Option<ChildrenFn> = (!note.is_empty()).then(|| {
+        let note = note.clone();
+        Arc::new(move || {
+            view! {
+                <p class="nodus-status-body line-clamp-2 text-sm opacity-70" inner_html=note.clone()></p>
+            }
+            .into_any()
+        }) as ChildrenFn
+    });
 
     view! {
         <li class="card border border-base-300 bg-base-100 shadow-sm">
             <div class="card-body flex-row items-start gap-3 p-3">
-                <a
-                    class="avatar relative overflow-visible rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                    href=href.clone()
-                    on:click=move |event| open_account(&event, target, on_open)
-                >
-                    <crate::picture::CatEars is_cat=is_cat/>
-                    <crate::picture::AvatarDecorations decorations=decorations_below below=true/>
-                    // The box is drawn whether or not there is a file: the client's row
-                    // already reserves it, and a row that grows once the image lands moves
-                    // everything under it.
-                    <div class="relative z-0 h-10 w-10 shrink-0 overflow-hidden rounded-full bg-base-300">
-                        {has_avatar
-                            .then(move || {
-                                view! {
-                                    <crate::picture::Picture
-                                        src=avatar
-                                        still=still
-                                        width=40
-                                        height=40
-                                        blurhash=blurhash
-                                        class="h-10 w-10 rounded-full object-cover"
-                                    />
-                                }
-                            })}
-                    </div>
-                    <crate::picture::AvatarDecorations decorations=decorations_above below=false/>
-                    <crate::picture::OnlineIndicator status=online_status/>
-                </a>
-                <div class="min-w-0 flex-1">
-                    <div class="flex min-w-0 flex-wrap items-center gap-1">
-                        <a
-                            class="rounded-sm px-0.5 -mx-0.5 font-medium hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-                            href=href
-                            on:click=move |event| open_account(&event, target, on_open)
-                        >
-                            <crate::EmojiText text=name emojis=emojis/>
-                        </a>
-                        {crate::components::account_roles::RoleChips(
-                            crate::components::account_roles::RoleChipsProps {
-                                roles,
-                                badges_only: true,
-                                limit: 3,
-                                chip_class: "badge badge-outline badge-xs gap-1",
-                            },
-                        )}
-                    </div>
-                    <p class="truncate text-xs opacity-60">{handle}</p>
-                    {(!note.is_empty())
-                        .then(move || {
-                            view! {
-                                <p class="nodus-status-body line-clamp-2 text-sm opacity-70" inner_html=note></p>
-                            }
-                        })}
-                </div>
+                <AccountIdentity
+                    account=account
+                    href=href
+                    on_open=on_open
+                    size=AvatarSize::Md40
+                    show_handle=true
+                    inline=false
+                    role_limit=3
+                    children=bio
+                />
                 {after.map(|children| children())}
             </div>
         </li>
-    }
-}
-
-/// Opens the profile inside the app when there is a callback for it.
-///
-/// Without one the press is left alone: the `href` is the whole answer, which is what the
-/// server's paint relies on (it emits no listener at all). The non-wasm build keeps a use of
-/// `event` so the listener argument is not reported as unused on the target that has no
-/// `prevent_default`.
-fn open_account(
-    event: &leptos::ev::MouseEvent,
-    path: StoredValue<String>,
-    on_open: Option<Callback<String>>,
-) {
-    #[cfg(not(target_arch = "wasm32"))]
-    let _ = event;
-    if let Some(on_open) = on_open {
-        #[cfg(target_arch = "wasm32")]
-        event.prevent_default();
-        on_open.run(path.get_value());
     }
 }
 

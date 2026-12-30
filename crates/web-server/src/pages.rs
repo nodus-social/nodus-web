@@ -16,25 +16,13 @@ use nodus_web::shared::screens::{Screen, ScreenKind};
 use crate::mastodon::{Client, ProfilePage, StatusPage};
 use crate::{PAGE, document, runtime::StaticRuntime};
 
-/// The server's card painter: it has a status and needs the component's HTML.
+/// The server's card painter: the shared `StatusCard` tree, with no client controls.
 fn card() -> nodus_ui::components::card_renderer::CardRenderer {
     std::sync::Arc::new(
         |status: nodus_client_core::model::Status, gallery: nodus_ui::media_grid::GalleryMode| {
-            card_view_for(&status, gallery)
+            crate::rows::status_card_view(&status, None, gallery)
         },
     )
-}
-
-fn card_view_for(
-    status: &nodus_client_core::model::Status,
-    gallery: nodus_ui::media_grid::GalleryMode,
-) -> leptos::prelude::AnyView {
-    use leptos::prelude::IntoAny;
-    use leptos::tachys::html::element::InnerHtmlAttribute as _;
-
-    leptos::html::div()
-        .inner_html(crate::rows::status_card_with_gallery(status, gallery))
-        .into_any()
 }
 
 /// Renders a component tree to the string the document embeds.
@@ -2253,22 +2241,12 @@ fn discord_post_component(
 }
 
 fn public_card_with_web(
-    web_host: Option<&str>,
-    host: &str,
+    _web_host: Option<&str>,
+    _host: &str,
 ) -> nodus_ui::components::card_renderer::CardRenderer {
-    let web_host = web_host.map(str::to_owned);
-    let host = host.to_owned();
-    Arc::new(move |status, gallery| {
-        use leptos::prelude::IntoAny;
-        use leptos::tachys::html::element::InnerHtmlAttribute as _;
-
-        let hosts = nodus_ui::links::LinkHosts::new(web_host.as_deref(), Some(&host));
-        leptos::html::div()
-            .inner_html(crate::rows::status_card_public_for(
-                &status, &hosts, gallery,
-            ))
-            .into_any()
-    })
+    // The surrounding `RouteView`/paint has already provided the public link hosts for this
+    // source, so the shared card tree resolves the same addresses without a wrapper div.
+    Arc::new(|status, gallery| crate::rows::status_card_view(&status, None, gallery))
 }
 
 /// An account reached from a public post, with its public metadata fields and posts.

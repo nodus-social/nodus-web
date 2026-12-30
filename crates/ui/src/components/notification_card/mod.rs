@@ -1,8 +1,12 @@
 //! One notification: who did it, what they did, and the status it happened to.
 
+use std::sync::Arc;
+
 use leptos::prelude::*;
 
-use super::format::{describe_notification, display_name};
+use super::format::describe_notification;
+use crate::AccountIdentity;
+
 /// One notification: who, what, when, and whatever the caller renders beneath.
 ///
 /// `body` is the status the instance inlined (a card on both paints) and `extra` is the
@@ -21,19 +25,11 @@ pub fn NotificationCard(
     extra: Option<ChildrenFn>,
 ) -> impl IntoView {
     let who = notification.account.clone();
-    let heading = display_name(&who.display_name, &who.acct);
-    let heading_emojis = who.emojis.clone();
-    let roles = who.roles.clone();
-    let said = describe_notification(notification.kind);
     let profile = crate::links::account_path(&who.acct);
+    let said = describe_notification(notification.kind);
     let created_at = notification.created_at.clone();
-    let avatar = crate::picture::avatar(&who.avatar);
-    let still = crate::picture::avatar_still(&who.avatar);
-    let avatar_blurhash = who.avatar_blurhash.clone();
-    let decorations_below = who.avatar_decorations.clone();
-    let decorations_above = decorations_below.clone();
-    let is_cat = who.is_cat;
-    let online_status = who.online_status.clone();
+    let trailing: ChildrenFn =
+        Arc::new(move || view! { <span class="opacity-70">{said}</span> }.into_any());
     let body = StoredValue::new(body);
     let extra = StoredValue::new(extra);
 
@@ -41,36 +37,15 @@ pub fn NotificationCard(
         <li class="card border border-base-300 bg-base-100 shadow-sm">
             <div class="card-body gap-2 p-4">
                 <div class="flex items-center gap-2">
-                    <a class="avatar relative overflow-visible" href=profile.clone()>
-                        <crate::picture::CatEars is_cat=is_cat/>
-                        <crate::picture::AvatarDecorations decorations=decorations_below below=true/>
-                        <div class="relative z-0 h-8 w-8 shrink-0 overflow-hidden rounded-full bg-base-300">
-                            <crate::picture::Picture
-                                src=avatar
-                                still=still
-                                width=40
-                                height=40
-                                blurhash=avatar_blurhash
-                                class="h-8 w-8 object-cover"
-                            />
-                        </div>
-                        <crate::picture::AvatarDecorations decorations=decorations_above below=false/>
-                        <crate::picture::OnlineIndicator status=online_status/>
-                    </a>
-                    <div class="min-w-0 flex-1 flex flex-wrap items-center gap-x-1 text-sm">
-                        <a class="font-semibold hover:underline" href=profile>
-                            <crate::EmojiText text=heading emojis=heading_emojis/>
-                        </a>
-                        {crate::components::account_roles::RoleChips(
-                            crate::components::account_roles::RoleChipsProps {
-                                roles,
-                                badges_only: true,
-                                limit: 2,
-                                chip_class: "badge badge-outline badge-xs gap-1",
-                            },
-                        )}
-                        <span class="opacity-70">{said}</span>
-                    </div>
+                    <AccountIdentity
+                        account=who
+                        href=profile
+                        size=crate::picture::AvatarSize::Sm32
+                        inline=true
+                        show_handle=false
+                        role_limit=2
+                        trailing=Some(trailing)
+                    />
                     <time class="text-xs opacity-50" datetime=created_at>{age}</time>
                 </div>
                 {extra.with_value(|extra| extra.as_ref().map(|extra| extra()))}

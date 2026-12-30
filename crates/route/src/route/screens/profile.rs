@@ -15,6 +15,7 @@ use nodus_client_core::model::Account;
 use crate::components::CardRenderer;
 
 use super::super::Runtime;
+use super::profile_tabs::ProfileTabs;
 use super::public_account::PublicAccountScreen;
 
 /// Whether `wanted` is the account the instance answered with.
@@ -121,48 +122,28 @@ pub fn ProfileScreen(
 
     let tab_base = format!("/@{}@{}", rough_name.trim_start_matches('@'), rough_host);
     let resolving_tabs: ChildrenFn = Arc::new(move || {
-        let base = tab_base.clone();
+        let placeholder: Option<ChildrenFn> = matches!(
+            initial_tab,
+            nodus_web::shared::router::ProfileTab::Posts
+                | nodus_web::shared::router::ProfileTab::Media
+        )
+        .then(|| {
+            Arc::new(|| {
+                view! {
+                    <div
+                        class="mt-2 min-h-12 rounded-box border border-base-300 bg-base-100 p-2"
+                        aria-hidden="true"
+                    ></div>
+                }
+                .into_any()
+            }) as ChildrenFn
+        });
         view! {
-            <nav
-                class="tabs tabs-box flex flex-wrap gap-1 bg-base-200 p-1"
-                role="tablist"
-                aria-label="Profile sections"
-            >
-                {[
-                    (nodus_web::shared::router::ProfileTab::Posts, "Posts"),
-                    (nodus_web::shared::router::ProfileTab::Media, "Media"),
-                    (nodus_web::shared::router::ProfileTab::Followers, "Followers"),
-                    (nodus_web::shared::router::ProfileTab::Following, "Following"),
-                ]
-                .into_iter()
-                .map(|(which, label)| {
-                    let href = format!("{base}{}", which.suffix());
-                    let is_active = initial_tab == which;
-                    view! {
-                        <a
-                            href=href
-                            role="tab"
-                            class="tab min-h-10 rounded-lg px-3 text-sm font-medium transition-colors"
-                            class:tab-active=is_active
-                            aria-selected=is_active.to_string()
-                        >
-                            {label}
-                        </a>
-                    }
-                })
-                .collect_view()}
-            </nav>
-            {matches!(
-                initial_tab,
-                nodus_web::shared::router::ProfileTab::Posts
-                    | nodus_web::shared::router::ProfileTab::Media
-            )
-            .then(|| view! {
-                <div
-                    class="mt-2 min-h-12 rounded-box border border-base-300 bg-base-100 p-2"
-                    aria-hidden="true"
-                ></div>
-            })}
+            <ProfileTabs
+                tab=Signal::stored(initial_tab)
+                base_href=Signal::stored(tab_base.clone())
+                below=placeholder
+            />
         }
         .into_any()
     });

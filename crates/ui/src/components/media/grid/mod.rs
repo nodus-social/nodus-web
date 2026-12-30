@@ -46,6 +46,11 @@ pub struct Picture {
     pub url: String,
     /// The author's description, used as the caption and the alt text.
     pub alt: String,
+    /// Whether a closed sensitive-media gate still hides this picture.
+    ///
+    /// A viewer must not preload such a picture before the reader reveals it, so opening a
+    /// gallery on a safe attachment never fetches a veiled one ahead of consent.
+    pub requires_reveal: bool,
 }
 
 /// One image URL routed through the same-origin proxy when it lives on another host.
@@ -158,12 +163,22 @@ pub(super) fn direct_fallback(current: &str, media: &MediaAttachment) -> Option<
 /// The pictures of one status, in order, which is the order a gallery opens in.
 #[must_use]
 pub fn pictures(items: &[MediaAttachment]) -> Vec<Picture> {
+    pictures_with_reveal(items, |media| !media.sensitive)
+}
+
+/// The pictures of one status, with `unveiled` deciding which attachments the reader can
+/// already see.
+fn pictures_with_reveal(
+    items: &[MediaAttachment],
+    unveiled: impl Fn(&MediaAttachment) -> bool,
+) -> Vec<Picture> {
     items
         .iter()
         .filter(|media| media.kind == MediaKind::Image)
         .map(|media| Picture {
             url: full_image_source(media),
             alt: media.description.clone().unwrap_or_default(),
+            requires_reveal: !unveiled(media),
         })
         .collect()
 }
@@ -172,9 +187,14 @@ pub fn pictures(items: &[MediaAttachment]) -> Vec<Picture> {
 ///
 /// A non-image tile counts the images before it, so pressing a video's `+N` overlay opens
 /// the first picture that would otherwise have been hidden behind the overlay (or the
-/// nearest one when there is none).
-fn gallery_for(items: &[MediaAttachment], media_id: &str) -> (Vec<Picture>, usize) {
-    let all = pictures(items);
+/// nearest one when there is none). `unveiled` resolves each attachment's reveal gate so
+/// the viewer knows which pictures it may preload.
+fn gallery_for(
+    items: &[MediaAttachment],
+    media_id: &str,
+    unveiled: impl Fn(&MediaAttachment) -> bool,
+) -> (Vec<Picture>, usize) {
+    let all = pictures_with_reveal(items, unveiled);
     let position = items
         .iter()
         .position(|media| media.id == media_id)
@@ -184,7 +204,8 @@ fn gallery_for(items: &[MediaAttachment], media_id: &str) -> (Vec<Picture>, usiz
                 .filter(|media| media.kind == MediaKind::Image)
                 .count()
         });
-    (all.clone(), position.min(all.len().saturating_sub(1)))
+    let last = all.len().saturating_sub(1);
+    (all, position.min(last))
 }
 
 /// The height a tile reserves, as an inline style, so a hidden and a revealed picture

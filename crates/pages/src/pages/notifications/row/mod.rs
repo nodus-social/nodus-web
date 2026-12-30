@@ -84,35 +84,11 @@ pub fn NotificationRow(
 /// its setter takes the bare callback, and a row that only has the option to forward would
 /// have to invent one.
 fn shared_card(status: Status, age: String, on_open: Option<Callback<String>>) -> AnyView {
-    let author_path = nodus_ui::links::account_path(&status.account.acct);
-    let thread_path =
-        nodus_ui::links::status_path(&status.account.acct, &status.id, status.url.as_deref());
-
-    StatusCard(StatusCardProps {
+    StatusCard(StatusCardProps::read_only_with_open(
         status,
         age,
-        author_path,
-        thread_path,
-        on_navigate: None,
+        nodus_ui::media_grid::GalleryMode::Compact,
         on_open,
-        on_boost: None,
-        on_favourite: None,
-        on_bookmark: None,
-        on_reply: None,
-        before_verbs: None,
-        after_verbs: None,
-        on_open_media: None,
-        on_vote: None,
-        interactive: false,
-        revealed_init: false,
-        body: None,
-        extra: None,
-        reactions: None,
-        on_react: None,
-        on_unreact: None,
-        reactions_note: None,
-        picker: None,
-        gallery: nodus_ui::media_grid::GalleryMode::Compact,
-    })
+    ))
     .into_any()
 }

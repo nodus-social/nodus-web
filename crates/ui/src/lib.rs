@@ -31,8 +31,9 @@ pub use session_style::*;
 
 pub use capabilities::{Capabilities, Feature, Surface, UnsupportedSurface};
 pub use picture::{
-    AvatarDecorations, AvatarDecorationsProps, CatEars, CatEarsProps, OnlineBadge,
-    OnlineBadgeProps, OnlineIndicator, OnlineIndicatorProps,
+    AccountAvatar, AccountAvatarProps, AccountIdentity, AccountIdentityProps, AvatarDecorations,
+    AvatarDecorationsProps, AvatarFace, AvatarFaceProps, AvatarSize, CatEars, CatEarsProps,
+    OnlineBadge, OnlineBadgeProps, OnlineIndicator, OnlineIndicatorProps,
 };
 
 pub use components::account_roles::{RoleChips, validated_hex_color};

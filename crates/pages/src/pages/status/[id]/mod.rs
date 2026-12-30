@@ -18,7 +18,7 @@ use nodus_client_core::model::Status;
 use crate::Screen;
 use crate::components::CardRenderer;
 use crate::media_grid::GalleryMode;
-use crate::status_card::StatusCard;
+use crate::status_card::{StatusCard, StatusCardProps};
 
 pub mod public;
 
@@ -46,23 +46,9 @@ fn painted_row(
         })
         .to_owned();
     let age = age_of.map_or_else(String::new, |age_of| age_of.run(created_at));
-    // A path is a string on both paints, so the addresses are built here rather than read
-    // from a router: the server's anchors are already working links.
-    let inner = status.reblog.as_deref().unwrap_or(&status);
-    let author_path = nodus_ui::links::account_path(&inner.account.acct);
-    let thread_path =
-        nodus_ui::links::status_path(&inner.account.acct, &inner.id, inner.url.as_deref());
-    view! {
-        <StatusCard
-            status=status
-            age=age
-            author_path=author_path
-            thread_path=thread_path
-            interactive=false
-            gallery=GalleryMode::Full
-        />
-    }
-    .into_any()
+    // A path is a string on both paints, so the addresses are built by the shared card
+    // helper rather than read from a router: the server's anchors are already links.
+    StatusCard(StatusCardProps::read_only(status, age, GalleryMode::Full)).into_any()
 }
 
 /// One thread, from its oldest ancestor to the composer at the foot.

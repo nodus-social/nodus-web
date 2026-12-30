@@ -3,7 +3,7 @@
 use leptos::prelude::*;
 
 use crate::session_style::{
-    LibraryPicture, ModuleKind, ModuleRail, NavLayout, PlacedModule, SessionStyle, StyleEditor,
+    ModuleKind, ModuleRail, NavLayout, PlacedModule, SessionStyle, StyleEditor,
 };
 
 fn editor(active: bool) -> StyleEditor {
@@ -41,24 +41,6 @@ fn module_tray(active: bool) -> String {
     })
 }
 
-fn media_tray(active: bool) -> String {
-    Owner::new().with(|| {
-        view! {
-            <super::MediaTray
-                pictures=Signal::stored(vec![LibraryPicture {
-                    id: String::from("1"),
-                    media_url: None,
-                    name: String::from("cat.png"),
-                    thumbnail: String::from("blob:cat"),
-                }])
-                status=Signal::stored(None::<String>)
-                editor=Some(editor(active))
-            />
-        }
-        .to_html()
-    })
-}
-
 #[test]
 fn a_rail_card_is_draggable_only_while_editing() {
     let reading = sidebar_module(false);
@@ -78,14 +60,5 @@ fn the_module_tray_is_inert_without_an_active_editor() {
     );
 
     let editing = module_tray(true);
-    assert!(editing.contains("draggable=\"true\""), "{editing}");
-}
-
-#[test]
-fn media_tray_pictures_are_draggable_only_while_editing() {
-    let reading = media_tray(false);
-    assert!(!reading.contains("draggable=\"true\""), "{reading}");
-
-    let editing = media_tray(true);
     assert!(editing.contains("draggable=\"true\""), "{editing}");
 }

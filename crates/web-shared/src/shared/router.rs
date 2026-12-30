@@ -458,8 +458,6 @@ impl Route {
             "/compose" => Self::Compose,
             "/mutes" => Self::Mutes,
             "/blocks" => Self::Blocks,
-            // The cloud drive is retired; an old bookmark opens the media library.
-            "/drive" => Self::Settings("media".to_owned()),
             "/admin" => Self::Admin(ADMIN_DEFAULT.to_owned()),
             "/moderation" => Self::Moderation(MODERATION_DEFAULT.to_owned()),
             "/settings" => Self::Settings(SECTION_DEFAULT.to_owned()),
@@ -805,18 +803,12 @@ mod tests {
     }
 
     #[test]
-    fn the_retired_drive_address_opens_the_media_library() {
-        assert_eq!(
-            Route::from_path("/drive"),
-            Route::Settings("media".to_owned())
-        );
-        assert_eq!(
-            Route::from_path("/drive/"),
-            Route::Settings("media".to_owned())
-        );
+    fn the_retired_drive_address_lands_on_home() {
+        assert_eq!(Route::from_path("/drive"), Route::Home);
+        assert_eq!(Route::from_path("/drive/"), Route::Home);
         let (route, url) = Route::parse_href("/drive");
-        assert_eq!(route, Route::Settings("media".to_owned()));
-        assert_eq!(url, format!("{}/settings/media", super::BASE));
+        assert_eq!(route, Route::Home);
+        assert_eq!(url, format!("{}/home", super::BASE));
     }
 
     #[test]

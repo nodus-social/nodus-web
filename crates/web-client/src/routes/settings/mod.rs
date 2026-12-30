@@ -11,7 +11,6 @@ use crate::state::bridge::{revision, with_sdk};
 
 mod accounts;
 mod export;
-mod media;
 mod migration;
 mod people;
 mod preferences;
@@ -40,7 +39,6 @@ use clock::ClockCard;
 use export::ExportCard;
 use filters::FiltersCard;
 use instance::InstanceCard;
-use media::MediaLibraryScreen;
 use migration::MigrationCard;
 use moderation::ModerationLinks;
 use people::{SettingsPeople, Which};
@@ -147,10 +145,6 @@ pub fn SettingsBody(section: SettingsSection) -> impl IntoView {
 
             <Show when=move || section == SettingsSection::Export>
                 <ExportCard/>
-            </Show>
-
-            <Show when=move || section == SettingsSection::Media>
-                <MediaLibraryScreen/>
             </Show>
 
             <Show when=move || section == SettingsSection::Instance>

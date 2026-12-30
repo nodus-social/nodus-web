@@ -15,7 +15,6 @@ pub mod form;
 pub mod instance;
 pub mod instance_card;
 pub mod lists;
-pub mod media;
 pub mod migration;
 pub mod nav;
 pub mod notifications;

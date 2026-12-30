@@ -45,6 +45,5 @@ cargo test -p nodus-ui
 ```
 
 Known pre-existing unrelated test failures:
-- `nodus-pages`: 4 `SettingsSection::Media` tests in `pages::settings::nav::tests`
 - `nodus-route`: `route::screens::settings::tests::appearance_gates_the_layout_editor_on_the_extension_surface`
 - `nodus-web-server`: `document::tests::a_hydrated_card_carries_the_client_controls`, `pages::painting::the_appearance_page_links_to_the_layout_editor_only_where_nodus_is_served`
