@@ -21,6 +21,7 @@ pub(crate) fn App() -> impl IntoView {
     // Refreshes arrive on the SDK's own schedule; the views only render them.
     // Keeps the address bar and the back button in step with the rail.
     router::install();
+    crate::state::bridge::social::install_presence_heartbeat();
 
     let route = router::route();
     // The server paints the title for the page it thinks it is serving, which — for any
@@ -67,6 +68,15 @@ pub(crate) fn App() -> impl IntoView {
     Effect::new(move |_| {
         if identity.get().is_some() {
             crate::state::bridge::notifications::ensure_loaded();
+        }
+    });
+
+    // Presence is per active account and per live instance connection: an initial ping
+    // at boot may run before the stored session resolves, so send one as soon as the
+    // identity and protocol are known instead of waiting for the first two-minute tick.
+    Effect::new(move |_| {
+        if identity.get().is_some() && extensions.get() {
+            leptos::task::spawn_local(crate::state::bridge::social::ping_presence());
         }
     });
 
