@@ -1506,12 +1506,7 @@ pub async fn image(Query(query): Query<ImageQuery>, headers: HeaderMap) -> Respo
             return StatusCode::BAD_GATEWAY.into_response();
         }
     };
-    let response = match client
-        .get(target)
-        .header(header::ACCEPT, "image/*,*/*;q=0.8")
-        .send()
-        .await
-    {
+    let response = match fetch_image_response(&client, &target).await {
         Ok(response) => response,
         Err(error) => {
             let message = error_detail(&error);
@@ -1555,6 +1550,58 @@ pub async fn image(Query(query): Query<ImageQuery>, headers: HeaderMap) -> Respo
         body,
     )
         .into_response()
+}
+
+/// How long to wait before retrying a throttled or failed image fetch.
+fn image_retry_delay(headers: &HeaderMap, attempt: u8) -> std::time::Duration {
+    headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .map_or_else(
+            || std::time::Duration::from_millis(250 * u64::from(attempt + 1)),
+            |seconds| std::time::Duration::from_secs(seconds.min(2)),
+        )
+}
+
+/// Fetches an upstream image, retrying transient rate limits, server errors and connection
+/// failures a couple of times. Misskey's media CDN intermittently answers `429` for a
+/// moment; turning that into a permanent `502` breaks every preview on a timeline.
+async fn fetch_image_response(
+    client: &reqwest::Client,
+    target: &reqwest::Url,
+) -> Result<reqwest::Response, reqwest::Error> {
+    const ATTEMPTS: u8 = 3;
+    let mut attempt = 0;
+    loop {
+        let result = client
+            .get(target.clone())
+            .header(header::ACCEPT, "image/*,*/*;q=0.8")
+            .send()
+            .await;
+        match result {
+            Ok(response) => {
+                let retryable = response.status() == StatusCode::TOO_MANY_REQUESTS
+                    || response.status().is_server_error();
+                if !retryable || attempt + 1 >= ATTEMPTS {
+                    return Ok(response);
+                }
+                let delay = image_retry_delay(response.headers(), attempt);
+                drop(response);
+                tokio::time::sleep(delay).await;
+                attempt += 1;
+            }
+            Err(error) if (error.is_timeout() || error.is_connect()) && attempt + 1 < ATTEMPTS => {
+                tokio::time::sleep(std::time::Duration::from_millis(
+                    250 * u64::from(attempt + 1),
+                ))
+                .await;
+                attempt += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// Sniffs raster image magic bytes when an upstream CDN (such as Misskey's `.apng` emoji
