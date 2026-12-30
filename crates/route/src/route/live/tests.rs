@@ -173,6 +173,15 @@ fn an_empty_pending_page_keeps_the_cursor_that_asked_for_it() {
 }
 
 #[test]
+fn a_non_empty_pending_page_without_a_next_cursor_keeps_the_previous_cursor() {
+    assert_eq!(
+        cursor_after_page(Some("10".to_owned()), None, false, true),
+        Some("10".to_owned()),
+        "pending backfill with rows must still resume instead of ending"
+    );
+}
+
+#[test]
 fn a_live_reply_joins_its_parent_in_the_thread() {
     let mut focal = Some(status("10", "1", None));
     let mut ancestors = Vec::new();

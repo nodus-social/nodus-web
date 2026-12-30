@@ -114,15 +114,24 @@ pub fn AccountScreen(
                 }) => super::post_controls::ProfilePostsView::project(
                     items, total, cursor, query, true,
                 ),
-                // While the server-backed filtered page is in flight, the timeline
-                // snapshot (which an SSR media paint already fetched with only_media)
-                // keeps the list populated instead of flashing empty.
+                // While a server-backed filtered page is in flight, keep the SSR media
+                // snapshot for the default Media-only paint. Non-newest orders wait for
+                // the server rather than locally re-sorting/mixing an unscored snapshot.
+                _ if query.sort == super::post_controls::PostSort::Newest => {
+                    super::post_controls::ProfilePostsView::project(
+                        statuses.get(),
+                        total,
+                        None,
+                        query,
+                        false,
+                    )
+                }
                 _ => super::post_controls::ProfilePostsView::project(
-                    statuses.get(),
+                    Vec::new(),
                     total,
                     None,
                     query,
-                    false,
+                    true,
                 ),
             }
         } else {
@@ -277,10 +286,7 @@ pub fn AccountScreen(
     });
 
     let refresh_posts = Callback::new(move |()| {
-        if !pending.get_untracked()
-            || poll_stopped.get_untracked()
-            || !statuses.with_untracked(Vec::is_empty)
-        {
+        if !pending.get_untracked() || poll_stopped.get_untracked() {
             return;
         }
         if posts_pending.get_untracked() {
@@ -319,10 +325,7 @@ pub fn AccountScreen(
             delay_ms,
             Callback::new(move |()| {
                 alive.if_alive(|| {
-                    if pending.get_untracked()
-                        && !poll_stopped.get_untracked()
-                        && statuses.with_untracked(Vec::is_empty)
-                    {
+                    if pending.get_untracked() && !poll_stopped.get_untracked() {
                         refresh_posts.run(());
                     }
                 });
@@ -576,9 +579,21 @@ pub fn AccountScreen(
                 />
             </Show>
             <Show when=move || error.get().is_some()>
-                <crate::Note class="text-error text-xs">
-                    {move || nodus_ui::capabilities::explain(error.get())}
-                </crate::Note>
+                <div class="flex items-center gap-2">
+                    <crate::Note class="text-error text-xs">
+                        {move || nodus_ui::capabilities::explain(error.get())}
+                    </crate::Note>
+                    <button
+                        class="btn btn-ghost btn-xs"
+                        on:click=move |_| {
+                            error.set(None);
+                            let after = cursor.get_untracked();
+                            load_active_posts.run(after);
+                        }
+                    >
+                        "Retry"
+                    </button>
+                </div>
             </Show>
         }
         .into_any()

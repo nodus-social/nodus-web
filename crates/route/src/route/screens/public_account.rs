@@ -115,6 +115,8 @@ pub fn PublicAccountScreen(
     let filtered_query = RwSignal::new(initial_query);
     let filtered_loading = RwSignal::new(false);
     let filtered_seq = RwSignal::new(0_u64);
+    let filtered_blocked = RwSignal::new(false);
+    let older_blocked = RwSignal::new(false);
     let link_id = id.clone();
     let placeholder_id = id.clone();
     let placeholder_host = host.clone();
@@ -249,7 +251,6 @@ pub fn PublicAccountScreen(
         if !pending.get_untracked()
             || poll_stopped.get_untracked()
             || statuses_error.get_untracked().is_some()
-            || !statuses.with_untracked(Vec::is_empty)
         {
             return;
         }
@@ -315,7 +316,6 @@ pub fn PublicAccountScreen(
                     if pending.get_untracked()
                         && !poll_stopped.get_untracked()
                         && statuses_error.get_untracked().is_none()
-                        && statuses.with_untracked(Vec::is_empty)
                     {
                         refresh_statuses.run(());
                     }
@@ -341,15 +341,21 @@ pub fn PublicAccountScreen(
             filtered_seq.set(seq);
             filtered_loading.set(true);
             error.set(None);
+            let requested = after.clone();
             let done = Callback::new(
-                move |result: Result<(Vec<Status>, Option<String>), String>| {
+                move |result: Result<
+                    (Vec<Status>, nodus_web::shared::pagination::PageMeta),
+                    String,
+                >| {
                     alive.if_alive(|| {
                         if filtered_seq.get_untracked() != seq {
                             return;
                         }
                         filtered_loading.set(false);
                         match result {
-                            Ok((items, next)) => {
+                            Ok((items, meta)) => {
+                                let empty = items.is_empty();
+                                let pending = meta.backfill_pending;
                                 if reset {
                                     filtered_statuses.set(items);
                                 } else {
@@ -357,13 +363,23 @@ pub fn PublicAccountScreen(
                                         live::append_unique_statuses(held, items);
                                     });
                                 }
+                                let next = if reset {
+                                    meta.next
+                                } else {
+                                    live::cursor_after_page(
+                                        requested.clone(),
+                                        meta.next,
+                                        empty,
+                                        pending,
+                                    )
+                                };
                                 filtered_cursor.set(next);
+                                filtered_blocked.set(empty && pending);
+                                error.set(None);
                             }
                             Err(message) => {
-                                if reset {
-                                    filtered_statuses.set(Vec::new());
-                                }
-                                filtered_cursor.set(None);
+                                // Keep the rows and cursor already held so a retry resumes
+                                // instead of turning a transient error into the end of the list.
                                 error.set(Some(message));
                             }
                         }
@@ -390,6 +406,7 @@ pub fn PublicAccountScreen(
             filtered_query.set(query);
             filtered_statuses.set(Vec::new());
             filtered_cursor.set(None);
+            filtered_blocked.set(false);
         }
         load_filtered_statuses.run((query, None, true));
     });
@@ -437,19 +454,26 @@ pub fn PublicAccountScreen(
         };
         older_pending.set(true);
         error.set(None);
-        let done = Callback::new(move |result: Result<Vec<Status>, String>| {
-            alive.if_alive(|| {
-                older_pending.set(false);
-                match result {
-                    Ok(older) => {
-                        statuses.update(|held| {
-                            live::merge_newest_statuses(held, older);
-                        });
+        let done = Callback::new(
+            move |result: Result<
+                (Vec<Status>, nodus_web::shared::pagination::PageMeta),
+                String,
+            >| {
+                alive.if_alive(|| {
+                    older_pending.set(false);
+                    match result {
+                        Ok((older, meta)) => {
+                            older_blocked.set(older.is_empty() && meta.backfill_pending);
+                            statuses.update(|held| {
+                                live::merge_newest_statuses(held, older);
+                            });
+                            error.set(None);
+                        }
+                        Err(message) => error.set(Some(message)),
                     }
-                    Err(message) => error.set(Some(message)),
-                }
-            });
-        });
+                });
+            },
+        );
         runtime.get_value().load_public_account_statuses_before(
             older_host.clone(),
             older_id.clone(),
@@ -460,11 +484,17 @@ pub fn PublicAccountScreen(
     let next = scroll::cursor_cell(older_cursor);
     let auto_more = runtime.get_value().infinite_more(
         Signal::derive(move || {
+            let blocked = if post_query.get().is_default() {
+                older_blocked.get()
+            } else {
+                filtered_blocked.get()
+            };
             shows_posts(tab.get())
                 && (statuses_loaded.get() || !post_query.get().is_default())
                 && older_cursor.get().is_some()
                 && !older_pending.get()
                 && !filtered_loading.get()
+                && !blocked
                 && error.get().is_none()
         }),
         scroll::ask(alive, &next, load_older),
@@ -632,15 +662,43 @@ pub fn PublicAccountScreen(
                                     || filtered_loading.get()
                                     || older_cursor.get().is_none()
                             }
-                            on:click=move |_| load_older.run(older_cursor.get_untracked())
+                            on:click=move |_| {
+                                older_blocked.set(false);
+                                filtered_blocked.set(false);
+                                load_older.run(older_cursor.get_untracked());
+                            }
                         >
                             "Load older posts"
                         </button>
                         {sentinel.clone().map(|more| more())}
                         <Show when=move || error.get().is_some()>
-                            <crate::Note class="text-error text-xs">
-                                {move || nodus_ui::capabilities::explain(error.get())}
-                            </crate::Note>
+                            <div class="flex items-center gap-2">
+                                <crate::Note class="text-error text-xs">
+                                    {move || nodus_ui::capabilities::explain(error.get())}
+                                </crate::Note>
+                                <button
+                                    class="btn btn-ghost btn-xs"
+                                    on:click=move |_| {
+                                        error.set(None);
+                                        if post_query.get_untracked().is_default() {
+                                            older_blocked.set(false);
+                                            load_older.run(older_cursor.get_untracked());
+                                        } else {
+                                            filtered_blocked.set(false);
+                                            let query = post_query.get_untracked();
+                                            let reset = filtered_statuses.with_untracked(Vec::is_empty);
+                                            let after = if reset {
+                                                None
+                                            } else {
+                                                filtered_cursor.get_untracked()
+                                            };
+                                            load_filtered_statuses.run((query, after, reset));
+                                        }
+                                    }
+                                >
+                                    "Retry"
+                                </button>
+                            </div>
                         </Show>
                     }
                     .into_any()

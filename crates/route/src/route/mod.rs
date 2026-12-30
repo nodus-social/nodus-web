@@ -410,17 +410,13 @@ pub trait Runtime: Send + Sync + 'static {
     }
 
     /// Loads a filtered/sorted page of a public account's posts (anonymous or cross-host).
-    #[expect(
-        clippy::type_complexity,
-        reason = "trait method carries the paged (items, next_cursor) Callback signature"
-    )]
     fn load_public_account_statuses_query(
         &self,
         host: String,
         id: String,
         query: ProfilePostQuery,
         after: Option<String>,
-        done: Callback<Result<(Vec<Status>, Option<String>), String>>,
+        done: Callback<Result<(Vec<Status>, PageMeta), String>>,
     ) {
         let _ = (host, id, query, after, done);
     }
@@ -448,7 +444,7 @@ pub trait Runtime: Send + Sync + 'static {
         host: String,
         id: String,
         max_id: String,
-        done: Callback<Result<Vec<Status>, String>>,
+        done: Callback<Result<(Vec<Status>, PageMeta), String>>,
     ) {
         let _ = (host, id, max_id, done);
     }

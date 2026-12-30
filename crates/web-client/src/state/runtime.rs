@@ -660,7 +660,7 @@ impl Runtime for ClientRuntime {
         id: String,
         query: ProfilePostQuery,
         after: Option<String>,
-        done: Callback<Result<(Vec<Status>, Option<String>), String>>,
+        done: Callback<Result<(Vec<Status>, PageMeta), String>>,
     ) {
         spawn_local(async move {
             let result =
@@ -670,7 +670,7 @@ impl Runtime for ClientRuntime {
                         for s in &statuses {
                             cache_public_status(&host, s);
                         }
-                        (statuses, meta.next)
+                        (statuses, meta)
                     })
                     .map_err(|failure| failure.message());
             done.try_run(result);
@@ -711,7 +711,7 @@ impl Runtime for ClientRuntime {
         host: String,
         id: String,
         max_id: String,
-        done: Callback<Result<Vec<Status>, String>>,
+        done: Callback<Result<(Vec<Status>, PageMeta), String>>,
     ) {
         let key = (host.clone(), id.clone());
         spawn_local(async move {
@@ -748,7 +748,6 @@ impl Runtime for ClientRuntime {
                     revision().update(|n| *n += 1);
                 }
             }
-            let result = result.map(|(statuses, _)| statuses);
             done.try_run(result);
         });
     }

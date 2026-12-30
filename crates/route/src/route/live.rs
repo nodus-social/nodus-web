@@ -88,10 +88,14 @@ pub fn prepend_older_statuses(existing: &mut Vec<Status>, older: Vec<Status>) ->
 pub fn cursor_after_page(
     previous: Option<String>,
     next: Option<String>,
-    empty: bool,
+    _empty: bool,
     pending: bool,
 ) -> Option<String> {
-    if empty && pending { previous } else { next }
+    if pending && next.is_none() {
+        previous
+    } else {
+        next
+    }
 }
 
 /// Whether a live update names the account whose profile is open.
@@ -148,15 +152,21 @@ pub fn apply_thread_update(
 }
 
 /// Maximum number of automatic backfill poll attempts before stopping.
-pub const MAX_BACKFILL_POLL_ATTEMPTS: u32 = 5;
+///
+/// Large enough to keep a multi-thousand-post backfill resuming in the background while
+/// the reader scrolls, instead of ending the poll after a few seconds.
+pub const MAX_BACKFILL_POLL_ATTEMPTS: u32 = 60;
 
 /// Delay in milliseconds for backfill poll `attempt` (0-indexed).
 ///
-/// Uses capped exponential backoff (`1500ms`, `3000ms`, `6000ms`, `10000ms`, `10000ms`)
-/// and returns `None` once items have arrived or `MAX_BACKFILL_POLL_ATTEMPTS` is reached.
+/// Uses capped exponential backoff (`1500ms`, `3000ms`, `6000ms`, `10000ms`) and keeps
+/// polling while the server reports pending work even after items have arrived. Returns
+/// `None` once `MAX_BACKFILL_POLL_ATTEMPTS` is reached. The `has_items` parameter is kept
+/// for source compatibility; pending work with rows still needs polling so a saved cursor
+/// can resume.
 #[must_use]
-pub fn next_backfill_poll_ms(attempt: u32, has_items: bool) -> Option<u32> {
-    if has_items || attempt >= MAX_BACKFILL_POLL_ATTEMPTS {
+pub fn next_backfill_poll_ms(attempt: u32, _has_items: bool) -> Option<u32> {
+    if attempt >= MAX_BACKFILL_POLL_ATTEMPTS {
         return None;
     }
     Some(match attempt {

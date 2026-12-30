@@ -782,7 +782,11 @@ fn backfill_poll_uses_capped_exponential_backoff_and_stops_when_items_arrive_or_
     );
     assert_eq!(next_backfill_poll_ms(99, false), None);
 
-    // Stops immediately as soon as any item is already present.
-    assert_eq!(next_backfill_poll_ms(0, true), None);
-    assert_eq!(next_backfill_poll_ms(1, true), None);
+    // Pending work keeps polling even after items have arrived, so saved cursors resume.
+    assert_eq!(next_backfill_poll_ms(0, true), Some(1_500));
+    assert_eq!(next_backfill_poll_ms(1, true), Some(3_000));
+    assert_eq!(
+        next_backfill_poll_ms(MAX_BACKFILL_POLL_ATTEMPTS, true),
+        None
+    );
 }

@@ -146,13 +146,7 @@ pub async fn account_statuses_page(
             &page_params(cursor),
         )
         .map_err(|error| error.to_string())?;
-    let (statuses, meta) = match fetch::<Vec<Status>>(&url, &token).await {
-        Ok(answer) => answer,
-        Err(error) => {
-            remember_account_pending(account_id, false);
-            return Err(error);
-        }
-    };
+    let (statuses, meta) = fetch::<Vec<Status>>(&url, &token).await?;
     remember_account_pending(account_id, meta.backfill_pending);
     Ok((statuses, meta))
 }
