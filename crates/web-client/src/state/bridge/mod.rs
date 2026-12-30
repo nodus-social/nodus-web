@@ -25,7 +25,7 @@ use std::rc::Rc;
 use leptos::prelude::*;
 use nodus_client_sdk::instance_api::Instance;
 use nodus_client_sdk::state::Session;
-use nodus_client_sdk::{Command, Sdk, Subscription, SystemClock};
+use nodus_client_sdk::{Command, Sdk, Subscription, SystemClock, Timeline};
 use nodus_protocol::BrowserInstance;
 use nodus_web::shared::account_state::{AccountKey, AccountMeta, AccountRegistry};
 use url::Url;
@@ -736,18 +736,47 @@ fn is_browser_online() -> bool {
     web_sys::window().is_none_or(|window| window.navigator().on_line())
 }
 
+thread_local! {
+    /// The SDK whose home cache warm-up is already queued or running.
+    ///
+    /// `register_account` can run more than once for the same live SDK during a boot, so
+    /// coalescing keeps one async warm-up per SDK. Cleared when the task finishes or the
+    /// SDK is replaced.
+    static WARMING: RefCell<Option<Rc<WebSdk>>> = const { RefCell::new(None) };
+}
+
 fn warm_session_cache(host: String, sdk: Rc<WebSdk>) {
+    if WARMING.with_borrow(|active| {
+        active
+            .as_ref()
+            .is_some_and(|warming| Rc::ptr_eq(warming, &sdk))
+    }) {
+        return;
+    }
+    WARMING.with_borrow_mut(|slot| *slot = Some(Rc::clone(&sdk)));
     wasm_bindgen_futures::spawn_local(async move {
-        if !is_current_sdk(&sdk) {
-            return;
+        if is_current_sdk(&sdk) {
+            // The SSR island was already adopted into Home; a cached copy from an older
+            // session would overwrite it (and its fresher avatars). The SDK's restore has
+            // the same guard for every caller.
+            if !timeline::held(Timeline::Home, None) {
+                sdk.restore_home_timeline(&host).await;
+            }
+            let _ = sdk.restore_send_queue().await;
+            let online = is_browser_online();
+            sdk.set_send_queue_paused(!online);
+            if online && is_current_sdk(&sdk) {
+                let _ = sdk.flush_send_queue().await;
+            }
         }
-        sdk.restore_home_timeline(&host).await;
-        let _ = sdk.restore_send_queue().await;
-        let online = is_browser_online();
-        sdk.set_send_queue_paused(!online);
-        if online && is_current_sdk(&sdk) {
-            let _ = sdk.flush_send_queue().await;
-        }
+        WARMING.with_borrow_mut(|slot| {
+            if slot
+                .as_ref()
+                .is_some_and(|warming| Rc::ptr_eq(warming, &sdk))
+            {
+                *slot = None;
+            }
+        });
     });
 }
 
@@ -1074,6 +1103,7 @@ mod tests {
         INSTANCE.with_borrow_mut(|slot| *slot = None);
         REGISTRY.with_borrow_mut(|slot| *slot = AccountRegistry::new());
         SUBSCRIPTIONS.with_borrow_mut(Vec::clear);
+        WARMING.with_borrow_mut(|slot| *slot = None);
         EXTENSIONS.with_borrow_mut(|known| *known = None);
         FEATURES.with_borrow_mut(|held| *held = None);
         install_reactive_root();

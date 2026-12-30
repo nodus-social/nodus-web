@@ -199,6 +199,12 @@ pub trait Runtime: Send + Sync + 'static {
         done: Callback<Result<(), String>>,
     );
 
+    /// Refreshes a held timeline in the background when its copy is stale.
+    ///
+    /// Called once on mount for a held page. A fresh page (such as the server paint just
+    /// adopted) is a no-op, so this never turns the first frame into a fetch or a spinner.
+    fn revalidate_timeline(&self, _kind: &TimelineKind) {}
+
     /// One stored page, if the platform can answer it now.
     fn page(&self, _kind: &PageKind) -> Option<PageEntry> {
         None
@@ -1042,14 +1048,21 @@ pub(crate) fn TimelineScreen(
 
     {
         let start = start.clone();
+        let runtime = Arc::clone(&runtime);
+        let kind = kind.clone();
         Effect::new(move |_| {
-            let waiting = !data.get_untracked().held && !data.get_untracked().unavailable;
+            let snapshot = data.get_untracked();
+            let waiting = !snapshot.held && !snapshot.unavailable;
             // The server paints a held page, so its first frame is not loading. Start the
             // client from that same frame and only show the spinner once the first fetch
             // is actually scheduled, or hydration sees two different trees.
             loading.set(waiting);
             if waiting {
                 start(None);
+            } else if snapshot.held {
+                // A held page keeps its first frame; a stale one refreshes silently from
+                // the runtime's freshness window instead of staying frozen until remount.
+                runtime.revalidate_timeline(&kind);
             }
         });
     }

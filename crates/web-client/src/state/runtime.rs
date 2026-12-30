@@ -321,6 +321,13 @@ impl Runtime for ClientRuntime {
         });
     }
 
+    fn revalidate_timeline(&self, kind: &TimelineKind) {
+        let (which, tag) = which(kind);
+        spawn_local(async move {
+            let _ = timeline::ensure(which, tag, None).await;
+        });
+    }
+
     fn timeline_pending(&self, kind: &TimelineKind) -> bool {
         match kind {
             TimelineKind::Account(id) => crate::state::bridge::dynamic::account_pending(id),

@@ -13,7 +13,11 @@ use base64::engine::general_purpose::STANDARD;
 use nodus_client_sdk::{CacheKey, Persistence, PersistenceError, VersionedPersistence};
 
 const PREFIX: &str = "nodus-sdk-cache:v1:";
-const SCHEMA_VERSION: u16 = 1;
+/// Bumped to 2 to drop cached timelines written before accounts carried a remote
+/// avatar fallback (their statuses could hold `/media/default-avatar.png`).
+/// `VersionedPersistence` evicts an older envelope on first read; the key prefix stays
+/// stable so cache clearing and quota recovery keep one namespace.
+const SCHEMA_VERSION: u16 = 2;
 const DEFAULT_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 
 /// Browser `localStorage` adapter with an in-memory fallback and isolated key prefix.
@@ -120,4 +124,62 @@ pub fn web_persistence() -> WebPersistence {
         Some(DEFAULT_TTL_MS),
         crate::platform::clock::now_ms,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use core::future::Future;
+    use core::pin::pin;
+    use core::task::{Context, Poll, Waker};
+
+    use nodus_client_sdk::{CacheEnvelope, CacheKey};
+
+    use super::*;
+
+    fn block_on<F: Future>(future: F) -> F::Output {
+        let mut future = pin!(future);
+        let mut context = Context::from_waker(Waker::noop());
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(output) => output,
+            Poll::Pending => panic!("the browser cache adapter never pends"),
+        }
+    }
+
+    #[test]
+    fn schema_version_two_ignores_old_entries_and_writes_new_ones() {
+        let key = CacheKey::Drafts {
+            host: "persistence-test.invalid".to_owned(),
+            account_id: "acct-1".to_owned(),
+        };
+        let old_entry = CacheEnvelope {
+            schema_version: SCHEMA_VERSION - 1,
+            stored_at_ms: crate::platform::clock::now_ms(),
+            ttl_ms: Some(DEFAULT_TTL_MS),
+            payload: b"stale".to_vec(),
+        };
+        let old_bytes = serde_json::to_vec(&old_entry).expect("old envelope serialises");
+        let cache = web_persistence();
+        block_on(async {
+            cache
+                .inner()
+                .store(&key, old_bytes)
+                .await
+                .expect("old envelope stores");
+            assert_eq!(
+                cache.load(&key).await.expect("load succeeds"),
+                None,
+                "a cache entry from the previous schema must be ignored"
+            );
+            cache
+                .store(&key, b"fresh".to_vec())
+                .await
+                .expect("new entry stores");
+            assert_eq!(
+                cache.load(&key).await.expect("load succeeds"),
+                Some(b"fresh".to_vec()),
+                "new entries use the current schema and round-trip"
+            );
+            cache.remove(&key).await.expect("cleanup succeeds");
+        });
+    }
 }
