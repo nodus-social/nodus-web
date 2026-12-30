@@ -481,6 +481,11 @@ fn check_badge_class(status: &str) -> &'static str {
     }
 }
 
+/// Probes whether this server is managed by Nodus AIO (`GET /api/admin/aio/status`).
+pub(super) async fn probe_enabled() -> bool {
+    matches!(fetch_status().await, Ok(resp) if resp.enabled)
+}
+
 async fn fetch_status() -> Result<StatusResponse, ApiError> {
     let (code, body) = api_request("GET", "/api/admin/aio/status", None)
         .await
@@ -892,9 +897,7 @@ pub fn AioPanel(#[prop(optional_no_strip)] administrator: Option<Signal<bool>>) 
                             <div class="rounded-box border border-base-300 bg-base-100 p-4">
                                 <h2 class="text-base font-semibold">"AIO Orchestrator"</h2>
                                 <p class="mt-2 text-sm opacity-80">
-                                    "AIO management is active only when running under Nodus AIO ("
-                                    <code class="rounded bg-base-200 px-1 py-0.5 text-xs">"NODUS_AIO_URL"</code>
-                                    ")."
+                                    "This server is not managed by Nodus AIO."
                                 </p>
                             </div>
                         }

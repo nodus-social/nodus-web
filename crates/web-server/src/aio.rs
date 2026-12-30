@@ -1,8 +1,9 @@
 //! Admin-gated private bridge to `nodus-aio` (`/api/admin/aio/*`).
 //!
 //! Double security gate (`INV-HOST-01`):
-//! 1. If `NODUS_AIO_URL` is unset or empty, `GET /api/admin/aio/status` answers
-//!    `200 { "enabled": false }` and every other `/api/admin/aio/*` route answers `404`.
+//! 1. If AIO is disabled or unreachable (never seen healthy via `GET /api/health`),
+//!    `GET /api/admin/aio/status` answers `200 { "enabled": false }` and every other
+//!    `/api/admin/aio/*` route answers `404` when `aio_url` is unset.
 //! 2. When enabled, EVERY route requires a valid `nodus-web` session cookie AND confirms
 //!    via `verify_credentials` against `NODUS_HYDRATE_URL` (or the session's instance host
 //!    when unset) that the caller is an administrator (`staff_role == "admin"` or
@@ -13,8 +14,9 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::body::Bytes;
@@ -26,15 +28,61 @@ use serde_json::{Value, json};
 
 use crate::App;
 
+const DEFAULT_AIO_SOCKET: &str = "/var/run/app/aio.sock";
 const AIO_COOKIE: &str = "nodus_aio_session";
 const AIO_COOKIE_PATH: &str = "/api/admin/aio";
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 64 * 1024;
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+const PROBE_NEGATIVE_TTL: Duration = Duration::from_secs(15);
 const VERIFY_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const STACK_TIMEOUT: Duration = Duration::from_secs(300);
 const MASTER_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// Tracks whether the configured AIO upstream has ever responded healthy.
+///
+/// Negative results are cached for [`PROBE_NEGATIVE_TTL`] so non-AIO deployments do not
+/// repeatedly pay connection/timeout overhead. Once `seen_healthy` latches to `true`,
+/// negative suppression is bypassed so temporary master restarts still trigger UI polling.
+#[derive(Debug, Default)]
+pub(crate) struct AioProbeState {
+    seen_healthy: AtomicBool,
+    last_check: RwLock<Option<(Instant, bool)>>,
+}
+
+impl AioProbeState {
+    #[must_use]
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub(crate) fn seen_healthy(&self) -> bool {
+        self.seen_healthy.load(Ordering::Acquire)
+    }
+
+    fn cached_negative(&self) -> bool {
+        let Ok(guard) = self.last_check.read() else {
+            return false;
+        };
+        matches!(*guard, Some((at, false)) if at.elapsed() < PROBE_NEGATIVE_TTL)
+    }
+
+    fn record_healthy(&self) {
+        self.seen_healthy.store(true, Ordering::Release);
+        if let Ok(mut guard) = self.last_check.write() {
+            *guard = Some((Instant::now(), true));
+        }
+    }
+
+    fn record_unhealthy(&self) {
+        if let Ok(mut guard) = self.last_check.write() {
+            *guard = Some((Instant::now(), false));
+        }
+    }
+}
 
 /// Reads an optional URL env var, treating blank/whitespace-only values as unset.
 #[must_use]
@@ -43,6 +91,35 @@ pub(crate) fn env_url(name: &str) -> Option<String> {
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
+}
+
+/// Detects the `nodus-aio` control endpoint from `NODUS_AIO_URL` or the default socket.
+///
+/// Explicit disable values (`0`, `false`, `off`, `none`, `disabled`, case-insensitive)
+/// return `None`. When unset or blank, falls back to `unix:/var/run/app/aio.sock` if that
+/// socket path exists.
+#[must_use]
+pub(crate) fn detect_aio_url() -> Option<String> {
+    let env_val = std::env::var("NODUS_AIO_URL").ok();
+    detect_aio_url_with(env_val.as_deref(), std::path::Path::new(DEFAULT_AIO_SOCKET))
+}
+
+fn detect_aio_url_with(env_val: Option<&str>, socket_path: &std::path::Path) -> Option<String> {
+    if let Some(raw) = env_val {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            if matches!(
+                trimmed.to_ascii_lowercase().as_str(),
+                "0" | "false" | "off" | "none" | "disabled"
+            ) {
+                return None;
+            }
+            return Some(trimmed.to_owned());
+        }
+    }
+    std::fs::symlink_metadata(socket_path)
+        .is_ok()
+        .then(|| format!("unix:{}", socket_path.display()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -622,6 +699,44 @@ fn build_proxy_response(upstream: UpstreamResponse, https: bool) -> Response {
     response
 }
 
+async fn ensure_aio_healthy(app: &App, target: &UpstreamTarget) -> bool {
+    if app.aio_probe.seen_healthy() {
+        return true;
+    }
+    if app.aio_probe.cached_negative() {
+        return false;
+    }
+    let healthy = match send_upstream(
+        target,
+        Method::GET,
+        "/api/health",
+        None,
+        None,
+        None,
+        PROBE_TIMEOUT,
+    )
+    .await
+    {
+        Ok(resp) => {
+            resp.status == StatusCode::OK
+                && serde_json::from_slice::<Value>(&resp.body)
+                    .ok()
+                    .and_then(|v| v.get("ok").and_then(Value::as_bool))
+                    == Some(true)
+        }
+        Err(error) => {
+            tracing::debug!(%error, "AIO health probe failed");
+            false
+        }
+    };
+    if healthy {
+        app.aio_probe.record_healthy();
+    } else {
+        app.aio_probe.record_unhealthy();
+    }
+    healthy
+}
+
 /// `GET /api/admin/aio/status`
 pub async fn status(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     if app.aio_url.is_none() {
@@ -631,6 +746,9 @@ pub async fn status(State(app): State<Arc<App>>, headers: HeaderMap) -> Response
         Ok(target) => target,
         Err(response) => return response,
     };
+    if !ensure_aio_healthy(&app, &target).await {
+        return Json(json!({ "enabled": false })).into_response();
+    }
     let aio_cookie = extract_aio_cookie(&headers);
     let upstream = match send_upstream(
         &target,
@@ -846,6 +964,7 @@ mod tests {
             }),
             dist: PathBuf::from("/nonexistent"),
             aio_url,
+            aio_probe: AioProbeState::new(),
             hydrate_url,
         });
         (app, sid)
@@ -1044,6 +1163,7 @@ mod tests {
         .await;
         let aio = spawn_http(
             Router::new()
+                .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
                 .route(
                     "/api/status",
                     get(|headers: HeaderMap| async move {
@@ -1125,6 +1245,7 @@ mod tests {
 
         let listener = tokio::net::UnixListener::bind(&sock_path).unwrap();
         let server = Router::new()
+            .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
             .route(
                 "/api/status",
                 get(|| async { Json(json!({ "locked": false, "stack": "stopped" })) }),
@@ -1200,5 +1321,143 @@ mod tests {
         );
         assert!(UpstreamTarget::parse("ftp://example.com").is_err());
         assert!(UpstreamTarget::parse("unix:").is_err());
+    }
+
+    #[test]
+    fn detect_aio_url_handles_disable_explicit_and_socket_default() {
+        let missing = std::path::Path::new("/nonexistent/nodus-aio-test.sock");
+        for disabled in ["0", "false", "FALSE", "off", "Off", "none", "disabled"] {
+            assert_eq!(detect_aio_url_with(Some(disabled), missing), None);
+        }
+        assert_eq!(
+            detect_aio_url_with(Some("  http://127.0.0.1:8088  "), missing).as_deref(),
+            Some("http://127.0.0.1:8088")
+        );
+        assert_eq!(detect_aio_url_with(None, missing), None);
+        assert_eq!(detect_aio_url_with(Some("   "), missing), None);
+
+        let dir = std::env::temp_dir().join(format!("nodus-aio-detect-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sock = dir.join("aio.sock");
+        std::fs::write(&sock, b"").unwrap();
+        assert_eq!(
+            detect_aio_url_with(None, &sock).as_deref(),
+            Some(format!("unix:{}", sock.display()).as_str())
+        );
+        assert_eq!(
+            detect_aio_url_with(Some("off"), &sock),
+            None,
+            "explicit disable overrides an existing socket"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn status_suppresses_dead_or_non_aio_targets_until_healthy() {
+        use std::sync::atomic::AtomicUsize;
+
+        let hydrate = spawn_http(Router::new().route(
+            "/api/v1/accounts/verify_credentials",
+            get(|| async { Json(json!({ "id": "1", "staff_role": "admin" })) }),
+        ))
+        .await;
+
+        // Grab an unused local port to simulate a dead upstream.
+        let dead_port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let (dead_app, sid) = make_app(
+            Some(format!("http://127.0.0.1:{dead_port}")),
+            Some(hydrate.clone()),
+        );
+        let headers = session_headers(&sid);
+        let (code, body) =
+            read_json(status(State(Arc::clone(&dead_app)), headers.clone()).await).await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(body, json!({ "enabled": false }));
+        assert!(!dead_app.aio_probe.seen_healthy());
+
+        // Non-AIO server returning 200 without {"ok": true} on /api/health is suppressed
+        // and negatively cached for PROBE_NEGATIVE_TTL.
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_for_route = Arc::clone(&hits);
+        let non_aio = spawn_http(Router::new().route(
+            "/api/health",
+            get(move || {
+                hits_for_route.fetch_add(1, Ordering::Relaxed);
+                async { Json(json!({ "status": "ok" })) }
+            }),
+        ))
+        .await;
+        let (non_aio_app, sid) = make_app(Some(non_aio), Some(hydrate.clone()));
+        let headers = session_headers(&sid);
+        let (code, body) =
+            read_json(status(State(Arc::clone(&non_aio_app)), headers.clone()).await).await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(body, json!({ "enabled": false }));
+        let (code, body) =
+            read_json(status(State(Arc::clone(&non_aio_app)), headers.clone()).await).await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(body, json!({ "enabled": false }));
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+
+        // Once /api/health reports {"ok": true}, status reports enabled: true and latches
+        // seen_healthy so subsequent outages still surface instead of flipping to false.
+        let health_ok = Arc::new(AtomicBool::new(true));
+        let health_ok_route = Arc::clone(&health_ok);
+        let status_ok = Arc::new(AtomicBool::new(true));
+        let status_ok_route = Arc::clone(&status_ok);
+        let aio = spawn_http(
+            Router::new()
+                .route(
+                    "/api/health",
+                    get(move || {
+                        let ok = health_ok_route.load(Ordering::Relaxed);
+                        async move {
+                            if ok {
+                                (StatusCode::OK, Json(json!({ "ok": true })))
+                            } else {
+                                (
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    Json(json!({ "ok": false })),
+                                )
+                            }
+                        }
+                    }),
+                )
+                .route(
+                    "/api/status",
+                    get(move || {
+                        let ok = status_ok_route.load(Ordering::Relaxed);
+                        async move {
+                            if ok {
+                                (
+                                    StatusCode::UNAUTHORIZED,
+                                    Json(json!({ "error": "locked", "locked": true })),
+                                )
+                            } else {
+                                (
+                                    StatusCode::BAD_GATEWAY,
+                                    Json(json!({ "error": "restarting" })),
+                                )
+                            }
+                        }
+                    }),
+                ),
+        )
+        .await;
+        let (ok_app, sid) = make_app(Some(aio), Some(hydrate));
+        let headers = session_headers(&sid);
+        let (code, body) =
+            read_json(status(State(Arc::clone(&ok_app)), headers.clone()).await).await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(body, json!({ "enabled": true, "locked": true }));
+        assert!(ok_app.aio_probe.seen_healthy());
+
+        health_ok.store(false, Ordering::Relaxed);
+        status_ok.store(false, Ordering::Relaxed);
+        let (code, _) = read_json(status(State(ok_app), headers).await).await;
+        assert_eq!(code, StatusCode::BAD_GATEWAY);
     }
 }

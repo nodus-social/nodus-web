@@ -140,6 +140,23 @@ pub fn Admin(section: String) -> impl IntoView {
         )
     });
 
+    // AIO management is only shown once we confirm the caller is an administrator and the
+    // server reports an active, healthy `nodus-aio` control endpoint.
+    let (aio_available, set_aio_available) = signal(false);
+    let aio_probed = StoredValue::new(false);
+    Effect::new(move |_| {
+        if administrator.get() && !aio_probed.get_value() {
+            aio_probed.set_value(true);
+            spawn_local(async move {
+                let available = aio::probe_enabled().await;
+                alive.if_alive(|| set_aio_available.set(available));
+            });
+        } else if !administrator.get() {
+            aio_probed.set_value(false);
+            set_aio_available.set(false);
+        }
+    });
+
     // Every page is gated on its own published row. The area's coarse `admin` bit says this
     // instrument has an administration area at all; each page's row says which screens that
     // area actually holds. The two are kept apart because a server may serve the room and
@@ -157,6 +174,9 @@ pub fn Admin(section: String) -> impl IntoView {
         Section::ALL
             .iter()
             .filter(|section| {
+                if **section == Section::Aio {
+                    return administrator.get() && aio_available.get();
+                }
                 Surface::admin_page(section.slug())
                     .is_none_or(|page| page_served(page) && page_in_role(page))
             })

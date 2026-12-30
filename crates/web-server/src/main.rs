@@ -56,6 +56,7 @@ struct App {
     assets: std::sync::RwLock<Assets>,
     dist: PathBuf,
     aio_url: Option<String>,
+    aio_probe: aio::AioProbeState,
     hydrate_url: Option<String>,
 }
 
@@ -170,7 +171,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         sessions: Arc::new(sessions),
         assets: std::sync::RwLock::new(assets),
         dist: PathBuf::from(&asset_dir),
-        aio_url: aio::env_url("NODUS_AIO_URL"),
+        aio_url: aio::detect_aio_url(),
+        aio_probe: aio::AioProbeState::new(),
         hydrate_url: aio::env_url("NODUS_HYDRATE_URL"),
     });
 
@@ -1592,6 +1594,7 @@ mod tests {
             }),
             dist: PathBuf::from("/nonexistent"),
             aio_url: None,
+            aio_probe: aio::AioProbeState::new(),
             hydrate_url: None,
         });
         (app, staff_id, user_id)
@@ -1935,6 +1938,7 @@ mod tests {
             assets: std::sync::RwLock::new(Assets::discover(&PathBuf::from("/nonexistent"))),
             dist: PathBuf::from("/nonexistent"),
             aio_url: None,
+            aio_probe: aio::AioProbeState::new(),
             hydrate_url: None,
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

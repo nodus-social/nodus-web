@@ -24,6 +24,7 @@ fn test_app() -> Arc<crate::App> {
         }),
         dist: PathBuf::from("/nonexistent"),
         aio_url: None,
+        aio_probe: crate::aio::AioProbeState::new(),
         hydrate_url: None,
     })
 }
