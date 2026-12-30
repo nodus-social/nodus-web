@@ -21,9 +21,11 @@ thread_local! {
 /// needs a token, so an anonymous public page must not send one. It used to, and every
 /// visitor's first load logged a `400` for a request whose answer was discarded.
 pub fn request(kind: &'static str, host: String, id: String, acct: Option<String>) {
-    // Only send `/api/v1/browse` for Nodus sessions; never forward a remote
-    // Mastodon/Misskey bearer token to the hosting origin.
-    if !super::supports_extensions().get_untracked() {
+    // Only send `/api/v1/browse` for Nodus sessions with the recommender enabled;
+    // never forward a remote Mastodon/Misskey bearer token to the hosting origin.
+    if !super::supports_extensions().get_untracked()
+        || !crate::state::bridge::feature("feed_accounts").get_untracked()
+    {
         return;
     }
     let Some(token) = session_token() else {

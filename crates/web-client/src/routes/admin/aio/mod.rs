@@ -12,9 +12,7 @@ use wasm_bindgen::JsCast;
 
 use crate::state::alive::Alive;
 
-const LOG_ROLES: [&str; 9] = [
-    "postgres", "api", "media", "feed", "scan", "prune", "calc", "web", "caddy",
-];
+const LOG_ROLES: [&str; 7] = ["postgres", "api", "media", "scan", "prune", "web", "caddy"];
 const SSL_MODES: [&str; 6] = [
     "disable",
     "allow",
@@ -70,10 +68,8 @@ struct ServicesConfig {
     postgres: ServiceConfig,
     api: ServiceConfig,
     media: ServiceConfig,
-    feed: ServiceConfig,
     scan: ServiceConfig,
     prune: ServiceConfig,
-    calc: ServiceConfig,
     web: ServiceConfig,
     caddy: ServiceConfig,
 }
@@ -84,10 +80,8 @@ impl ServicesConfig {
             "postgres" => &self.postgres,
             "api" => &self.api,
             "media" => &self.media,
-            "feed" => &self.feed,
             "scan" => &self.scan,
             "prune" => &self.prune,
-            "calc" => &self.calc,
             "web" => &self.web,
             "caddy" => &self.caddy,
             _ => &self.api,
@@ -99,10 +93,8 @@ impl ServicesConfig {
             "postgres" => Some(&mut self.postgres),
             "api" => Some(&mut self.api),
             "media" => Some(&mut self.media),
-            "feed" => Some(&mut self.feed),
             "scan" => Some(&mut self.scan),
             "prune" => Some(&mut self.prune),
-            "calc" => Some(&mut self.calc),
             "web" => Some(&mut self.web),
             "caddy" => Some(&mut self.caddy),
             _ => None,
@@ -463,9 +455,8 @@ fn role_url_placeholder(role: &str) -> &'static str {
     match role {
         "api" => "10.0.1.18:3001 or http://10.0.1.18:3001",
         "media" => "10.0.1.18:3003 or http://10.0.1.18:3003",
-        "feed" => "10.0.1.18:3002 or http://10.0.1.18:3002",
         "web" => "10.0.1.18:3000 or http://10.0.1.18:3000",
-        "scan" | "prune" | "calc" => "Optional telemetry host:port",
+        "scan" | "prune" => "Optional telemetry host:port",
         "caddy" => "Optional ingress URL or host:port",
         _ => "",
     }

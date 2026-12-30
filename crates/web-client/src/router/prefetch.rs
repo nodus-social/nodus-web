@@ -177,7 +177,9 @@ async fn fetch_inner(to: &Route) {
         Route::Notifications if is_signed_in() => {
             notifications::ensure_loaded_async().await;
         }
-        Route::Feed if is_signed_in() => {
+        Route::Feed
+            if is_signed_in() && crate::state::bridge::feature("feed_accounts").get_untracked() =>
+        {
             ensure_posts_loaded().await;
         }
         _ => {}
