@@ -710,6 +710,9 @@ async fn discord_preview_translation(
     )
     .await
     .ok()?;
+    if !response.translated {
+        return None;
+    }
     let source = response
         .detected_language
         .clone()

@@ -455,6 +455,91 @@ fn the_translate_control_announces_progress_and_errors() {
 }
 
 #[test]
+fn a_skipped_translation_response_does_not_claim_translated_state() {
+    let skipped: translate::TranslateResponse = serde_json::from_str(
+        r#"{"content":"<p>こんにちは</p>","spoiler":null,"detected_language":"ja","provider":"libretranslate","translated":false}"#,
+    )
+    .unwrap();
+    assert!(translate::translation_from_response(skipped).is_none());
+
+    let translated: translate::TranslateResponse = serde_json::from_str(
+        r#"{"content":"<p>Hello</p>","spoiler":null,"detected_language":"ja","provider":"libretranslate","translated":true}"#,
+    )
+    .unwrap();
+    let value = translate::translation_from_response(translated).expect("translated state");
+    assert_eq!(value.content, "<p>Hello</p>");
+}
+
+#[test]
+fn client_cache_key_includes_source_and_format() {
+    let ja = translate::client_cache_key(Some("ja"), "en", "<p>こんにちは</p>", None);
+    let fr = translate::client_cache_key(Some("fr"), "en", "<p>こんにちは</p>", None);
+    assert_ne!(ja, fr);
+    assert!(ja.contains("ja"), "{ja}");
+    assert!(ja.contains("html"), "{ja}");
+    let text = translate::client_cache_key(Some("ja"), "en", "こんにちは", None);
+    assert!(text.contains("text"), "{text}");
+}
+
+#[test]
+fn a_skipped_translation_is_cached_separately_and_keeps_the_original() {
+    translate::store_cached_translation(
+        Some("ja"),
+        "en",
+        "<p>キャッシュskip</p>",
+        None,
+        translate::CachedTranslation::Skipped,
+    );
+    assert_eq!(
+        translate::cached_translation(Some("ja"), "en", "<p>キャッシュskip</p>", None),
+        Some(translate::CachedTranslation::Skipped)
+    );
+    assert_eq!(
+        translate::cached_translation(Some("ko"), "en", "<p>キャッシュskip</p>", None),
+        None
+    );
+    let translated = Translation {
+        content: "<p>Hello</p>".to_owned(),
+        spoiler: None,
+    };
+    translate::store_cached_translation(
+        Some("ja"),
+        "en",
+        "<p>こんにちは</p>",
+        None,
+        translate::CachedTranslation::Translated(translated.clone()),
+    );
+    assert_eq!(
+        translate::cached_translation(Some("ja"), "en", "<p>こんにちは</p>", None),
+        Some(translate::CachedTranslation::Translated(translated))
+    );
+    let rendered = Owner::new().with(|| {
+        let (translating, _) = signal(false);
+        let (translated, _) = signal(None::<Translation>);
+        let (error, _) = signal(None::<String>);
+        translate::control(
+            Signal::derive(|| true),
+            translating,
+            translated,
+            error,
+            Callback::new(|()| {}),
+        )
+        .to_html()
+    });
+    assert!(rendered.contains("Translate"), "{rendered}");
+    assert!(!rendered.contains("Show original"), "{rendered}");
+    assert!(!rendered.contains("Translating…"), "{rendered}");
+}
+
+#[test]
+fn same_language_recognizes_script_and_region_subtags() {
+    assert!(same_language("zh-Hans", "zh"));
+    assert!(same_language("zh-CN", "zh"));
+    assert!(same_language("ja-JP", "ja"));
+    assert!(!same_language("zh-Hans", "ja"));
+}
+
+#[test]
 fn the_prop_target_language_is_the_fallback_without_a_browser_preference() {
     let mut status = sample_status("<p>bonjour</p>", Vec::new());
     status.language = Some("en".to_owned());

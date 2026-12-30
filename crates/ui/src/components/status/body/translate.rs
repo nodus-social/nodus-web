@@ -7,7 +7,7 @@
 use leptos::prelude::*;
 
 /// A translated body and warning, kept together because the warning is part of the post.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Translation {
     pub(super) content: String,
     pub(super) spoiler: Option<String>,
@@ -21,11 +21,22 @@ struct TranslateRequest {
     target: String,
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 #[derive(serde::Deserialize)]
-struct TranslateResponse {
+pub(super) struct TranslateResponse {
     content: String,
     spoiler: Option<String>,
+    #[serde(default)]
+    translated: bool,
+}
+
+/// Only a real translation is shown; `translated: false` replies keep the original text.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(super) fn translation_from_response(response: TranslateResponse) -> Option<Translation> {
+    response.translated.then_some(Translation {
+        content: response.content,
+        spoiler: response.spoiler,
+    })
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -89,30 +100,61 @@ pub(super) fn auto_wanted(
     offered && !dismissed && progress == TranslationProgress::Idle && !attempted
 }
 
-#[cfg(target_arch = "wasm32")]
+/// A cached answer: either a real translation or a skipped/no-op reply kept so automatic
+/// translation does not re-request the same unchanged post on every mount.
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum CachedTranslation {
+    Translated(Translation),
+    Skipped,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 thread_local! {
-    static CLIENT_CACHE: std::cell::RefCell<std::collections::HashMap<String, Translation>> =
+    static CLIENT_CACHE: std::cell::RefCell<std::collections::HashMap<String, CachedTranslation>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-#[cfg(target_arch = "wasm32")]
-fn client_cache_key(target: &str, text: &str, spoiler: Option<&str>) -> String {
-    format!("{target}\0{text}\0{}", spoiler.unwrap_or_default())
+#[cfg(any(target_arch = "wasm32", test))]
+fn content_format_key(text: &str) -> &'static str {
+    if text.contains('<') { "html" } else { "text" }
 }
 
-#[cfg(target_arch = "wasm32")]
-pub(super) fn cached_translation(
+#[cfg(any(target_arch = "wasm32", test))]
+pub(super) fn client_cache_key(
+    source: Option<&str>,
     target: &str,
     text: &str,
     spoiler: Option<&str>,
-) -> Option<Translation> {
-    let key = client_cache_key(target, text, spoiler);
+) -> String {
+    format!(
+        "{}\0{target}\0{}\0{text}\0{}",
+        source.unwrap_or_default(),
+        content_format_key(text),
+        spoiler.unwrap_or_default()
+    )
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(super) fn cached_translation(
+    source: Option<&str>,
+    target: &str,
+    text: &str,
+    spoiler: Option<&str>,
+) -> Option<CachedTranslation> {
+    let key = client_cache_key(source, target, text, spoiler);
     CLIENT_CACHE.with(|cache| cache.borrow().get(&key).cloned())
 }
 
-#[cfg(target_arch = "wasm32")]
-fn store_cached_translation(target: &str, text: &str, spoiler: Option<&str>, value: Translation) {
-    let key = client_cache_key(target, text, spoiler);
+#[cfg(any(target_arch = "wasm32", test))]
+pub(super) fn store_cached_translation(
+    source: Option<&str>,
+    target: &str,
+    text: &str,
+    spoiler: Option<&str>,
+    value: CachedTranslation,
+) {
+    let key = client_cache_key(source, target, text, spoiler);
     CLIENT_CACHE.with(|cache| {
         let mut map = cache.borrow_mut();
         if map.len() >= 500 {
@@ -149,14 +191,25 @@ pub(super) fn request(
     #[cfg(target_arch = "wasm32")]
     {
         use gloo_net::http::Request;
-        if let Some(hit) =
-            cached_translation(&request.target, &request.text, request.spoiler.as_deref())
-        {
-            set_translated.try_set(Some(hit));
+        if let Some(hit) = cached_translation(
+            request.source.as_deref(),
+            &request.target,
+            &request.text,
+            request.spoiler.as_deref(),
+        ) {
+            match hit {
+                CachedTranslation::Translated(value) => {
+                    set_translated.try_set(Some(value));
+                }
+                CachedTranslation::Skipped => {
+                    set_translated.try_set(None);
+                }
+            }
             set_translating.try_set(false);
             return;
         }
         leptos::task::spawn_local(async move {
+            let cache_source = request.source.clone();
             let cache_target = request.target.clone();
             let cache_text = request.text.clone();
             let cache_spoiler = request.spoiler.clone();
@@ -182,18 +235,28 @@ pub(super) fn request(
                 Err(error) => Err(format!("Could not reach the translator: {error}")),
             };
             match result {
-                Ok(translation) => {
-                    let value = Translation {
-                        content: translation.content,
-                        spoiler: translation.spoiler,
-                    };
-                    store_cached_translation(
-                        &cache_target,
-                        &cache_text,
-                        cache_spoiler.as_deref(),
-                        value.clone(),
-                    );
-                    set_translated.try_set(Some(value));
+                Ok(response) => {
+                    if let Some(value) = translation_from_response(response) {
+                        store_cached_translation(
+                            cache_source.as_deref(),
+                            &cache_target,
+                            &cache_text,
+                            cache_spoiler.as_deref(),
+                            CachedTranslation::Translated(value.clone()),
+                        );
+                        set_translated.try_set(Some(value));
+                    } else {
+                        // Skipped/no-op: keep the original on screen without claiming it is
+                        // translated, and remember the skip so auto stays quiet.
+                        store_cached_translation(
+                            cache_source.as_deref(),
+                            &cache_target,
+                            &cache_text,
+                            cache_spoiler.as_deref(),
+                            CachedTranslation::Skipped,
+                        );
+                        set_translated.try_set(None);
+                    }
                 }
                 Err(error) => {
                     set_error.try_set(Some(error));

@@ -45,6 +45,9 @@ pub struct TranslateResponse {
     pub spoiler: Option<String>,
     pub detected_language: Option<String>,
     pub provider: &'static str,
+    /// Whether `content` is a real translation. Skipped or no-op replies keep the original
+    /// text and set this to false so the browser does not present it as translated.
+    pub translated: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -67,6 +70,8 @@ enum DetectedLanguageField {
 #[derive(Debug, Deserialize)]
 struct DetectedLanguage {
     language: String,
+    #[serde(default)]
+    confidence: f64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -178,10 +183,16 @@ async fn translate_request_with_mode(
         .filter(|code| language_code(code))
         .unwrap_or("auto");
 
-    let cache_key = format!(
-        "{source}\0{target}\0{text}\0{}",
-        spoiler.unwrap_or_default()
-    );
+    // A declared language that matches the target needs no provider call, unless script
+    // evidence contradicts the declaration (e.g. kana declared as Korean).
+    if let Some(precheck_source) = precheck_source(text, source)
+        && same_language_code(&precheck_source, target)
+    {
+        return Ok(skipped_response(text, spoiler, Some(precheck_source)));
+    }
+
+    let format = if text.contains('<') { "html" } else { "text" };
+    let cache_key = translate_cache_key(source, target, format, text, spoiler);
     if let Some(cached) = cache_get(&cache_key) {
         return Ok(cached);
     }
@@ -251,7 +262,7 @@ async fn translate_request_with_mode(
     } else {
         run_upstream(&client, endpoint, text, spoiler, source, target).await?
     };
-    cache_put(cache_key, response_body.clone());
+    cache_response(cache_key, &response_body);
     Ok(response_body)
 }
 
@@ -265,14 +276,12 @@ async fn run_upstream(
 ) -> Result<TranslateResponse, (StatusCode, String)> {
     let parse_html = text.contains('<');
     let body_compiled = compile_fragment(text, parse_html);
-    let effective_source = if source == "auto" && !body_compiled.segments.is_empty() {
-        let plain = body_compiled.segments.join(" ");
-        detect_language(client, endpoint, &plain)
-            .await
-            .unwrap_or_else(|| "auto".to_owned())
-    } else {
-        source.to_owned()
-    };
+    let spoiler_compiled = spoiler.map(|spoiler| compile_fragment(spoiler, false));
+    let plain = plain_for_source_resolution(&body_compiled, spoiler_compiled.as_ref());
+    let effective_source = resolve_source(client, endpoint, source, &plain).await;
+    if effective_source != "auto" && same_language_code(&effective_source, target) {
+        return Ok(skipped_response(text, spoiler, Some(effective_source)));
+    }
 
     let (content, detected_language) = match translate_compiled(
         client,
@@ -290,16 +299,12 @@ async fn run_upstream(
             } else {
                 plain_html(&translated)
             };
-            (
-                html::body(&html),
-                detected
-                    .or_else(|| (effective_source != "auto").then_some(effective_source.clone())),
-            )
+            (html::body(&html), detected)
         }
         Err(message) => return Err((StatusCode::BAD_GATEWAY, message)),
     };
 
-    let spoiler = match spoiler {
+    let spoiler_out = match spoiler {
         Some(spoiler) => {
             match translate_fragment(client, endpoint, spoiler, &effective_source, target, false)
                 .await
@@ -311,12 +316,122 @@ async fn run_upstream(
         None => None,
     };
 
+    let detected_output = if effective_source == "auto" {
+        detected_language
+    } else {
+        Some(effective_source)
+    };
+    let content_changed = !is_noop_content(text, parse_html, &content);
+    let spoiler_changed = match (spoiler, spoiler_out.as_deref()) {
+        (Some(original), Some(translated)) => !normalized_equivalent(original, translated),
+        _ => false,
+    };
+    if !content_changed && !spoiler_changed {
+        return Ok(skipped_response(text, spoiler, detected_output));
+    }
+
     Ok(TranslateResponse {
         content,
-        spoiler,
-        detected_language,
+        spoiler: spoiler_out,
+        detected_language: detected_output,
         provider: "libretranslate",
+        translated: true,
     })
+}
+
+fn skipped_response(
+    text: &str,
+    spoiler: Option<&str>,
+    language: Option<String>,
+) -> TranslateResponse {
+    let parse_html = text.contains('<');
+    let original = if parse_html {
+        html::body(text)
+    } else {
+        html::body(&plain_html(text))
+    };
+    TranslateResponse {
+        content: original,
+        spoiler: spoiler.map(str::to_owned),
+        detected_language: language,
+        provider: "libretranslate",
+        translated: false,
+    }
+}
+
+fn plain_for_source_resolution(
+    body: &CompiledFragment,
+    spoiler: Option<&CompiledFragment>,
+) -> String {
+    let mut plain = body.segments.join(" ");
+    if let Some(spoiler) = spoiler {
+        for segment in &spoiler.segments {
+            if !plain.is_empty() {
+                plain.push(' ');
+            }
+            plain.push_str(segment);
+        }
+    }
+    plain
+}
+
+fn precheck_source(text: &str, declared: &str) -> Option<String> {
+    if let Some(script) = script_language_hint(text) {
+        return Some(script.to_owned());
+    }
+    if declared == "auto" {
+        return None;
+    }
+    let primary = primary_language(declared);
+    if script_counts(text).han > 0 && !is_cjk_language(&primary) {
+        // A Han-script post declared as a non-CJK language is a contradiction; let
+        // `resolve_source` detect it instead of trusting the declaration.
+        return None;
+    }
+    Some(declared.to_owned())
+}
+
+async fn resolve_source(
+    client: &reqwest::Client,
+    endpoint: &str,
+    declared: &str,
+    plain: &str,
+) -> String {
+    if let Some(script) = script_language_hint(plain) {
+        return script.to_owned();
+    }
+    let counts = script_counts(plain);
+    let has_letters = counts.kana + counts.hangul + counts.han + counts.latin > 0;
+    if declared != "auto" {
+        let primary = primary_language(declared);
+        if counts.han > 0 && !is_cjk_language(&primary) {
+            if let Some(detected) = detect_language(client, endpoint, plain).await
+                && detected_matches_script(plain, &detected)
+            {
+                return detected;
+            }
+            return "auto".to_owned();
+        }
+        return declared.to_owned();
+    }
+    if !has_letters {
+        return "auto".to_owned();
+    }
+    if let Some(detected) = detect_language(client, endpoint, plain).await
+        && detected_matches_script(plain, &detected)
+    {
+        return detected;
+    }
+    "auto".to_owned()
+}
+
+fn is_noop_content(original_text: &str, parse_html: bool, translated_html: &str) -> bool {
+    let original_html = if parse_html {
+        html::body(original_text)
+    } else {
+        html::body(&plain_html(original_text))
+    };
+    normalized_equivalent(&original_html, translated_html)
 }
 
 async fn translate_fragment(
@@ -329,6 +444,155 @@ async fn translate_fragment(
 ) -> Result<(String, Option<String>), String> {
     let compiled = compile_fragment(input, parse_html);
     translate_compiled(client, endpoint, compiled, source, target, parse_html).await
+}
+
+struct BatchResults {
+    primaries: Vec<String>,
+    alternatives: Vec<Vec<String>>,
+    detected: Option<String>,
+}
+
+async fn fetch_batch_results(
+    client: &reqwest::Client,
+    endpoint: &str,
+    segments: &[String],
+    source: &str,
+    target: &str,
+) -> Result<BatchResults, String> {
+    // A mixed-script post cannot be translated with one forced source: group segments by
+    // the language their own script (or overall declaration) indicates.
+    let mut grouped: Vec<(String, Vec<usize>)> = Vec::new();
+    for (index, segment) in segments.iter().enumerate() {
+        let segment_source = segment_source_for(segment, source);
+        if let Some((_, indices)) = grouped
+            .iter_mut()
+            .find(|(group, _)| *group == segment_source)
+        {
+            indices.push(index);
+        } else {
+            grouped.push((segment_source, vec![index]));
+        }
+    }
+
+    let mut primaries = vec![String::new(); segments.len()];
+    let mut alternatives: Vec<Vec<String>> = vec![Vec::new(); segments.len()];
+    let mut detected_votes: Vec<(String, usize)> = Vec::new();
+    for (group_source, indices) in grouped {
+        let queries: Vec<String> = indices
+            .iter()
+            .map(|&index| segments[index].clone())
+            .collect();
+        let (group_primaries, group_alternatives, group_detected) =
+            call_batch(client, endpoint, &queries, &group_source, target).await?;
+        for (position, &segment_index) in indices.iter().enumerate() {
+            primaries[segment_index] = group_primaries[position].clone();
+            alternatives[segment_index] = group_alternatives
+                .get(position)
+                .cloned()
+                .unwrap_or_default();
+        }
+        if let Some(detected) = group_detected {
+            detected_votes.push((detected, indices.len()));
+        }
+    }
+    Ok(BatchResults {
+        primaries,
+        alternatives,
+        detected: combine_detected(detected_votes, segments),
+    })
+}
+
+async fn retry_untranslated_segments(
+    client: &reqwest::Client,
+    endpoint: &str,
+    segments: &[String],
+    source: &str,
+    target: &str,
+    chosen: &mut [Option<String>],
+) {
+    let mut retry_groups: Vec<(String, Vec<(usize, String)>)> = Vec::new();
+    for (index, segment) in segments.iter().enumerate() {
+        let needs_retry = chosen[index].as_ref().is_none_or(|candidate| {
+            is_hallucinated_translation(segment, candidate)
+                || normalized_equivalent(segment, candidate)
+                || !candidate_matches_target(candidate, target)
+        });
+        if !needs_retry {
+            continue;
+        }
+        let cleaned = strip_decorative_symbols(segment);
+        let base_source = segment_source_for(segment, source);
+        let retry_source =
+            script_language_hint(segment).map_or_else(|| base_source.clone(), str::to_owned);
+        if cleaned.is_empty() || (cleaned == *segment && retry_source == base_source) {
+            continue;
+        }
+        if let Some((_, group)) = retry_groups
+            .iter_mut()
+            .find(|(group_source, _)| *group_source == retry_source)
+        {
+            group.push((index, cleaned));
+        } else {
+            retry_groups.push((retry_source, vec![(index, cleaned)]));
+        }
+    }
+    for (retry_source, entries) in retry_groups {
+        let queries: Vec<String> = entries.iter().map(|(_, query)| query.clone()).collect();
+        if let Ok((retry_primaries, retry_alternatives, _)) =
+            call_batch(client, endpoint, &queries, &retry_source, target).await
+        {
+            for (position, (segment_index, cleaned)) in entries.into_iter().enumerate() {
+                let alts = retry_alternatives
+                    .get(position)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                if let Some(candidate) =
+                    pick_best_candidate(&cleaned, &retry_primaries[position], alts, target)
+                {
+                    chosen[segment_index] = Some(candidate);
+                }
+            }
+        }
+    }
+}
+
+/// Fallback for stubborn CJK segments with a leading ASCII token where even all beam
+/// alternatives dropped the CJK tail (e.g. `FOOBAR新刊サンプルです！` -> `FOOBAR`).
+async fn retry_truncated_cjk_tails(
+    client: &reqwest::Client,
+    endpoint: &str,
+    segments: &[String],
+    source: &str,
+    target: &str,
+    chosen: &mut [Option<String>],
+) {
+    let mut retries: Vec<(usize, String, String)> = Vec::new();
+    for (index, segment) in segments.iter().enumerate() {
+        let current = chosen[index].as_deref().unwrap_or(segment.as_str());
+        if segment.chars().filter(|&c| is_cjk_char(c)).count() >= 4
+            && let Some((prefix, tail)) = split_leading_ascii_token(segment)
+            && current.trim().chars().count() <= prefix.chars().count() + 2
+        {
+            retries.push((index, prefix.to_owned(), tail.to_owned()));
+        }
+    }
+    for (index, prefix, tail) in retries {
+        let retry_source = segment_source_for(&tail, source);
+        let queries = vec![tail.clone()];
+        if let Ok((tail_primaries, tail_alternatives, _)) =
+            call_batch(client, endpoint, &queries, &retry_source, target).await
+        {
+            let alts = tail_alternatives.first().map(Vec::as_slice).unwrap_or(&[]);
+            if let Some(translated_tail) =
+                pick_best_candidate(&tail, &tail_primaries[0], alts, target)
+            {
+                let translated_tail = translated_tail.trim();
+                if !translated_tail.is_empty() {
+                    chosen[index] = Some(format!("{prefix} {translated_tail}"));
+                }
+            }
+        }
+    }
 }
 
 async fn translate_compiled(
@@ -344,98 +608,43 @@ async fn translate_compiled(
         return Ok((assembled, (source != "auto").then_some(source.to_owned())));
     }
 
-    let (primaries, alternatives, detected) =
-        call_batch(client, endpoint, &compiled.segments, source, target).await?;
-
-    let mut chosen: Vec<String> = compiled
+    let BatchResults {
+        primaries,
+        alternatives,
+        detected,
+    } = fetch_batch_results(client, endpoint, &compiled.segments, source, target).await?;
+    let mut chosen: Vec<Option<String>> = compiled
         .segments
         .iter()
         .enumerate()
-        .map(|(i, src)| {
-            let alts = alternatives.get(i).map(Vec::as_slice).unwrap_or(&[]);
-            pick_best_candidate(src, &primaries[i], alts)
+        .map(|(index, segment)| {
+            let alts = alternatives.get(index).map(Vec::as_slice).unwrap_or(&[]);
+            pick_best_candidate(segment, &primaries[index], alts, target)
         })
         .collect();
-
-    // Second-pass fallback for stubborn CJK segments with a leading ASCII token where even
-    // all beam alternatives dropped the CJK tail (e.g. "FOOBAR新刊サンプルです！" -> "FOOBAR").
-    let mut retries: Vec<(usize, String, String)> = Vec::new();
-    for (i, src) in compiled.segments.iter().enumerate() {
-        if src.chars().filter(|&c| is_cjk_char(c)).count() >= 4
-            && let Some((prefix, tail)) = split_leading_ascii_token(src)
-            && weighted_len(&chosen[i]) <= prefix.chars().count() + 2
-        {
-            retries.push((i, prefix.to_owned(), tail.to_owned()));
-        }
-    }
-    if !retries.is_empty() {
-        let tails: Vec<String> = retries.iter().map(|(_, _, tail)| tail.clone()).collect();
-        if let Ok((retry_primaries, retry_alts, _)) =
-            call_batch(client, endpoint, &tails, source, target).await
-        {
-            for (r_idx, (seg_idx, prefix, tail)) in retries.into_iter().enumerate() {
-                let alts = retry_alts.get(r_idx).map(Vec::as_slice).unwrap_or(&[]);
-                let translated_tail = pick_best_candidate(&tail, &retry_primaries[r_idx], alts);
-                let translated_tail = translated_tail.trim();
-                if !translated_tail.is_empty() {
-                    chosen[seg_idx] = format!("{prefix} {translated_tail}");
-                }
-            }
-        }
-    }
-
-    // Retry pass for segments where the provider hallucinated template syntax, markup, or
-    // identifier paths not present in the source (e.g. "{{{ data.variation.availability }}}").
-    // Falls back to the original segment if retry is skipped, fails, or still hallucinates.
-    let mut hallucinated: Vec<usize> = Vec::new();
-    for (i, src) in compiled.segments.iter().enumerate() {
-        if is_hallucinated_translation(src, &chosen[i]) {
-            hallucinated.push(i);
-        }
-    }
-    if !hallucinated.is_empty() {
-        let mut by_source: Vec<(&str, Vec<(usize, String)>)> = Vec::new();
-        for seg_idx in hallucinated {
-            let src = &compiled.segments[seg_idx];
-            chosen[seg_idx] = src.clone();
-
-            let cleaned = strip_decorative_symbols(src);
-            let retry_source = if source == "auto"
-                && src.chars().any(|c| ('\u{3040}'..='\u{30FF}').contains(&c))
-            {
-                "ja"
-            } else {
-                source
-            };
-            if !cleaned.is_empty() && (cleaned != *src || retry_source != source) {
-                if let Some((_, group)) = by_source.iter_mut().find(|(s, _)| *s == retry_source) {
-                    group.push((seg_idx, cleaned));
-                } else {
-                    by_source.push((retry_source, vec![(seg_idx, cleaned)]));
-                }
-            }
-        }
-        for (retry_source, group) in by_source {
-            let queries: Vec<String> = group.iter().map(|(_, q)| q.clone()).collect();
-            if let Ok((retry_primaries, retry_alts, _)) =
-                call_batch(client, endpoint, &queries, retry_source, target).await
-            {
-                for (r_idx, (seg_idx, cleaned)) in group.into_iter().enumerate() {
-                    let orig_src = &compiled.segments[seg_idx];
-                    let alts = retry_alts.get(r_idx).map(Vec::as_slice).unwrap_or(&[]);
-                    let cand = pick_best_candidate(&cleaned, &retry_primaries[r_idx], alts);
-                    let cand_t = cand.trim();
-                    if !cand_t.is_empty()
-                        && !is_hallucinated_translation(orig_src, cand_t)
-                        && !is_hallucinated_translation(&cleaned, cand_t)
-                        && is_sane_candidate(&cleaned, cand_t)
-                    {
-                        chosen[seg_idx] = cand_t.to_owned();
-                    }
-                }
-            }
-        }
-    }
+    retry_untranslated_segments(
+        client,
+        endpoint,
+        &compiled.segments,
+        source,
+        target,
+        &mut chosen,
+    )
+    .await;
+    retry_truncated_cjk_tails(
+        client,
+        endpoint,
+        &compiled.segments,
+        source,
+        target,
+        &mut chosen,
+    )
+    .await;
+    let chosen: Vec<String> = chosen
+        .into_iter()
+        .enumerate()
+        .map(|(index, candidate)| candidate.unwrap_or_else(|| compiled.segments[index].clone()))
+        .collect();
 
     Ok((reassemble(&compiled.pieces, &chosen, parse_html), detected))
 }
@@ -485,15 +694,82 @@ async fn call_batch(
             segments.len()
         ));
     }
-    let detected = match answer.detected_language {
-        Some(DetectedLanguageField::One(d)) => Some(d.language).filter(|l| !l.trim().is_empty()),
-        Some(DetectedLanguageField::Many(list)) => list
-            .into_iter()
-            .map(|d| d.language)
-            .find(|l| !l.trim().is_empty()),
-        None => None,
+    Ok((
+        answer.translated_text,
+        answer.alternatives,
+        dominant_detected(answer.detected_language),
+    ))
+}
+
+fn dominant_detected(field: Option<DetectedLanguageField>) -> Option<String> {
+    let items = match field {
+        Some(DetectedLanguageField::One(item)) => vec![item],
+        Some(DetectedLanguageField::Many(items)) => items,
+        None => return None,
     };
-    Ok((answer.translated_text, answer.alternatives, detected))
+    let entries: Vec<DetectedLanguage> = items
+        .into_iter()
+        .filter(|entry| language_code(&entry.language))
+        .collect();
+    if entries.is_empty() {
+        return None;
+    }
+    if entries.iter().any(|entry| entry.confidence > 0.0) {
+        let scale = confidence_scale(entries.iter().map(|entry| entry.confidence));
+        return entries
+            .into_iter()
+            .filter(|entry| entry.confidence * scale >= MIN_DETECT_CONFIDENCE)
+            .max_by(|left, right| left.confidence.total_cmp(&right.confidence))
+            .map(|entry| entry.language);
+    }
+    // Providers that omit confidences still report per-segment languages; take the majority.
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for entry in entries {
+        if let Some((_, count)) = counts
+            .iter_mut()
+            .find(|(language, _)| *language == entry.language)
+        {
+            *count += 1;
+        } else {
+            counts.push((entry.language, 1));
+        }
+    }
+    counts
+        .into_iter()
+        .max_by_key(|(_, count)| *count)
+        .map(|(language, _)| language)
+}
+
+fn combine_detected(votes: Vec<(String, usize)>, segments: &[String]) -> Option<String> {
+    let joined = segments.join(" ");
+    if let Some(script) = script_language_hint(&joined) {
+        return Some(script.to_owned());
+    }
+    votes
+        .into_iter()
+        .filter(|(language, _)| detected_matches_script(&joined, language))
+        .max_by_key(|(_, weight)| *weight)
+        .map(|(language, _)| language)
+}
+
+fn segment_source_for(segment: &str, overall_source: &str) -> String {
+    if let Some(script) = script_language_hint(segment) {
+        return script.to_owned();
+    }
+    let overall_primary = primary_language(overall_source);
+    let overall_cjk = overall_source != "auto" && is_cjk_language(&overall_primary);
+    if script_counts(segment).han > 0 {
+        if overall_cjk {
+            return overall_source.to_owned();
+        }
+        return "auto".to_owned();
+    }
+    if overall_source != "auto" && !overall_cjk {
+        return overall_source.to_owned();
+    }
+    // A Latin segment inside a Japanese post usually belongs to a different language; let
+    // the provider detect it instead of forcing the other segment's source onto it.
+    "auto".to_owned()
 }
 
 fn compile_fragment(input: &str, parse_html: bool) -> CompiledFragment {
@@ -646,6 +922,14 @@ fn tokenize_pieces(input: &str, parse_html: bool) -> Vec<Piece> {
                 i = end;
                 continue;
             }
+            // An unclosed tag is markup, not translatable prose: keep the remainder as a
+            // literal so the sanitizer decides its fate instead of sending it upstream.
+            flush_buf(&mut buf, &mut pieces);
+            pieces.push(Piece::Literal {
+                text: input[i..].to_owned(),
+                is_markup: true,
+            });
+            break;
         }
         if !parse_html && b == b'\n' {
             flush_buf(&mut buf, &mut pieces);
@@ -833,33 +1117,177 @@ fn split_cjk_sentences(s: &str) -> Vec<&str> {
     out
 }
 
-fn is_cjk_char(ch: char) -> bool {
+fn is_kana(ch: char) -> bool {
     matches!(
         ch,
-        '\u{3040}'..='\u{30FF}'
-            | '\u{4E00}'..='\u{9FFF}'
-            | '\u{3400}'..='\u{4DBF}'
-            | '\u{AC00}'..='\u{D7AF}'
+        '\u{3040}'..='\u{30FF}' | '\u{31F0}'..='\u{31FF}' | '\u{FF66}'..='\u{FF9D}'
     )
 }
 
-fn weighted_len(s: &str) -> usize {
-    s.chars().map(|c| if is_cjk_char(c) { 2 } else { 1 }).sum()
+fn is_hangul(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{AC00}'..='\u{D7AF}' | '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}'
+    )
 }
 
-fn is_suspiciously_short(src: &str, translated: &str) -> bool {
-    let src_t = src.trim();
-    let out_t = translated.trim();
-    let cjk = src_t.chars().filter(|&c| is_cjk_char(c)).count();
-    let src_w = weighted_len(src_t);
-    let out_w = weighted_len(out_t);
-    if cjk >= 3 {
-        out_w * 10 < src_w * 7
-    } else if src_t.chars().count() >= 12 {
-        out_w * 2 < src_w
-    } else {
-        false
+fn is_han(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{4E00}'..='\u{9FFF}' | '\u{3400}'..='\u{4DBF}' | '\u{F900}'..='\u{FAFF}'
+    )
+}
+
+fn is_cjk_char(ch: char) -> bool {
+    is_kana(ch) || is_hangul(ch) || is_han(ch)
+}
+
+#[derive(Default)]
+struct ScriptCounts {
+    kana: usize,
+    hangul: usize,
+    han: usize,
+    latin: usize,
+}
+
+fn script_counts(text: &str) -> ScriptCounts {
+    let mut counts = ScriptCounts::default();
+    for ch in text.chars() {
+        if is_kana(ch) {
+            counts.kana += 1;
+        } else if is_hangul(ch) {
+            counts.hangul += 1;
+        } else if is_han(ch) {
+            counts.han += 1;
+        } else if ch.is_alphabetic() {
+            counts.latin += 1;
+        }
     }
+    counts
+}
+
+/// Strong script evidence: kana is uniquely Japanese and hangul uniquely Korean. Han alone
+/// is shared by Japanese and Chinese, so it returns `None` and awaits detection/declaration.
+fn script_language_hint(text: &str) -> Option<&'static str> {
+    let counts = script_counts(text);
+    if counts.kana == 0 && counts.hangul == 0 {
+        return None;
+    }
+    if counts.hangul > counts.kana {
+        Some("ko")
+    } else {
+        Some("ja")
+    }
+}
+
+fn primary_language(code: &str) -> String {
+    code.trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+fn same_language_code(left: &str, right: &str) -> bool {
+    let left_primary = primary_language(left);
+    !left_primary.is_empty() && left_primary == primary_language(right)
+}
+
+fn is_cjk_language(code: &str) -> bool {
+    matches!(
+        primary_language(code).as_str(),
+        "ja" | "zh" | "ko" | "yue" | "wuu" | "nan" | "hak"
+    )
+}
+
+fn detected_matches_script(plain: &str, detected: &str) -> bool {
+    let counts = script_counts(plain);
+    let primary = primary_language(detected);
+    if counts.kana > 0 || counts.hangul > 0 {
+        return if counts.hangul > counts.kana {
+            primary == "ko"
+        } else {
+            primary == "ja"
+        };
+    }
+    if counts.han > 0 {
+        return is_cjk_language(&primary);
+    }
+    !is_cjk_language(&primary)
+}
+
+fn normalize_comparable(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn normalized_equivalent(left: &str, right: &str) -> bool {
+    normalize_comparable(left) == normalize_comparable(right)
+}
+
+/// A provider sometimes drops the CJK tail behind an ASCII token (`C109新刊...` -> `C109`).
+/// Compare Unicode characters directly so concise valid translations such as `こんにちは`
+/// -> `Hello` are not mistaken for truncation.
+fn looks_truncated(src: &str, candidate: &str) -> bool {
+    let src_len = src.trim().chars().count();
+    let candidate_len = candidate.trim().chars().count();
+    if src_len < 8 || candidate_len == 0 {
+        return false;
+    }
+    src.chars().any(is_cjk_char) && candidate_len * 10 < src_len * 7
+}
+
+fn candidate_matches_target(candidate: &str, target: &str) -> bool {
+    let counts = script_counts(candidate);
+    let cjk = counts.kana + counts.hangul + counts.han;
+    match primary_language(target).as_str() {
+        "ja" => {
+            if counts.hangul > counts.kana + counts.han {
+                return false;
+            }
+            let japanese = counts.kana + counts.han;
+            if japanese == 0 && counts.latin > 0 {
+                return false;
+            }
+            counts.latin <= japanese * 2
+        }
+        "ko" => {
+            if counts.kana + counts.han > counts.hangul {
+                return false;
+            }
+            if counts.hangul == 0 && counts.latin > 0 {
+                return false;
+            }
+            counts.latin <= counts.hangul * 2
+        }
+        "zh" | "yue" | "wuu" | "nan" | "hak" => {
+            if counts.kana > counts.han {
+                return false;
+            }
+            if counts.han == 0 && counts.latin > 0 {
+                return false;
+            }
+            counts.latin <= counts.han * 2
+        }
+        _ => {
+            // Non-CJK target (e.g. English): reject output still predominantly drawn from
+            // CJK source script, which is the signature of an untranslated result.
+            if cjk > 0 && cjk >= counts.latin {
+                return false;
+            }
+            true
+        }
+    }
+}
+
+fn candidate_is_usable(src: &str, candidate: &str, target: &str) -> bool {
+    !candidate.is_empty()
+        && !is_hallucinated_translation(src, candidate)
+        && is_sane_candidate(src, candidate)
+        && !normalized_equivalent(src, candidate)
+        && candidate_matches_target(candidate, target)
 }
 
 fn is_sane_candidate(src: &str, cand: &str) -> bool {
@@ -940,29 +1368,30 @@ fn strip_decorative_symbols(s: &str) -> String {
     filtered.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn pick_best_candidate(src: &str, primary: &str, alts: &[String]) -> String {
+fn pick_best_candidate(src: &str, primary: &str, alts: &[String], target: &str) -> Option<String> {
     let primary_t = primary.trim();
-    let primary_invalid =
-        is_hallucinated_translation(src, primary_t) || !is_sane_candidate(src, primary_t);
-    if !primary_invalid && (!is_suspiciously_short(src, primary_t) || alts.is_empty()) {
-        return primary_t.to_owned();
+    let primary_usable = candidate_is_usable(src, primary_t, target);
+    if primary_usable && !looks_truncated(src, primary_t) {
+        return Some(primary_t.to_owned());
     }
-    let mut best: Option<(&str, usize)> = if primary_invalid {
-        None
-    } else {
-        Some((primary_t, weighted_len(primary_t)))
-    };
+    let mut best: Option<&str> = None;
+    let mut best_len = 0usize;
+    if primary_usable {
+        best = Some(primary_t);
+        best_len = primary_t.chars().count();
+    }
     for alt in alts {
-        let a = alt.trim();
-        if is_hallucinated_translation(src, a) || !is_sane_candidate(src, a) {
+        let candidate = alt.trim();
+        if !candidate_is_usable(src, candidate, target) {
             continue;
         }
-        let score = weighted_len(a);
-        if best.is_none_or(|(_, best_score)| score > best_score) {
-            best = Some((a, score));
+        let length = candidate.chars().count();
+        if best.is_none() || length > best_len {
+            best = Some(candidate);
+            best_len = length;
         }
     }
-    best.map_or(primary_t, |(cand, _)| cand).to_owned()
+    best.map(str::to_owned)
 }
 
 fn split_leading_ascii_token(src: &str) -> Option<(&str, &str)> {
@@ -1016,6 +1445,8 @@ const INTERACTIVE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 const PREVIEW_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(3600);
 const CACHE_MAX_ENTRIES: usize = 2000;
+/// Minimum provider confidence (on a 0..=100 scale) accepted for language detection.
+const MIN_DETECT_CONFIDENCE: f64 = 50.0;
 
 fn translate_semaphore() -> &'static tokio::sync::Semaphore {
     static SEM: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
@@ -1051,6 +1482,27 @@ fn cache_get(key: &str) -> Option<TranslateResponse> {
     None
 }
 
+fn translate_cache_key(
+    source: &str,
+    target: &str,
+    format: &str,
+    text: &str,
+    spoiler: Option<&str>,
+) -> String {
+    format!(
+        "{source}\0{target}\0{format}\0{text}\0{}",
+        spoiler.unwrap_or_default()
+    )
+}
+
+/// Only real translations are cached; skipped/no-op replies must not pin an untranslated
+/// result in front of a later provider recovery.
+fn cache_response(cache_key: String, response: &TranslateResponse) {
+    if response.translated {
+        cache_put(cache_key, response.clone());
+    }
+}
+
 fn cache_put(key: String, value: TranslateResponse) {
     let Ok(mut guard) = translate_cache().lock() else {
         return;
@@ -1077,6 +1529,16 @@ struct DetectEntry {
     confidence: f64,
 }
 
+/// LibreTranslate normally reports confidence on a 0..=100 scale, but accept a 0..=1
+/// provider build as well by scaling fractional scores up.
+fn confidence_scale(confidences: impl IntoIterator<Item = f64>) -> f64 {
+    if confidences.into_iter().any(|confidence| confidence > 1.0) {
+        1.0
+    } else {
+        100.0
+    }
+}
+
 async fn detect_language(
     client: &reqwest::Client,
     translate_url: &str,
@@ -1099,11 +1561,16 @@ async fn detect_language(
         return None;
     }
     let entries: Vec<DetectEntry> = resp.json().await.ok()?;
+    let scale = confidence_scale(entries.iter().map(|entry| entry.confidence));
     entries
         .into_iter()
-        .filter(|e| language_code(&e.language) && e.confidence > 0.0)
+        .filter(|entry| {
+            language_code(&entry.language)
+                && entry.confidence > 0.0
+                && entry.confidence * scale >= MIN_DETECT_CONFIDENCE
+        })
         .max_by(|a, b| a.confidence.total_cmp(&b.confidence))
-        .map(|e| e.language)
+        .map(|entry| entry.language)
 }
 
 #[cfg(test)]
