@@ -27,6 +27,7 @@ use crate::router::{self, Route};
 use crate::state::alive::Alive;
 use crate::state::bridge::{admin, capabilities};
 
+use self::aio::AioPanel;
 use self::announcements::Announcements;
 use self::audit::Audit;
 use self::domains::Domains;
@@ -39,6 +40,7 @@ use self::rules::Rules;
 use self::scanners::Scanners;
 use self::settings_transfer::SettingsTransfer;
 
+mod aio;
 mod announcements;
 mod audit;
 mod domains;
@@ -203,6 +205,7 @@ pub fn Admin(section: String) -> impl IntoView {
                 Section::Audit => view! { <Audit/> }.into_any(),
                 Section::Topology if !page_served(Surface::AdminTopology) => unserved(Surface::AdminTopology),
                 Section::Topology => view! { <topology::System/> }.into_any(),
+                Section::Aio => view! { <AioPanel administrator=Some(administrator)/> }.into_any(),
                 Section::Protocol if !page_served(Surface::AdminProtocol) => unserved(Surface::AdminProtocol),
                 Section::Protocol => view! { <Protocol/> }.into_any(),
                 Section::SettingsTransfer if !page_served(Surface::AdminSettings) => unserved(Surface::AdminSettings),

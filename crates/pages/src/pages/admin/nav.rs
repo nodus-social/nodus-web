@@ -70,7 +70,7 @@ impl Section {
     /// configuration levers that do not fit those stories.
     pub const fn group(self) -> AdminGroup {
         match self {
-            Self::Overview | Self::Audit | Self::Topology | Self::Protocol => {
+            Self::Overview | Self::Audit | Self::Topology | Self::Aio | Self::Protocol => {
                 AdminGroup::Operations
             }
             Self::Domains | Self::Relays | Self::Federation => AdminGroup::Federation,

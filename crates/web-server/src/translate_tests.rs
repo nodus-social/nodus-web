@@ -23,6 +23,8 @@ fn test_app() -> Arc<crate::App> {
             stylesheet_css: None,
         }),
         dist: PathBuf::from("/nonexistent"),
+        aio_url: None,
+        hydrate_url: None,
     })
 }
 

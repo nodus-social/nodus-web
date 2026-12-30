@@ -49,6 +49,7 @@ fn each_group_keeps_the_sections_in_their_old_order() {
             Section::Overview,
             Section::Audit,
             Section::Topology,
+            Section::Aio,
             Section::Protocol,
             Section::Domains,
             Section::Relays,

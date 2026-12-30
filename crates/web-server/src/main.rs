@@ -13,6 +13,7 @@
 //! - `NODUS_SESSIONS` — the JSON file sessions survive a restart in (default
 //!   `/var/lib/nodus/sessions.json`; set it to `-` for memory only).
 
+mod aio;
 mod capabilities;
 mod content;
 mod document;
@@ -54,6 +55,8 @@ struct App {
     sessions: Arc<Sessions>,
     assets: std::sync::RwLock<Assets>,
     dist: PathBuf,
+    aio_url: Option<String>,
+    hydrate_url: Option<String>,
 }
 
 impl App {
@@ -167,6 +170,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         sessions: Arc::new(sessions),
         assets: std::sync::RwLock::new(assets),
         dist: PathBuf::from(&asset_dir),
+        aio_url: aio::env_url("NODUS_AIO_URL"),
+        hydrate_url: aio::env_url("NODUS_HYDRATE_URL"),
     });
 
     let router = router(app);
@@ -181,6 +186,14 @@ fn router(app: Arc<App>) -> Router {
         .route("/sw.js", get(service_worker))
         .route("/api/session", get(whoami).post(sign_in).delete(sign_out))
         .route("/api/session/style", post(update_session_style))
+        .route("/api/admin/aio/status", get(aio::status))
+        .route("/api/admin/aio/unlock", post(aio::unlock))
+        .route("/api/admin/aio/lock", post(aio::lock))
+        .route("/api/admin/aio/config", post(aio::config))
+        .route("/api/admin/aio/preflight", post(aio::preflight))
+        .route("/api/admin/aio/stack/{action}", post(aio::stack_action))
+        .route("/api/admin/aio/master/{action}", post(aio::master_action))
+        .route("/api/admin/aio/logs/{role}", get(aio::logs))
         .route("/public-api/status/{host}/{id}", get(public_api::status))
         .route(
             "/public-api/status/{host}/{id}/context",
@@ -1578,6 +1591,8 @@ mod tests {
                 stylesheet_css: None,
             }),
             dist: PathBuf::from("/nonexistent"),
+            aio_url: None,
+            hydrate_url: None,
         });
         (app, staff_id, user_id)
     }
@@ -1919,6 +1934,8 @@ mod tests {
             sessions: Arc::new(Sessions::load(None)),
             assets: std::sync::RwLock::new(Assets::discover(&PathBuf::from("/nonexistent"))),
             dist: PathBuf::from("/nonexistent"),
+            aio_url: None,
+            hydrate_url: None,
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();

@@ -59,6 +59,8 @@ pub enum Section {
     Audit,
     /// What the instance's own processes are doing.
     Topology,
+    /// Manage the Nodus All-in-One orchestrator.
+    Aio,
     /// What API this server publishes.
     Protocol,
     /// This instance's moderation settings, carried out of it or into it.
@@ -70,7 +72,7 @@ impl Section {
     ///
     /// The sidebar regroups these without renaming any; the order here is what keeps each
     /// group's rows in the order operators already know.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Overview,
         Self::Scanners,
         Self::Domains,
@@ -83,6 +85,7 @@ impl Section {
         Self::Rules,
         Self::Audit,
         Self::Topology,
+        Self::Aio,
         Self::Protocol,
         Self::SettingsTransfer,
     ];
@@ -103,6 +106,7 @@ impl Section {
             Self::Rules => "rules",
             Self::Audit => "audit",
             Self::Topology => "system",
+            Self::Aio => "aio",
             Self::Protocol => "protocol",
             Self::SettingsTransfer => "settings-transfer",
         }
@@ -133,6 +137,7 @@ impl Section {
             Self::Rules => "Instance rules",
             Self::Audit => "Audit log",
             Self::Topology => "System",
+            Self::Aio => "AIO Orchestrator",
             Self::Protocol => "Protocol",
             Self::SettingsTransfer => "Settings transfer",
         }
@@ -158,6 +163,7 @@ impl Section {
             }
             Self::Audit => "Administrative actions recorded by this server",
             Self::Topology => "What each process is doing, and what it just said",
+            Self::Aio => "Manage the Nodus All-in-One stack, logs, TLS, and master container",
             Self::Protocol => "The client API the SDK selects for this server",
             Self::SettingsTransfer => {
                 "Carry moderation settings to another instance, or bring them in"
