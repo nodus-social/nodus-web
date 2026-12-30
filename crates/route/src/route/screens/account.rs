@@ -9,7 +9,7 @@ use crate::chrome::LoadMore;
 use crate::components::CardRenderer;
 use crate::pages::people::Kind;
 
-use super::super::{Action, BACKFILL_POLL_MS, Runtime, TimelineKind, live};
+use super::super::{Action, Runtime, TimelineKind, live};
 use super::people::PeopleList;
 use super::profile_state::failure as profile_failure;
 use super::scroll;
@@ -238,6 +238,8 @@ pub fn AccountScreen(
         }
     });
 
+    let poll_attempt = RwSignal::new(0_u32);
+    let poll_stopped = RwSignal::new(false);
     let load_posts = Callback::new(move |after: Option<String>| {
         if posts_pending.get_untracked() {
             return;
@@ -261,6 +263,7 @@ pub fn AccountScreen(
                         if first_page {
                             posts_loaded.set(true);
                             posts_error.set(Some(message));
+                            poll_stopped.set(true);
                         } else {
                             error.set(Some(message));
                         }
@@ -274,10 +277,15 @@ pub fn AccountScreen(
             .load_timeline(kind.get_value(), after, done);
     });
 
-    let poll_tick = RwSignal::new(0_u32);
     let refresh_posts = Callback::new(move |()| {
+        if !pending.get_untracked()
+            || poll_stopped.get_untracked()
+            || !statuses.with_untracked(Vec::is_empty)
+        {
+            return;
+        }
         if posts_pending.get_untracked() {
-            poll_tick.update(|tick| *tick = tick.wrapping_add(1));
+            poll_attempt.update(|attempt| *attempt = attempt.saturating_add(1));
             return;
         }
         posts_pending.set(true);
@@ -286,9 +294,12 @@ pub fn AccountScreen(
                 posts_pending.set(false);
                 match result {
                     Ok(()) => error.set(None),
-                    Err(message) => error.set(Some(message)),
+                    Err(message) => {
+                        poll_stopped.set(true);
+                        error.set(Some(message));
+                    }
                 }
-                poll_tick.update(|tick| *tick = tick.wrapping_add(1));
+                poll_attempt.update(|attempt| *attempt = attempt.saturating_add(1));
             });
         });
         runtime
@@ -297,17 +308,33 @@ pub fn AccountScreen(
     });
 
     Effect::new(move |_| {
-        if !pending.get() || !alive.is_alive() {
+        if !pending.get() || poll_stopped.get() || !alive.is_alive() {
             return;
         }
-        let _ = poll_tick.get();
+        let has_items = !statuses.with(Vec::is_empty);
+        let attempt = poll_attempt.get();
+        let Some(delay_ms) = live::next_backfill_poll_ms(attempt, has_items) else {
+            return;
+        };
         runtime.get_value().after(
-            BACKFILL_POLL_MS,
+            delay_ms,
             Callback::new(move |()| {
-                alive.if_alive(|| refresh_posts.run(()));
+                alive.if_alive(|| {
+                    if pending.get_untracked()
+                        && !poll_stopped.get_untracked()
+                        && statuses.with_untracked(Vec::is_empty)
+                    {
+                        refresh_posts.run(());
+                    }
+                });
             }),
         );
     });
+
+    let stop_topic = runtime.get_value().watch_topic(&format!("account:{id}"));
+    if let Some(stop) = stop_topic {
+        on_cleanup(move || stop.run(()));
+    }
 
     let watched_id = id.clone();
     let stop_watch = runtime.get_value().watch_status_updates(Callback::new(
@@ -391,6 +418,8 @@ pub fn AccountScreen(
     let retry_posts = Callback::new(move |()| {
         posts_error.set(None);
         posts_loaded.set(false);
+        poll_stopped.set(false);
+        poll_attempt.set(0);
         load_posts.run(None);
     });
 
@@ -494,7 +523,9 @@ pub fn AccountScreen(
                         && (!posts_loaded.get()
                             || loading.get()
                             || filtered_loading.get()
-                            || pending.get())
+                            || (pending.get()
+                                && !poll_stopped.get()
+                                && poll_attempt.get() < live::MAX_BACKFILL_POLL_ATTEMPTS))
                 }>
                     <nodus_ui::StatusCardSkeletonList count=3/>
                 </Show>

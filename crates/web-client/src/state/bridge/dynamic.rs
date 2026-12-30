@@ -46,10 +46,20 @@ pub fn thread_meta(target: &ThreadTarget) -> PageMeta {
 }
 
 /// Records whether an account's post list still has background backfill queued.
-pub fn remember_account_pending(account_id: &str, pending: bool) {
-    ACCOUNT_PENDING.with_borrow_mut(|held| {
-        held.insert(account_id.to_owned(), pending);
+///
+/// Returns `true` when the stored value actually changed (including absent → `pending`).
+pub fn remember_account_pending(account_id: &str, pending: bool) -> bool {
+    let (changed, visible_change) = ACCOUNT_PENDING.with_borrow_mut(|held| {
+        let previous = held.insert(account_id.to_owned(), pending);
+        (
+            previous != Some(pending),
+            previous.unwrap_or(false) != pending,
+        )
     });
+    if visible_change {
+        super::schedule_repaint();
+    }
+    changed
 }
 
 /// Whether an account's post list last reported pending backfill.
@@ -136,7 +146,13 @@ pub async fn account_statuses_page(
             &page_params(cursor),
         )
         .map_err(|error| error.to_string())?;
-    let (statuses, meta) = fetch::<Vec<Status>>(&url, &token).await?;
+    let (statuses, meta) = match fetch::<Vec<Status>>(&url, &token).await {
+        Ok(answer) => answer,
+        Err(error) => {
+            remember_account_pending(account_id, false);
+            return Err(error);
+        }
+    };
     remember_account_pending(account_id, meta.backfill_pending);
     Ok((statuses, meta))
 }

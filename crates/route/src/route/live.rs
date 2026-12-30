@@ -147,5 +147,25 @@ pub fn apply_thread_update(
     false
 }
 
+/// Maximum number of automatic backfill poll attempts before stopping.
+pub const MAX_BACKFILL_POLL_ATTEMPTS: u32 = 5;
+
+/// Delay in milliseconds for backfill poll `attempt` (0-indexed).
+///
+/// Uses capped exponential backoff (`1500ms`, `3000ms`, `6000ms`, `10000ms`, `10000ms`)
+/// and returns `None` once items have arrived or `MAX_BACKFILL_POLL_ATTEMPTS` is reached.
+#[must_use]
+pub fn next_backfill_poll_ms(attempt: u32, has_items: bool) -> Option<u32> {
+    if has_items || attempt >= MAX_BACKFILL_POLL_ATTEMPTS {
+        return None;
+    }
+    Some(match attempt {
+        0 => 1_500,
+        1 => 3_000,
+        2 => 6_000,
+        _ => 10_000,
+    })
+}
+
 #[cfg(test)]
 mod tests;

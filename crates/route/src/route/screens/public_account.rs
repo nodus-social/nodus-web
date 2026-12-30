@@ -8,7 +8,7 @@ use nodus_client_core::model::{Account, Status};
 use crate::components::CardRenderer;
 use crate::relative_age;
 
-use super::super::{BACKFILL_POLL_MS, Runtime, live};
+use super::super::{Runtime, live};
 use super::account::profile_rows;
 use super::profile_state::failure as profile_failure;
 use super::scroll;
@@ -179,6 +179,8 @@ pub fn PublicAccountScreen(
 
     let statuses_host = host.clone();
     let statuses_pending = RwSignal::new(false);
+    let poll_attempt = RwSignal::new(0_u32);
+    let poll_stopped = RwSignal::new(false);
     let load_statuses = Callback::new(move |()| {
         if statuses_loaded.get_untracked() || statuses_pending.get_untracked() {
             return;
@@ -198,7 +200,10 @@ pub fn PublicAccountScreen(
                                 live::merge_newest_statuses(held, found);
                             });
                         }
-                        Err(message) => statuses_error.set(Some(message)),
+                        Err(message) => {
+                            poll_stopped.set(true);
+                            statuses_error.set(Some(message));
+                        }
                     }
                 });
             },
@@ -247,10 +252,16 @@ pub fn PublicAccountScreen(
     });
 
     let refresh_host = host.clone();
-    let poll_tick = RwSignal::new(0_u32);
     let refresh_statuses = Callback::new(move |()| {
+        if !pending.get_untracked()
+            || poll_stopped.get_untracked()
+            || statuses_error.get_untracked().is_some()
+            || !statuses.with_untracked(Vec::is_empty)
+        {
+            return;
+        }
         if statuses_pending.get_untracked() {
-            poll_tick.update(|tick| *tick = tick.wrapping_add(1));
+            poll_attempt.update(|attempt| *attempt = attempt.saturating_add(1));
             return;
         }
         statuses_pending.set(true);
@@ -278,9 +289,12 @@ pub fn PublicAccountScreen(
                                 }
                             }
                         }
-                        Err(message) => error.set(Some(message)),
+                        Err(message) => {
+                            poll_stopped.set(true);
+                            error.set(Some(message));
+                        }
                     }
-                    poll_tick.update(|tick| *tick = tick.wrapping_add(1));
+                    poll_attempt.update(|attempt| *attempt = attempt.saturating_add(1));
                 });
             },
         );
@@ -289,14 +303,30 @@ pub fn PublicAccountScreen(
             .load_public_account_statuses(refresh_host.clone(), wanted, done);
     });
     Effect::new(move |_| {
-        if !pending.get() || !alive.is_alive() || statuses_error.get().is_some() {
+        if !pending.get()
+            || poll_stopped.get()
+            || !alive.is_alive()
+            || statuses_error.get().is_some()
+        {
             return;
         }
-        let _ = poll_tick.get();
+        let has_items = !statuses.with(Vec::is_empty);
+        let attempt = poll_attempt.get();
+        let Some(delay_ms) = live::next_backfill_poll_ms(attempt, has_items) else {
+            return;
+        };
         runtime.get_value().after(
-            BACKFILL_POLL_MS,
+            delay_ms,
             Callback::new(move |()| {
-                alive.if_alive(|| refresh_statuses.run(()));
+                alive.if_alive(|| {
+                    if pending.get_untracked()
+                        && !poll_stopped.get_untracked()
+                        && statuses_error.get_untracked().is_none()
+                        && statuses.with_untracked(Vec::is_empty)
+                    {
+                        refresh_statuses.run(());
+                    }
+                });
             }),
         );
     });
@@ -458,6 +488,8 @@ pub fn PublicAccountScreen(
         if statuses_error.get_untracked().is_some() {
             statuses_error.set(None);
             statuses_loaded.set(false);
+            poll_stopped.set(false);
+            poll_attempt.set(0);
             load_statuses.run(());
         }
     });
@@ -597,7 +629,9 @@ pub fn PublicAccountScreen(
                                 && statuses_error.get().is_none()
                                 && (!statuses_loaded.get()
                                     || filtered_loading.get()
-                                    || pending.get())
+                                    || (pending.get()
+                                        && !poll_stopped.get()
+                                        && poll_attempt.get() < live::MAX_BACKFILL_POLL_ATTEMPTS))
                         }>
                             <nodus_ui::StatusCardSkeletonList count=3/>
                         </Show>

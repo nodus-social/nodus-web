@@ -254,6 +254,13 @@ pub trait Runtime: Send + Sync + 'static {
         None
     }
 
+    /// Subscribes to multiplexed client-sync updates for one topic while a screen is mounted.
+    ///
+    /// Returns a callback that releases the subscription on cleanup.
+    fn watch_topic(&self, _topic: &str) -> Option<Callback<()>> {
+        None
+    }
+
     /// Appends one live status to a held timeline, deduped by id.
     fn append_timeline_status(&self, _kind: &TimelineKind, _status: Status) {}
 

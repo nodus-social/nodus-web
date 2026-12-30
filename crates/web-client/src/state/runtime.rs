@@ -374,6 +374,17 @@ impl Runtime for ClientRuntime {
         }))
     }
 
+    fn watch_topic(&self, topic: &str) -> Option<Callback<()>> {
+        let guard = std::sync::Arc::new(std::sync::Mutex::new(Some(
+            crate::state::bridge::client_sync::subscribe(topic.to_owned(), Callback::new(|_| {})),
+        )));
+        Some(Callback::new(move |()| {
+            if let Ok(mut slot) = guard.lock() {
+                drop(slot.take());
+            }
+        }))
+    }
+
     fn append_timeline_status(&self, kind: &TimelineKind, status: Status) {
         if let TimelineKind::Account(id) = kind {
             timeline::append_status(Timeline::Account(id.clone()), None, status);

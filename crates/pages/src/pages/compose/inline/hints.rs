@@ -55,8 +55,16 @@ pub fn EmojiHints(
                                 let preview = hint.preview.clone();
                                 let label = format!(":{code}:");
                                 let face = if preview.starts_with("http") {
-                                    view! { <img class="h-5 w-5 object-contain" src=preview alt=""/> }
-                                        .into_any()
+                                    let src = nodus_ui::picture::remote_image(&preview);
+                                    view! {
+                                        <img
+                                            class="h-5 w-5 object-contain"
+                                            src=src
+                                            alt=""
+                                            referrerpolicy="no-referrer"
+                                        />
+                                    }
+                                    .into_any()
                                 } else {
                                     view! { <span class="text-base">{preview}</span> }.into_any()
                                 };

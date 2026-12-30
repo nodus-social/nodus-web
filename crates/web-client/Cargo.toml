@@ -69,9 +69,11 @@ web-sys = { version = "0.3", features = [
     "DragEvent",
     # The live stream is an `EventSource`: the browser parses the frames, dispatches the
     # `event:` names, and holds the connection, so this crate only reads what it hands over.
+    "CloseEvent",
     "Event",
     "EventSource",
     "MessageEvent",
+    "WebSocket",
     "History",
     "Location",
     "IntersectionObserver",

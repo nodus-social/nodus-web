@@ -8,7 +8,7 @@ use nodus_client_core::model::{Context, Status};
 use crate::components::CardRenderer;
 use crate::relative_age;
 
-use super::super::{BACKFILL_POLL_MS, Runtime, ThreadSlice, ThreadTarget, live};
+use super::super::{Runtime, ThreadSlice, ThreadTarget, live};
 use super::scroll;
 mod composer;
 use composer::ReplyComposer;
@@ -96,7 +96,8 @@ pub fn ThreadScreen(
     let error = RwSignal::new(None::<String>);
     let loading_older = RwSignal::new(false);
     let refreshing = RwSignal::new(false);
-    let poll_tick = RwSignal::new(0_u32);
+    let poll_attempt = RwSignal::new(0_u32);
+    let poll_stopped = RwSignal::new(false);
     let alive = crate::Alive::new();
 
     let load_id = id.clone();
@@ -208,7 +209,12 @@ pub fn ThreadScreen(
     let refresh_target = target.clone();
     let refresh_runtime = Arc::clone(&runtime);
     let refresh = Callback::new(move |()| {
-        if !alive.is_alive() || refreshing.get_untracked() {
+        if !alive.is_alive()
+            || refreshing.get_untracked()
+            || !pending.get_untracked()
+            || poll_stopped.get_untracked()
+            || !replies.with_untracked(Vec::is_empty)
+        {
             return;
         }
         refreshing.set(true);
@@ -236,10 +242,11 @@ pub fn ThreadScreen(
                     }
                     Err(message) => {
                         pending.set(false);
+                        poll_stopped.set(true);
                         error.set(Some(message));
                     }
                 }
-                poll_tick.update(|tick| *tick = tick.wrapping_add(1));
+                poll_attempt.update(|attempt| *attempt = attempt.saturating_add(1));
             });
         });
         runtime.load_thread_slice(target, None, done);
@@ -247,14 +254,25 @@ pub fn ThreadScreen(
 
     let poll_runtime = Arc::clone(&runtime);
     Effect::new(move |_| {
-        if !pending.get() || !alive.is_alive() {
+        if !pending.get() || poll_stopped.get() || !alive.is_alive() {
             return;
         }
-        let _ = poll_tick.get();
+        let has_items = !replies.with(Vec::is_empty);
+        let attempt = poll_attempt.get();
+        let Some(delay_ms) = live::next_backfill_poll_ms(attempt, has_items) else {
+            return;
+        };
         poll_runtime.after(
-            BACKFILL_POLL_MS,
+            delay_ms,
             Callback::new(move |()| {
-                alive.if_alive(|| refresh.run(()));
+                alive.if_alive(|| {
+                    if pending.get_untracked()
+                        && !poll_stopped.get_untracked()
+                        && replies.with_untracked(Vec::is_empty)
+                    {
+                        refresh.run(());
+                    }
+                });
             }),
         );
     });
@@ -268,8 +286,6 @@ pub fn ThreadScreen(
                 status.set(focal);
                 ancestors.set(chain);
                 replies.set(answers);
-            } else if pending.get_untracked() {
-                poll_tick.update(|tick| *tick = tick.wrapping_add(1));
             }
         });
     }));

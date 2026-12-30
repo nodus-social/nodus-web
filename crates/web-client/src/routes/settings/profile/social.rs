@@ -438,7 +438,12 @@ pub(crate) fn SocialProfileCard() -> impl IntoView {
                                 let src = nodus_ui::picture::remote_image(&item.url);
                                 view! {
                                     <li class="flex items-center gap-1.5 rounded-box border border-base-300 px-2 py-1 text-xs">
-                                        <img src=src alt=code.clone() class="h-5 w-5 object-contain" />
+                                        <img
+                                            src=src
+                                            alt=code.clone()
+                                            class="h-5 w-5 object-contain"
+                                            referrerpolicy="no-referrer"
+                                        />
                                         <span>{format!(":{code}:")}</span>
                                         <button
                                             type="button"

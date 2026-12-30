@@ -37,6 +37,7 @@ use crate::state::oauth;
 pub mod accounts;
 pub mod actions;
 pub mod capabilities;
+pub mod client_sync;
 pub(crate) mod custom_emojis;
 pub mod groups;
 pub mod media;
@@ -526,6 +527,7 @@ pub fn install_reactive_root() {
     provider::install();
     misskey::reactions::install();
     capabilities::install();
+    client_sync::install();
     custom_emojis::install();
     admin::install();
     feed_ui();
@@ -853,6 +855,7 @@ fn forget_account_views() {
     forget_extension_answer();
     custom_emojis::forget();
     admin::forget_standing();
+    client_sync::reset();
 }
 
 /// Show another account without signing out of this one.

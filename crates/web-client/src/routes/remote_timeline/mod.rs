@@ -87,21 +87,150 @@ pub fn RemoteTimelineScreen(host: String, channel: String) -> impl IntoView {
         });
     }
 
-    // Live EventSource lifecycle: connects while mounted, unpaused, and on Nodus; closes on
-    // pause/navigation so the backend drops the subscriber and stops the upstream WS when idle.
+    // Live stream lifecycle: prefers the single multiplexed Nodus Client Sync WS
+    // (`remote_timeline:<host>:<channel>`), dropping the ref-counted subscription on
+    // pause/navigation. Falls back gracefully to the existing SSE EventSource only if
+    // the WebSocket enters Fallback state (failed to open / unsupported).
     #[cfg(target_arch = "wasm32")]
     {
-        let host = host_key.clone();
-        let ch = ch_key.clone();
+        use crate::state::bridge::client_sync::{self, ClientSyncEvent, ClientSyncState};
+
+        let host_ws = host_key.clone();
+        let ch_ws = ch_key.clone();
+        let apply_status = Callback::new(move |status: Status| {
+            alive.if_alive(|| {
+                live_status.set(LiveStatus::Live);
+                let scroll_y = web_sys::window()
+                    .and_then(|w| w.scroll_y().ok())
+                    .unwrap_or(0.0);
+                if scroll_y > 150.0 {
+                    pending_new.update(|buf| {
+                        if !buf.iter().any(|s| s.id == status.id)
+                            && !items.with_untracked(|cur| cur.iter().any(|s| s.id == status.id))
+                        {
+                            buf.insert(0, status);
+                        }
+                    });
+                } else {
+                    items.update(|list| {
+                        if let Some(existing) = list.iter_mut().find(|s| s.id == status.id) {
+                            *existing = status;
+                        } else {
+                            list.insert(0, status);
+                            list.truncate(MAX_TIMELINE_ITEMS);
+                        }
+                    });
+                }
+            });
+        });
+        let apply_delete = Callback::new(move |deleted_id: String| {
+            let deleted_id = deleted_id.trim().to_owned();
+            if deleted_id.is_empty() {
+                return;
+            }
+            alive.if_alive(|| {
+                items.update(|list| list.retain(|s| s.id != deleted_id));
+                pending_new.update(|buf| buf.retain(|s| s.id != deleted_id));
+            });
+        });
+
+        let refresh_host = host_key.clone();
+        let refresh_ch = ch_key.clone();
+        Effect::new(move |_| {
+            if !is_nodus.get() || paused.get() {
+                live_status.set(LiveStatus::Paused);
+                return;
+            }
+            let topic = format!("remote_timeline:{host_ws}:{ch_ws}");
+            let r_host = refresh_host.clone();
+            let r_ch = refresh_ch.clone();
+            live_status.set(match client_sync::state().get_untracked() {
+                ClientSyncState::Open => LiveStatus::Live,
+                _ => LiveStatus::Connecting,
+            });
+            let guard = client_sync::subscribe(
+                topic,
+                Callback::new(move |event: ClientSyncEvent| match event {
+                    ClientSyncEvent::Event { kind, payload, .. } => match kind.as_str() {
+                        "remote.status" | "status.upsert" => {
+                            let raw = payload.get("status").unwrap_or(&payload);
+                            if let Ok(status) = serde_json::from_value::<Status>(raw.clone()) {
+                                apply_status.run(status);
+                            }
+                        }
+                        "remote.delete" | "status.delete" => {
+                            if let Some(id) = payload
+                                .as_str()
+                                .or_else(|| payload.get("id").and_then(serde_json::Value::as_str))
+                            {
+                                apply_delete.run(id.to_owned());
+                            }
+                        }
+                        "remote.stream_status" | "status" => {
+                            if let Ok(info) = serde_json::from_value::<
+                                remote_timeline::RemoteStreamStatus,
+                            >(payload)
+                            {
+                                alive.if_alive(|| {
+                                    subscribers.set(info.subscribers);
+                                    if info.active {
+                                        live_status.set(LiveStatus::Live);
+                                    }
+                                });
+                            }
+                        }
+                        _ => {}
+                    },
+                    ClientSyncEvent::Resync { .. } => {
+                        let host = r_host.clone();
+                        let ch = r_ch.clone();
+                        spawn_local(async move {
+                            if let Ok(page) = remote_timeline::fetch_page(&host, &ch, None).await {
+                                alive.if_alive(|| {
+                                    subscribers.set(page.subscribers);
+                                    items.update(|list| {
+                                        for s in page.items.into_iter().rev() {
+                                            if !list.iter().any(|cur| cur.id == s.id) {
+                                                list.insert(0, s);
+                                            }
+                                        }
+                                        list.truncate(MAX_TIMELINE_ITEMS);
+                                    });
+                                });
+                            }
+                        });
+                    }
+                }),
+            );
+            let guard = StoredValue::new_local(guard);
+            on_cleanup(move || {
+                guard.update_value(client_sync::UnsubscribeGuard::unsubscribe);
+                guard.dispose();
+            });
+        });
+
+        // Graceful SSE fallback when the multiplexed WebSocket fails to open.
+        let host_sse = host_key.clone();
+        let ch_sse = ch_key.clone();
         Effect::new(move |_| {
             use wasm_bindgen::JsCast as _;
             use wasm_bindgen::closure::Closure;
 
             if !is_nodus.get() || paused.get() {
-                live_status.set(LiveStatus::Paused);
                 return;
             }
-            let Ok(url) = remote_timeline::stream_url(&host, &ch) else {
+            match client_sync::state().get() {
+                ClientSyncState::Open => {
+                    live_status.set(LiveStatus::Live);
+                    return;
+                }
+                ClientSyncState::Fallback => {}
+                ClientSyncState::Idle | ClientSyncState::Connecting => {
+                    return;
+                }
+            }
+
+            let Ok(url) = remote_timeline::stream_url(&host_sse, &ch_sse) else {
                 live_status.set(LiveStatus::Error);
                 return;
             };
@@ -134,51 +263,17 @@ pub fn RemoteTimelineScreen(host: String, channel: String) -> impl IntoView {
                     let Some(text) = ev.data().as_string() else {
                         return;
                     };
-                    let Ok(status) = serde_json::from_str::<Status>(&text) else {
-                        return;
-                    };
-                    alive.if_alive(|| {
-                        live_status.set(LiveStatus::Live);
-                        let scroll_y = web_sys::window()
-                            .and_then(|w| w.scroll_y().ok())
-                            .unwrap_or(0.0);
-                        if scroll_y > 150.0 {
-                            pending_new.update(|buf| {
-                                if !buf.iter().any(|s| s.id == status.id)
-                                    && !items
-                                        .with_untracked(|cur| cur.iter().any(|s| s.id == status.id))
-                                {
-                                    buf.insert(0, status);
-                                }
-                            });
-                        } else {
-                            items.update(|list| {
-                                if let Some(existing) = list.iter_mut().find(|s| s.id == status.id)
-                                {
-                                    *existing = status;
-                                } else {
-                                    list.insert(0, status);
-                                    list.truncate(MAX_TIMELINE_ITEMS);
-                                }
-                            });
-                        }
-                    });
+                    if let Ok(status) = serde_json::from_str::<Status>(&text) {
+                        apply_status.run(status);
+                    }
                 },
             );
 
             let on_delete = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(
                 move |ev: web_sys::MessageEvent| {
-                    let Some(text) = ev.data().as_string() else {
-                        return;
-                    };
-                    let deleted_id = text.trim().to_owned();
-                    if deleted_id.is_empty() {
-                        return;
+                    if let Some(text) = ev.data().as_string() {
+                        apply_delete.run(text);
                     }
-                    alive.if_alive(|| {
-                        items.update(|list| list.retain(|s| s.id != deleted_id));
-                        pending_new.update(|buf| buf.retain(|s| s.id != deleted_id));
-                    });
                 },
             );
 

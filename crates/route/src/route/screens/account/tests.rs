@@ -765,3 +765,23 @@ fn profile_pinned_page_paints_above_the_timeline_without_duplicates() {
         "pinned post must not repeat in the regular list: {html}"
     );
 }
+
+#[test]
+fn backfill_poll_uses_capped_exponential_backoff_and_stops_when_items_arrive_or_max_reached() {
+    use crate::route::live::{MAX_BACKFILL_POLL_ATTEMPTS, next_backfill_poll_ms};
+
+    assert_eq!(next_backfill_poll_ms(0, false), Some(1_500));
+    assert_eq!(next_backfill_poll_ms(1, false), Some(3_000));
+    assert_eq!(next_backfill_poll_ms(2, false), Some(6_000));
+    assert_eq!(next_backfill_poll_ms(3, false), Some(10_000));
+    assert_eq!(next_backfill_poll_ms(4, false), Some(10_000));
+    assert_eq!(
+        next_backfill_poll_ms(MAX_BACKFILL_POLL_ATTEMPTS, false),
+        None
+    );
+    assert_eq!(next_backfill_poll_ms(99, false), None);
+
+    // Stops immediately as soon as any item is already present.
+    assert_eq!(next_backfill_poll_ms(0, true), None);
+    assert_eq!(next_backfill_poll_ms(1, true), None);
+}

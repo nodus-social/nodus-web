@@ -85,11 +85,12 @@ pub fn EmojiButton(
 ) -> impl IntoView {
     let shortcode = emoji.shortcode.clone();
     let label = format!(":{}:", emoji.shortcode);
-    let url = if emoji.url.is_empty() {
+    let raw_url = if emoji.url.is_empty() {
         emoji.static_url.clone().unwrap_or_default()
     } else {
         emoji.url.clone()
     };
+    let url = nodus_ui::picture::remote_image(&raw_url);
     view! {
         <button
             type="button"
@@ -103,7 +104,14 @@ pub fn EmojiButton(
                 }
             }
         >
-            <img class="h-5 w-5" src=url alt=shortcode.clone() loading="lazy" decoding="async"/>
+            <img
+                class="h-5 w-5"
+                src=url
+                alt=shortcode.clone()
+                loading="lazy"
+                decoding="async"
+                referrerpolicy="no-referrer"
+            />
         </button>
     }
 }

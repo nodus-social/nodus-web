@@ -16,7 +16,9 @@ pub fn Identity(
     let thumbnail = move || {
         info.get()
             .and_then(|info| info.thumbnail)
-            .map_or_else(String::new, |thumbnail| thumbnail.url)
+            .map_or_else(String::new, |thumbnail| {
+                nodus_ui::picture::remote_image(&thumbnail.url)
+            })
     };
     let title = move || info.get().map_or_else(String::new, |info| info.title);
     let line = move || {
@@ -61,7 +63,15 @@ pub fn Identity(
     view! {
         <div class="flex items-start gap-3">
             <Show when=move || info.get().is_some_and(|info| info.thumbnail.is_some())>
-                <img class="h-16 w-16 rounded-box object-cover" width="64" height="64" decoding="async" alt="" src=thumbnail/>
+                <img
+                    class="h-16 w-16 rounded-box object-cover"
+                    width="64"
+                    height="64"
+                    decoding="async"
+                    referrerpolicy="no-referrer"
+                    alt=""
+                    src=thumbnail
+                />
             </Show>
             <div class="min-w-0">
                 <p class="truncate font-medium">{title}</p>

@@ -242,7 +242,9 @@ async fn ensure_account(
             return Ok(false);
         }
     }
+    let was_pending = super::dynamic::account_pending(id);
     let (items, meta) = super::dynamic::account_statuses_page(id, cursor).await?;
+    let pending_changed = was_pending != meta.backfill_pending;
     let empty = items.is_empty();
     let (existing, previous_cursor) = read(Timeline::Account(id.to_owned()), None);
     let which = Timeline::Account(id.to_owned());
@@ -257,7 +259,7 @@ async fn ensure_account(
             .or_else(|| cursor.map(ToOwned::to_owned));
         let next_cursor =
             live::cursor_after_page(held_cursor, meta.next, empty, meta.backfill_pending);
-        if changed || next_cursor != previous_cursor {
+        if changed || pending_changed || next_cursor != previous_cursor {
             let page = TimelinePage {
                 status_ids: combined.iter().map(|status| status.id.clone()).collect(),
                 max_id: next_cursor,
@@ -288,7 +290,7 @@ async fn ensure_account(
                 meta.backfill_pending,
             )
         };
-        if changed || next_cursor != previous_cursor || !had_existing {
+        if changed || pending_changed || next_cursor != previous_cursor || !had_existing {
             let page = TimelinePage {
                 status_ids: combined.iter().map(|status| status.id.clone()).collect(),
                 max_id: next_cursor,

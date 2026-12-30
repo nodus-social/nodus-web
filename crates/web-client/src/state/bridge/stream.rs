@@ -176,7 +176,7 @@ pub fn unwatch_updates(token: u64) {
 }
 
 /// Hands one live status to every mounted screen that asked for it.
-fn notify_updates(status: Status) {
+pub(super) fn notify_updates(status: Status) {
     let listeners: Vec<Callback<Status>> =
         UPDATE_WATCHERS.with_borrow(|held| held.iter().map(|(_, listener)| *listener).collect());
     for listener in listeners {
