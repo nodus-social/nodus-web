@@ -1274,10 +1274,7 @@ fn candidate_matches_target(candidate: &str, target: &str) -> bool {
         _ => {
             // Non-CJK target (e.g. English): reject output still predominantly drawn from
             // CJK source script, which is the signature of an untranslated result.
-            if cjk > 0 && cjk >= counts.latin {
-                return false;
-            }
-            true
+            !(cjk > 0 && cjk >= counts.latin)
         }
     }
 }
