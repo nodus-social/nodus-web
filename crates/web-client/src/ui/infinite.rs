@@ -17,7 +17,7 @@ pub fn Infinite(
     let live = Arc::new(AtomicBool::new(true));
     let enabled = Arc::new(AtomicBool::new(false));
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = (&live, &enabled);
+    let _ = &live;
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -67,5 +67,11 @@ pub fn Infinite(
         });
     }
 
-    view! { <div node_ref=node class="h-px w-full"></div> }
+    view! {
+        <div
+            node_ref=node
+            class="h-px w-full"
+            data-auto-more=move || if active.get() { "asking" } else { "idle" }
+        ></div>
+    }
 }

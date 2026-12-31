@@ -31,37 +31,54 @@ pub fn PublicAccountScreen(
     #[prop(optional)] initial_tab: nodus_web::shared::router::ProfileTab,
 ) -> impl IntoView {
     let runtime = StoredValue::new(runtime);
-    let account = RwSignal::new(runtime.get_value().public_account(&host, &id));
-    let statuses = RwSignal::new(runtime.get_value().public_account_statuses(&host, &id));
+    let initial_account = runtime.get_value().public_account(&host, &id);
+    let resolved_init = initial_account
+        .as_ref()
+        .map_or_else(|| id.clone(), |found| found.id.clone());
+    let account = RwSignal::new(initial_account);
+    let resolved = RwSignal::new(resolved_init.clone());
+    let statuses = RwSignal::new(
+        runtime
+            .get_value()
+            .public_account_statuses(&host, &resolved_init),
+    );
     let pinned = RwSignal::new(
         runtime
             .get_value()
-            .public_account_pinned_statuses(&host, &id),
+            .public_account_pinned_statuses(&host, &resolved_init),
     );
     let account_loaded = RwSignal::new(account.get_untracked().is_some());
     let statuses_loaded = RwSignal::new(
         runtime
             .get_value()
-            .public_account_statuses_loaded(&host, &id),
+            .public_account_statuses_loaded(&host, &resolved_init),
     );
     let pinned_loaded = RwSignal::new(
         runtime
             .get_value()
-            .public_account_pinned_statuses_loaded(&host, &id),
+            .public_account_pinned_statuses_loaded(&host, &resolved_init),
     );
     let account_error = RwSignal::new(None::<String>);
     let statuses_error = RwSignal::new(None::<String>);
-    let followers = RwSignal::new(runtime.get_value().public_account_followers(&host, &id));
-    let following = RwSignal::new(runtime.get_value().public_account_following(&host, &id));
+    let followers = RwSignal::new(
+        runtime
+            .get_value()
+            .public_account_followers(&host, &resolved_init),
+    );
+    let following = RwSignal::new(
+        runtime
+            .get_value()
+            .public_account_following(&host, &resolved_init),
+    );
     let followers_cursor = RwSignal::new(
         runtime
             .get_value()
-            .public_account_followers_cursor(&host, &id),
+            .public_account_followers_cursor(&host, &resolved_init),
     );
     let following_cursor = RwSignal::new(
         runtime
             .get_value()
-            .public_account_following_cursor(&host, &id),
+            .public_account_following_cursor(&host, &resolved_init),
     );
     let followers_loading = RwSignal::new(false);
     let following_loading = RwSignal::new(false);
@@ -70,11 +87,6 @@ pub fn PublicAccountScreen(
     // The address may name the account rather than number it. Once the first read comes
     // back the account's own id is known, and every further read uses that: a name is an
     // address, an id is what the graph endpoints take.
-    let resolved = RwSignal::new(
-        account
-            .get_untracked()
-            .map_or_else(|| id.clone(), |found| found.id),
-    );
     let tab = RwSignal::new(initial_tab);
     let post_filter = RwSignal::new(
         if initial_tab == nodus_web::shared::router::ProfileTab::Media {
@@ -107,7 +119,7 @@ pub fn PublicAccountScreen(
     } else {
         runtime
             .get_value()
-            .public_account_meta(&host, &id)
+            .public_account_meta(&host, &resolved_init)
             .and_then(|meta| meta.next)
     };
     let filtered_statuses = RwSignal::new(initial_filtered);
@@ -123,12 +135,12 @@ pub fn PublicAccountScreen(
     let error = RwSignal::new(None::<String>);
     let alive = crate::Alive::new();
     let meta_host = host.clone();
-    let meta_id = id.clone();
     let page_meta = Signal::derive(move || {
         runtime.get_value().revision().get();
+        let resolved_id = resolved.get();
         runtime
             .get_value()
-            .public_account_meta(&meta_host, &meta_id)
+            .public_account_meta(&meta_host, &resolved_id)
     });
     let pending = Signal::derive(move || page_meta.get().is_some_and(|meta| meta.backfill_pending));
 
@@ -433,7 +445,6 @@ pub fn PublicAccountScreen(
         page_meta.get().and_then(|meta| meta.next)
     });
     let older_host = host.clone();
-    let older_id = id.clone();
     let older_pending = RwSignal::new(false);
     let load_older = Callback::new(move |before: Option<String>| {
         if !alive.is_alive() {
@@ -476,7 +487,7 @@ pub fn PublicAccountScreen(
         );
         runtime.get_value().load_public_account_statuses_before(
             older_host.clone(),
-            older_id.clone(),
+            resolved.get_untracked(),
             last,
             done,
         );

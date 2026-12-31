@@ -27,7 +27,7 @@ use crate::state::bridge::{actions, dispatch, pages, revision, timeline, with_sd
 ///
 /// `None` for the posts is "not read yet"; `Some(Vec::new())` is a genuinely empty
 /// account, which must not be mistaken for a missing read and fetched again.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct PublicAccount {
     account: Option<Account>,
     statuses: Option<Vec<Status>>,
@@ -144,6 +144,180 @@ fn account_cache_keys(host: &str, account: &Account) -> Vec<(String, String)> {
     keys
 }
 
+fn normalized_host(host: &str) -> String {
+    host.trim().to_ascii_lowercase()
+}
+
+fn normalized_account_segment(segment: &str) -> String {
+    segment.trim().trim_start_matches('@').to_ascii_lowercase()
+}
+
+/// Whether one cached public-account entry answers the route's host and id.
+///
+/// A route may name the account by its original handle casing (`Colon_BR`), while SSR
+/// seeding, account lookups, and status pages store it by lowercase handle and by account
+/// id. Matching all four spellings here is what keeps those paths from missing each other.
+fn public_account_entry_matches(
+    key: &(String, String),
+    entry: &PublicAccount,
+    host: &str,
+    id: &str,
+) -> bool {
+    let wanted_host = normalized_host(host);
+    let wanted_segment = id.trim().trim_start_matches('@');
+    let wanted_id = normalized_account_segment(wanted_segment);
+    if wanted_id.is_empty() {
+        return false;
+    }
+    let key_host_matches =
+        wanted_host.is_empty() || key.0.trim().eq_ignore_ascii_case(&wanted_host);
+    if key_host_matches
+        && key
+            .1
+            .trim()
+            .trim_start_matches('@')
+            .eq_ignore_ascii_case(&wanted_id)
+    {
+        return true;
+    }
+    let Some(account) = entry.account.as_ref() else {
+        return false;
+    };
+    let acct = account.acct.trim().trim_start_matches('@');
+    let (name, acct_host) = match acct.split_once('@') {
+        Some((name, host)) => (name.trim(), Some(host.trim())),
+        None => (acct.trim(), None),
+    };
+    let host_matches = wanted_host.is_empty()
+        || key_host_matches
+        || acct_host.is_some_and(|held| held.eq_ignore_ascii_case(&wanted_host));
+    if !host_matches {
+        return false;
+    }
+    account.id.trim().eq_ignore_ascii_case(wanted_segment)
+        || acct.eq_ignore_ascii_case(wanted_segment)
+        || name.eq_ignore_ascii_case(&wanted_id)
+        || (!wanted_host.is_empty()
+            && format!("{name}@{wanted_host}").eq_ignore_ascii_case(wanted_segment))
+}
+
+fn lookup_public_account<T>(
+    host: &str,
+    id: &str,
+    pick: impl Fn(&PublicAccount) -> Option<T>,
+) -> Option<T> {
+    PUBLIC_ACCOUNT.with(|cache| {
+        let map = cache.borrow();
+        if let Some(entry) = map.get(&(host.to_owned(), id.to_owned()))
+            && let Some(value) = pick(entry)
+        {
+            return Some(value);
+        }
+        map.iter().find_map(|(key, entry)| {
+            public_account_entry_matches(key, entry, host, id)
+                .then(|| pick(entry))
+                .flatten()
+        })
+    })
+}
+
+/// Every cache key that holds the account addressed by `host`/`id`, including the canonical
+/// primary key even when it was not cached yet.
+fn public_account_alias_keys(
+    map: &std::collections::HashMap<(String, String), PublicAccount>,
+    host: &str,
+    id: &str,
+) -> Vec<(String, String)> {
+    let mut keys: Vec<(String, String)> = map
+        .iter()
+        .filter(|(key, entry)| public_account_entry_matches(key, entry, host, id))
+        .map(|(key, _)| key.clone())
+        .collect();
+    let primary = (host.to_owned(), id.to_owned());
+    if !keys.contains(&primary) {
+        keys.push(primary);
+    }
+    if let Some(account) = keys
+        .iter()
+        .find_map(|key| map.get(key).and_then(|entry| entry.account.clone()))
+    {
+        for alias in account_cache_keys(host, &account) {
+            if !keys.contains(&alias) {
+                keys.push(alias);
+            }
+        }
+        let acct_norm = normalized_account_segment(&account.acct);
+        let (name, acct_host) = match acct_norm.split_once('@') {
+            Some((name, host)) if !host.is_empty() => (name.to_owned(), Some(host.to_owned())),
+            _ => (acct_norm, None),
+        };
+        let hosts = [normalized_host(host), acct_host.unwrap_or_default()];
+        for map_key in map.keys() {
+            let key_host = normalized_host(&map_key.0);
+            let key_id = normalized_account_segment(&map_key.1);
+            let belongs = hosts
+                .iter()
+                .any(|held| !held.is_empty() && held == &key_host)
+                && (key_id == normalized_account_segment(&account.id) || key_id == name);
+            if belongs && !keys.contains(map_key) {
+                keys.push(map_key.clone());
+            }
+        }
+        let lowered = (normalized_host(host), normalized_account_segment(id));
+        if !lowered.0.is_empty() && !lowered.1.is_empty() && !keys.contains(&lowered) {
+            keys.push(lowered);
+        }
+    }
+    keys
+}
+
+fn public_account_id_for(host: &str, id: &str) -> Option<String> {
+    lookup_public_account(host, id, |entry| {
+        entry.account.as_ref().map(|account| account.id.clone())
+    })
+}
+
+/// Merges one statuses page into every alias of a public account and derives its next cursor.
+fn store_public_account_statuses(
+    host: &str,
+    id: &str,
+    incoming: &[Status],
+    meta: &PageMeta,
+) -> bool {
+    let mut changed = false;
+    PUBLIC_ACCOUNT.with(|cache| {
+        let mut map = cache.borrow_mut();
+        let keys = public_account_alias_keys(&map, host, id);
+        let previous_statuses = keys
+            .iter()
+            .find_map(|key| map.get(key).and_then(|entry| entry.statuses.clone()));
+        let previous_meta = keys
+            .iter()
+            .find_map(|key| map.get(key).and_then(|entry| entry.meta.clone()));
+        let mut merged = previous_statuses.unwrap_or_default();
+        changed = live::merge_newest_statuses(&mut merged, incoming.to_vec());
+        let previous_next = previous_meta.as_ref().and_then(|held| held.next.clone());
+        let new_meta = Some(PageMeta {
+            next: live::cursor_after_page(
+                previous_next,
+                meta.next.clone(),
+                incoming.is_empty(),
+                meta.backfill_pending,
+            ),
+            backfill_pending: meta.backfill_pending,
+        });
+        if previous_meta != new_meta {
+            changed = true;
+        }
+        for key in keys {
+            let held = map.entry(key).or_default();
+            held.statuses = Some(merged.clone());
+            held.meta = new_meta.clone();
+        }
+    });
+    changed
+}
+
 pub(crate) fn seed_public_account(
     host: &str,
     segment: &str,
@@ -227,9 +401,10 @@ pub(crate) fn cache_account_for_nav(host: &str, segment: &str, account: &Account
         cache_public_account(host, account);
         PUBLIC_ACCOUNT.with(|cache| {
             let mut map = cache.borrow_mut();
-            map.entry((host.to_owned(), segment.to_owned()))
-                .or_default()
-                .account = Some(account.clone());
+            let keys = public_account_alias_keys(&map, host, segment);
+            for key in keys {
+                map.entry(key).or_default().account = Some(account.clone());
+            }
         });
     }
 }
@@ -242,41 +417,37 @@ pub(crate) fn find_public_status(id: &str) -> Option<Status> {
     let suffix = format!("/{trimmed}");
     PUBLIC_STATUS.with(|cache| {
         let map = cache.borrow();
-        map.get(trimmed).cloned().or_else(|| {
-            map.values()
-                .find(|s| {
-                    s.url
-                        .as_deref()
-                        .is_some_and(|u| u.trim_end_matches('/').ends_with(&suffix))
+        map.get(trimmed)
+            .cloned()
+            .or_else(|| {
+                map.iter().find_map(|(key, status)| {
+                    (key.trim()
+                        .trim_end_matches('/')
+                        .eq_ignore_ascii_case(trimmed))
+                    .then(|| status.clone())
                 })
-                .cloned()
-        })
+            })
+            .or_else(|| {
+                map.values()
+                    .find(|s| {
+                        s.id.trim().eq_ignore_ascii_case(trimmed)
+                            || s.url.as_deref().is_some_and(|u| {
+                                u.trim_end_matches('/').eq_ignore_ascii_case(&suffix)
+                                    || u.trim_end_matches('/')
+                                        .to_ascii_lowercase()
+                                        .ends_with(&suffix.to_ascii_lowercase())
+                            })
+                    })
+                    .cloned()
+            })
     })
 }
 
 fn find_public_account_by_handle(host: &str, name: &str) -> Option<Account> {
-    let wanted_host = host.trim().to_ascii_lowercase();
-    let wanted_name = name.trim().trim_start_matches('@').to_ascii_lowercase();
-    if wanted_host.is_empty() || wanted_name.is_empty() {
+    if normalized_host(host).is_empty() || normalized_account_segment(name).is_empty() {
         return None;
     }
-    let wanted_full = format!("{wanted_name}@{wanted_host}");
-    PUBLIC_ACCOUNT.with(|cache| {
-        let map = cache.borrow();
-        map.get(&(wanted_host.clone(), wanted_name.clone()))
-            .and_then(|held| held.account.clone())
-            .or_else(|| {
-                map.values().find_map(|held| {
-                    let acct = held.account.as_ref()?;
-                    let norm = acct
-                        .acct
-                        .trim()
-                        .trim_start_matches('@')
-                        .to_ascii_lowercase();
-                    (norm == wanted_full).then(|| acct.clone())
-                })
-            })
-    })
+    lookup_public_account(host, name, |entry| entry.account.clone())
 }
 
 /// Remembers the screen under a More page, so its section stays marked while the page is open.
@@ -470,14 +641,7 @@ impl Runtime for ClientRuntime {
     }
 
     fn public_account(&self, host: &str, id: &str) -> Option<Account> {
-        let key = (host.to_owned(), id.to_owned());
-        PUBLIC_ACCOUNT
-            .with(|cache| {
-                cache
-                    .borrow()
-                    .get(&key)
-                    .and_then(|held| held.account.clone())
-            })
+        lookup_public_account(host, id, |entry| entry.account.clone())
             .or_else(|| find_public_account_by_handle(host, id))
             .or_else(|| {
                 let local_host = self.session().map(|s| s.host);
@@ -491,7 +655,6 @@ impl Runtime for ClientRuntime {
         id: String,
         done: Callback<Result<Account, String>>,
     ) {
-        let key = (host.clone(), id.clone());
         spawn_local(async move {
             let result = crate::public::account(&host, &id)
                 .await
@@ -499,7 +662,11 @@ impl Runtime for ClientRuntime {
             if let Ok(account) = &result {
                 cache_public_account(&host, account);
                 PUBLIC_ACCOUNT.with(|cache| {
-                    cache.borrow_mut().entry(key).or_default().account = Some(account.clone());
+                    let mut map = cache.borrow_mut();
+                    let keys = public_account_alias_keys(&map, &host, &id);
+                    for key in keys {
+                        map.entry(key).or_default().account = Some(account.clone());
+                    }
                 });
                 revision().update(|n| *n += 1);
             }
@@ -510,50 +677,23 @@ impl Runtime for ClientRuntime {
     }
 
     fn public_account_statuses(&self, host: &str, id: &str) -> Vec<Status> {
-        let key = (host.to_owned(), id.to_owned());
-        PUBLIC_ACCOUNT.with(|cache| {
-            cache
-                .borrow()
-                .get(&key)
-                .and_then(|held| held.statuses.clone())
-                .unwrap_or_default()
-        })
+        lookup_public_account(host, id, |entry| entry.statuses.clone()).unwrap_or_default()
     }
 
     fn public_account_statuses_loaded(&self, host: &str, id: &str) -> bool {
-        let key = (host.to_owned(), id.to_owned());
-        PUBLIC_ACCOUNT.with(|cache| {
-            cache
-                .borrow()
-                .get(&key)
-                .is_some_and(|held| held.statuses.is_some())
-        })
+        lookup_public_account(host, id, |entry| entry.statuses.is_some().then_some(())).is_some()
     }
 
     fn public_account_meta(&self, host: &str, id: &str) -> Option<PageMeta> {
-        let key = (host.to_owned(), id.to_owned());
-        PUBLIC_ACCOUNT.with(|cache| cache.borrow().get(&key).and_then(|held| held.meta.clone()))
+        lookup_public_account(host, id, |entry| entry.meta.clone())
     }
 
     fn public_account_pinned_statuses(&self, host: &str, id: &str) -> Vec<Status> {
-        let key = (host.to_owned(), id.to_owned());
-        PUBLIC_ACCOUNT.with(|cache| {
-            cache
-                .borrow()
-                .get(&key)
-                .and_then(|held| held.pinned.clone())
-                .unwrap_or_default()
-        })
+        lookup_public_account(host, id, |entry| entry.pinned.clone()).unwrap_or_default()
     }
 
     fn public_account_pinned_statuses_loaded(&self, host: &str, id: &str) -> bool {
-        let key = (host.to_owned(), id.to_owned());
-        PUBLIC_ACCOUNT.with(|cache| {
-            cache
-                .borrow()
-                .get(&key)
-                .is_some_and(|held| held.pinned.is_some())
-        })
+        lookup_public_account(host, id, |entry| entry.pinned.is_some().then_some(())).is_some()
     }
 
     fn load_public_account_pinned_statuses(
@@ -562,7 +702,6 @@ impl Runtime for ClientRuntime {
         id: String,
         done: Callback<Result<Vec<Status>, String>>,
     ) {
-        let key = (host.clone(), id.clone());
         spawn_local(async move {
             let result = crate::public::account_statuses_page_query(
                 &host,
@@ -578,19 +717,9 @@ impl Runtime for ClientRuntime {
                 }
                 PUBLIC_ACCOUNT.with(|cache| {
                     let mut held_accounts = cache.borrow_mut();
-                    let known_account = held_accounts
-                        .get(&key)
-                        .and_then(|entry| entry.account.clone())
-                        .or_else(|| {
-                            held_accounts
-                                .get(&(key.0.to_ascii_lowercase(), key.1.clone()))
-                                .and_then(|entry| entry.account.clone())
-                        });
-                    held_accounts.entry(key).or_default().pinned = Some(statuses.clone());
-                    if let Some(account) = known_account {
-                        for alias in account_cache_keys(&host, &account) {
-                            held_accounts.entry(alias).or_default().pinned = Some(statuses.clone());
-                        }
+                    let keys = public_account_alias_keys(&held_accounts, &host, &id);
+                    for key in keys {
+                        held_accounts.entry(key).or_default().pinned = Some(statuses.clone());
                     }
                 });
                 revision().update(|n| *n += 1);
@@ -606,7 +735,6 @@ impl Runtime for ClientRuntime {
         id: String,
         done: Callback<Result<Vec<Status>, String>>,
     ) {
-        let key = (host.clone(), id.clone());
         spawn_local(async move {
             let result = crate::public::account_statuses_page(&host, &id, None)
                 .await
@@ -615,32 +743,7 @@ impl Runtime for ClientRuntime {
                 for s in statuses {
                     cache_public_status(&host, s);
                 }
-                let mut changed = false;
-                PUBLIC_ACCOUNT.with(|cache| {
-                    let mut held_accounts = cache.borrow_mut();
-                    let held = held_accounts.entry(key).or_default();
-                    let mut merged = held.statuses.take().unwrap_or_default();
-                    changed = live::merge_newest_statuses(&mut merged, statuses.clone());
-                    held.statuses = Some(merged);
-                    let previous_next = held.meta.as_ref().and_then(|held| held.next.clone());
-                    // An authoritative first-page response replaces any stale cursor; only
-                    // an empty page while backfill is pending keeps the asking cursor.
-                    let next = live::cursor_after_page(
-                        previous_next,
-                        meta.next.clone(),
-                        statuses.is_empty(),
-                        meta.backfill_pending,
-                    );
-                    let new_meta = Some(PageMeta {
-                        next,
-                        backfill_pending: meta.backfill_pending,
-                    });
-                    if held.meta != new_meta {
-                        changed = true;
-                        held.meta = new_meta;
-                    }
-                });
-                if changed {
+                if store_public_account_statuses(&host, &id, statuses, meta) {
                     revision().update(|n| *n += 1);
                 }
             }
@@ -713,7 +816,6 @@ impl Runtime for ClientRuntime {
         max_id: String,
         done: Callback<Result<(Vec<Status>, PageMeta), String>>,
     ) {
-        let key = (host.clone(), id.clone());
         spawn_local(async move {
             let result = crate::public::account_statuses_page(&host, &id, Some(&max_id))
                 .await
@@ -722,29 +824,7 @@ impl Runtime for ClientRuntime {
                 for s in older {
                     cache_public_status(&host, s);
                 }
-                let mut changed = false;
-                PUBLIC_ACCOUNT.with(|cache| {
-                    let mut held_accounts = cache.borrow_mut();
-                    let held = held_accounts.entry(key).or_default();
-                    let mut merged = held.statuses.take().unwrap_or_default();
-                    changed = live::merge_newest_statuses(&mut merged, older.clone());
-                    held.statuses = Some(merged);
-                    let previous_next = held.meta.as_ref().and_then(|held| held.next.clone());
-                    let new_meta = Some(PageMeta {
-                        next: live::cursor_after_page(
-                            previous_next,
-                            meta.next.clone(),
-                            older.is_empty(),
-                            meta.backfill_pending,
-                        ),
-                        backfill_pending: meta.backfill_pending,
-                    });
-                    if held.meta != new_meta {
-                        changed = true;
-                        held.meta = new_meta;
-                    }
-                });
-                if changed {
+                if store_public_account_statuses(&host, &id, older, meta) {
                     revision().update(|n| *n += 1);
                 }
             }
@@ -753,21 +833,11 @@ impl Runtime for ClientRuntime {
     }
 
     fn public_account_followers(&self, host: &str, id: &str) -> Option<Vec<Account>> {
-        PUBLIC_EDGES.with(|cache| {
-            cache
-                .borrow()
-                .get(&(host.to_owned(), id.to_owned(), true))
-                .map(|(items, _)| items.clone())
-        })
+        lookup_public_edges(host, id, true, |items, _| Some(items.clone()))
     }
 
     fn public_account_followers_cursor(&self, host: &str, id: &str) -> Option<String> {
-        PUBLIC_EDGES.with(|cache| {
-            cache
-                .borrow()
-                .get(&(host.to_owned(), id.to_owned(), true))
-                .and_then(|(_, cursor)| cursor.clone())
-        })
+        lookup_public_edges(host, id, true, |_, cursor| cursor.clone())
     }
 
     fn load_public_account_followers(
@@ -799,21 +869,11 @@ impl Runtime for ClientRuntime {
     }
 
     fn public_account_following(&self, host: &str, id: &str) -> Option<Vec<Account>> {
-        PUBLIC_EDGES.with(|cache| {
-            cache
-                .borrow()
-                .get(&(host.to_owned(), id.to_owned(), false))
-                .map(|(items, _)| items.clone())
-        })
+        lookup_public_edges(host, id, false, |items, _| Some(items.clone()))
     }
 
     fn public_account_following_cursor(&self, host: &str, id: &str) -> Option<String> {
-        PUBLIC_EDGES.with(|cache| {
-            cache
-                .borrow()
-                .get(&(host.to_owned(), id.to_owned(), false))
-                .and_then(|(_, cursor)| cursor.clone())
-        })
+        lookup_public_edges(host, id, false, |_, cursor| cursor.clone())
     }
 
     fn load_public_account_following(
@@ -1230,6 +1290,47 @@ impl Runtime for ClientRuntime {
     }
 }
 
+fn public_edges_entry_matches(
+    key: &(String, String, bool),
+    host: &str,
+    id: &str,
+    resolved_id: Option<&str>,
+    followers: bool,
+) -> bool {
+    if key.2 != followers || !key.0.trim().eq_ignore_ascii_case(host.trim()) {
+        return false;
+    }
+    let wanted = normalized_account_segment(id);
+    if wanted.is_empty() {
+        return false;
+    }
+    let held = normalized_account_segment(&key.1);
+    held == wanted
+        || resolved_id.is_some_and(|resolved| held == normalized_account_segment(resolved))
+}
+
+fn lookup_public_edges<T>(
+    host: &str,
+    id: &str,
+    followers: bool,
+    pick: impl Fn(&Vec<Account>, &Option<String>) -> Option<T>,
+) -> Option<T> {
+    let resolved = public_account_id_for(host, id);
+    PUBLIC_EDGES.with(|cache| {
+        let map = cache.borrow();
+        if let Some((items, cursor)) = map.get(&(host.to_owned(), id.to_owned(), followers))
+            && let Some(value) = pick(items, cursor)
+        {
+            return Some(value);
+        }
+        map.iter().find_map(|(key, (items, cursor))| {
+            public_edges_entry_matches(key, host, id, resolved.as_deref(), followers)
+                .then(|| pick(items, cursor))
+                .flatten()
+        })
+    })
+}
+
 #[expect(
     clippy::type_complexity,
     reason = "internal helper carries the paged (items, next_cursor) Callback signature"
@@ -1242,7 +1343,6 @@ fn load_public_edge_page(
     q: Option<String>,
     done: Callback<Result<(Vec<Account>, Option<String>), String>>,
 ) {
-    let key = (host.clone(), id.clone(), followers);
     let is_append = after.is_some();
     let has_query = q.as_deref().is_some_and(|s| !s.trim().is_empty());
     spawn_local(async move {
@@ -1258,18 +1358,46 @@ fn load_public_edge_page(
                 cache_public_account(&host, acct);
             }
             if !has_query {
+                let resolved = public_account_id_for(&host, &id);
                 PUBLIC_EDGES.with(|cache| {
                     let mut map = cache.borrow_mut();
-                    if is_append {
-                        let entry = map.entry(key).or_insert_with(|| (Vec::new(), None));
+                    let mut keys: Vec<(String, String, bool)> = map
+                        .keys()
+                        .filter(|key| {
+                            public_edges_entry_matches(
+                                key,
+                                &host,
+                                &id,
+                                resolved.as_deref(),
+                                followers,
+                            )
+                        })
+                        .cloned()
+                        .collect();
+                    let primary = (host.clone(), id.clone(), followers);
+                    if !keys.contains(&primary) {
+                        keys.push(primary);
+                    }
+                    if let Some(resolved_id) = resolved.as_ref() {
+                        let resolved_key = (host.clone(), resolved_id.clone(), followers);
+                        if !keys.contains(&resolved_key) {
+                            keys.push(resolved_key);
+                        }
+                    }
+                    let previous = keys.iter().find_map(|key| map.get(key).cloned());
+                    let (items, cursor) = if is_append {
+                        let (mut items, _) = previous.unwrap_or_default();
                         for acct in accounts {
-                            if !entry.0.iter().any(|existing| existing.id == acct.id) {
-                                entry.0.push(acct.clone());
+                            if !items.iter().any(|existing| existing.id == acct.id) {
+                                items.push(acct.clone());
                             }
                         }
-                        entry.1 = next.clone();
+                        (items, next.clone())
                     } else {
-                        map.insert(key, (accounts.clone(), next.clone()));
+                        (accounts.clone(), next.clone())
+                    };
+                    for key in keys {
+                        map.insert(key, (items.clone(), cursor.clone()));
                     }
                 });
                 revision().update(|n| *n += 1);
@@ -1320,5 +1448,168 @@ mod tests {
         assert!(should_prune_block(true, &ok));
         assert!(!should_prune_block(false, &ok));
         assert!(!should_prune_block(true, &Err("refused".to_owned())));
+    }
+
+    fn parsed_account(id: &str, acct: &str) -> Account {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "acct": acct,
+        }))
+        .expect("test account decodes")
+    }
+
+    fn parsed_status(id: &str, account: &Account) -> Status {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "created_at": "2026-01-01T00:00:00Z",
+            "content": "<p>hello</p>",
+            "visibility": "public",
+            "account": account,
+        }))
+        .expect("test status decodes")
+    }
+
+    #[test]
+    fn uppercase_route_handle_resolves_seeded_public_account_aliases() {
+        let host = "alias-case.test";
+        let account = parsed_account("01maj", "Colon_BR@alias-case.test");
+        let status = parsed_status("90", &account);
+        seed_public_account(
+            host,
+            "01maj",
+            account.clone(),
+            Some(vec![status.clone()]),
+            Some(vec![status]),
+        );
+        seed_public_account_meta(
+            host,
+            "01maj",
+            &account,
+            PageMeta {
+                next: Some("80".to_owned()),
+                backfill_pending: true,
+            },
+        );
+
+        let runtime = ClientRuntime;
+        let found = <ClientRuntime as Runtime>::public_account(&runtime, host, "Colon_BR")
+            .expect("uppercase handle finds seeded account");
+        assert_eq!(found.id, "01maj");
+
+        let statuses =
+            <ClientRuntime as Runtime>::public_account_statuses(&runtime, host, "Colon_BR");
+        assert_eq!(statuses.len(), 1);
+        assert_eq!(statuses[0].id, "90");
+        assert!(<ClientRuntime as Runtime>::public_account_statuses_loaded(
+            &runtime, host, "COLON_BR"
+        ));
+        let meta = <ClientRuntime as Runtime>::public_account_meta(&runtime, host, "Colon_BR")
+            .expect("uppercase handle finds seeded meta");
+        assert_eq!(meta.next.as_deref(), Some("80"));
+        assert!(meta.backfill_pending);
+        assert_eq!(
+            <ClientRuntime as Runtime>::public_account_pinned_statuses(&runtime, host, "Colon_BR")
+                .len(),
+            1
+        );
+        assert!(
+            <ClientRuntime as Runtime>::public_account_pinned_statuses_loaded(
+                &runtime, host, "Colon_BR"
+            )
+        );
+    }
+
+    #[test]
+    fn storing_a_statuses_page_updates_meta_and_cursors_across_all_aliases() {
+        let host = "cursor-case.test";
+        let account = parsed_account("7", "Colon_BR@cursor-case.test");
+        let first = parsed_status("90", &account);
+        let second = parsed_status("80", &account);
+        seed_public_account(host, "7", account.clone(), Some(vec![first.clone()]), None);
+        seed_public_account_meta(
+            host,
+            "7",
+            &account,
+            PageMeta {
+                next: Some("80".to_owned()),
+                backfill_pending: false,
+            },
+        );
+
+        let changed = store_public_account_statuses(
+            host,
+            "7",
+            &[second.clone()],
+            &PageMeta {
+                next: Some("70".to_owned()),
+                backfill_pending: true,
+            },
+        );
+        assert!(changed);
+        let runtime = ClientRuntime;
+        let statuses =
+            <ClientRuntime as Runtime>::public_account_statuses(&runtime, host, "COLON_BR");
+        assert_eq!(statuses.len(), 2);
+        assert!(statuses.iter().any(|status| status.id == "90"));
+        assert!(statuses.iter().any(|status| status.id == "80"));
+        let meta = <ClientRuntime as Runtime>::public_account_meta(&runtime, host, "Colon_BR")
+            .expect("alias keeps the updated meta");
+        assert_eq!(meta.next.as_deref(), Some("70"));
+        assert!(meta.backfill_pending);
+
+        // An empty pending page keeps the asking cursor instead of ending pagination.
+        let _ = store_public_account_statuses(
+            host,
+            "7",
+            &[],
+            &PageMeta {
+                next: None,
+                backfill_pending: true,
+            },
+        );
+        let meta = <ClientRuntime as Runtime>::public_account_meta(&runtime, host, "Colon_BR")
+            .expect("cursor survives a pending empty page");
+        assert_eq!(meta.next.as_deref(), Some("70"));
+    }
+
+    #[test]
+    fn public_status_lookup_matches_ids_ignoring_case() {
+        let host = "status-case.test";
+        let account = parsed_account("01maj", "Colon_BR@status-case.test");
+        let status = parsed_status("01May", &account);
+        seed_public_status(host, Some("01Map"), &status);
+        assert_eq!(
+            find_public_status("01may").map(|held| held.id),
+            Some("01May".to_owned())
+        );
+        assert_eq!(
+            find_public_status("01map").map(|held| held.id),
+            Some("01May".to_owned())
+        );
+    }
+
+    #[test]
+    fn public_thread_meta_keys_ignore_host_and_id_case() {
+        let target = ThreadTarget::Public {
+            host: "Misskey.IO".to_owned(),
+            id: "01Map".to_owned(),
+        };
+        crate::state::bridge::dynamic::remember_thread_meta(
+            &target,
+            PageMeta {
+                next: Some("older".to_owned()),
+                backfill_pending: false,
+            },
+        );
+        let lookup = ThreadTarget::Public {
+            host: "misskey.io".to_owned(),
+            id: "01map".to_owned(),
+        };
+        assert_eq!(
+            crate::state::bridge::dynamic::thread_meta(&lookup)
+                .next
+                .as_deref(),
+            Some("older")
+        );
     }
 }

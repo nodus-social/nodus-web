@@ -329,6 +329,8 @@ pub(crate) fn render_signed_in_remote_thread(
     route_id: &str,
     status: &nodus_client_core::model::Status,
     context: &nodus_client_core::model::Context,
+    context_next: Option<&str>,
+    backfill_pending: bool,
     style: Option<&SessionStyle>,
 ) -> String {
     let mut status = status.clone();
@@ -349,6 +351,8 @@ pub(crate) fn render_signed_in_remote_thread(
         "route_id": route_id,
         "status": &status,
         "context": &context,
+        "context_next": context_next,
+        "backfill_pending": backfill_pending,
     });
     let reader_owned = reader.clone();
     let runtime = StaticRuntime::thread_for(&reader_owned, status, context);
@@ -1648,6 +1652,7 @@ pub(crate) fn percent_decode(value: &str) -> String {
 }
 
 /// An anonymous shared link: the post and its thread, read without a session.
+#[cfg(test)]
 pub fn render_public_thread(
     assets: &document::Assets,
     host: &str,
@@ -1666,6 +1671,7 @@ pub fn render_public_thread(
 }
 
 /// The public thread paint with an explicit Nodus host for a test.
+#[cfg(test)]
 pub(crate) fn render_public_thread_with_web(
     assets: &document::Assets,
     web_host: Option<&str>,
@@ -1674,35 +1680,92 @@ pub(crate) fn render_public_thread_with_web(
     status: nodus_client_core::model::Status,
     context: nodus_client_core::model::Context,
 ) -> String {
-    render_public_thread_with_options(assets, web_host, host, id, status, context, false, None)
+    render_public_thread_with_options(
+        assets, web_host, host, id, status, context, false, false, None,
+    )
 }
 
-/// The public thread paint with an explicit shared-with-sensitive-media switch.
-pub(crate) fn render_public_thread_explicit(
+/// The public thread paint; `show_sensitive` lets an explicit share link advertise a
+/// sensitive post's text and media to link unfurlers, while `discord_embed` keeps
+/// Discord-only component payloads off every other unfurler (including Telegram).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one public thread paint needs the request facts, status/context, sensitivity and preview translation"
+)]
+#[cfg(test)]
+pub(crate) fn render_public_thread_with_options(
     assets: &document::Assets,
     web_host: Option<&str>,
     host: &str,
     id: &str,
     status: nodus_client_core::model::Status,
     context: nodus_client_core::model::Context,
+    show_sensitive: bool,
+    discord_embed: bool,
+    discord_translation: Option<&DiscordTranslation>,
 ) -> String {
-    render_public_thread_with_options(assets, web_host, host, id, status, context, true, None)
+    render_public_thread_inner(
+        assets,
+        web_host,
+        host,
+        id,
+        status,
+        context,
+        None,
+        false,
+        show_sensitive,
+        discord_embed,
+        discord_translation,
+    )
 }
 
-/// The public thread paint; `show_sensitive` lets an explicit share link advertise a
-/// sensitive post's text and media to link unfurlers.
 #[expect(
     clippy::too_many_arguments,
-    reason = "one public thread paint needs the request facts, status/context, sensitivity and preview translation"
+    reason = "one public thread paint needs the request facts, paging meta, status/context, sensitivity and preview translation"
 )]
-pub(crate) fn render_public_thread_with_options(
+pub(crate) fn render_public_thread_with_meta(
+    assets: &document::Assets,
+    web_host: Option<&str>,
+    host: &str,
+    id: &str,
+    status: nodus_client_core::model::Status,
+    context: nodus_client_core::model::Context,
+    context_next: Option<&str>,
+    backfill_pending: bool,
+    show_sensitive: bool,
+    discord_embed: bool,
+    discord_translation: Option<&DiscordTranslation>,
+) -> String {
+    render_public_thread_inner(
+        assets,
+        web_host,
+        host,
+        id,
+        status,
+        context,
+        context_next,
+        backfill_pending,
+        show_sensitive,
+        discord_embed,
+        discord_translation,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one public thread paint needs the request facts, paging meta, status/context, sensitivity and preview translation"
+)]
+fn render_public_thread_inner(
     assets: &document::Assets,
     web_host: Option<&str>,
     host: &str,
     id: &str,
     mut status: nodus_client_core::model::Status,
     mut context: nodus_client_core::model::Context,
+    context_next: Option<&str>,
+    backfill_pending: bool,
     show_sensitive: bool,
+    discord_embed: bool,
     discord_translation: Option<&DiscordTranslation>,
 ) -> String {
     nodus_ui::html::sanitize_status(&mut status);
@@ -1747,28 +1810,34 @@ pub(crate) fn render_public_thread_with_options(
     let meta_images: Vec<String> = if sensitive_hidden {
         Vec::new()
     } else {
-        let mut images: Vec<String> = status
-            .media_attachments
-            .iter()
-            .filter_map(|media| match media.kind {
+        let mut images: Vec<String> = Vec::new();
+        for media in &status.media_attachments {
+            let raw = match media.kind {
                 nodus_client_core::model::MediaKind::Image => {
-                    media.url.clone().or_else(|| media.preview_url.clone())
+                    media.url.as_deref().or(media.preview_url.as_deref())
                 }
-                _ => media.preview_url.clone().or_else(|| media.url.clone()),
-            })
-            .filter(|url| !url.trim().is_empty())
-            .take(4)
-            .collect();
-        if images.is_empty() && !status.account.avatar.trim().is_empty() {
-            images.push(status.account.avatar.clone());
+                _ => media.preview_url.as_deref().or(media.url.as_deref()),
+            };
+            if let Some(url) = raw.and_then(|raw| social_media_url(raw, web_host)) {
+                if !images.contains(&url) {
+                    images.push(url);
+                }
+                if images.len() >= 4 {
+                    break;
+                }
+            }
+        }
+        if images.is_empty() {
+            if let Some(url) = social_media_url(&status.account.avatar, web_host) {
+                images.push(url);
+            }
         }
         images
     };
-    let meta_url = status
-        .url
-        .clone()
-        .filter(|url| !url.trim().is_empty())
-        .or_else(|| web_host.map(|host| format!("https://{}{path}", host.trim_end_matches('/'))));
+    let nodus_post_url = web_host
+        .map(|h| format!("https://{}{path}", h.trim_end_matches('/')))
+        .or_else(|| status.url.clone().filter(|url| !url.trim().is_empty()));
+    let meta_url = nodus_post_url.clone();
     let mut gallery_urls: Vec<String> = Vec::new();
     let mut gallery_descriptions: Vec<String> = Vec::new();
     if !sensitive_hidden {
@@ -1807,9 +1876,6 @@ pub(crate) fn render_public_thread_with_options(
             }
         }
     }
-    let nodus_post_url = web_host
-        .map(|h| format!("https://{}{path}", h.trim_end_matches('/')))
-        .or_else(|| status.url.clone().filter(|url| !url.trim().is_empty()));
     let nodus_profile_url = web_host.map(|h| {
         format!(
             "https://{}{}",
@@ -1817,7 +1883,7 @@ pub(crate) fn render_public_thread_with_options(
             document::link_hosts_for(web_host, None, Some(host)).account_path(&status.account.acct)
         )
     });
-    let discord_component = if sensitive_hidden {
+    let discord_component = if sensitive_hidden || !discord_embed {
         None
     } else {
         discord_post_component(
@@ -1845,6 +1911,8 @@ pub(crate) fn render_public_thread_with_options(
         "route_id": id,
         "status": &status,
         "context": &context,
+        "context_next": context_next,
+        "backfill_pending": backfill_pending,
     });
     let inner = painted_with_web_host(web_host, Some(host), || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
@@ -1919,15 +1987,58 @@ pub(crate) struct DiscordTranslation {
 }
 
 /// Escapes Discord markdown so a post, name or translation cannot restructure the embed.
+///
+/// Underscores are left alone: Discord renders them literally in inline text, and a
+/// backslash before one leaks through as `\_` for handles such as `Colon_BR`.
 fn discord_inline(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 8);
     for ch in text.chars() {
-        if matches!(ch, '\\' | '*' | '_' | '`' | '~' | '[' | ']') {
+        if matches!(ch, '\\' | '*' | '`' | '~' | '[' | ']') {
             out.push('\\');
         }
         out.push(ch);
     }
     out
+}
+
+/// A public absolute https URL an unfurler can fetch for a preview image.
+fn valid_https_media_url(raw: &str) -> bool {
+    if raw.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+        return false;
+    }
+    let Ok(parsed) = url::Url::parse(raw) else {
+        return false;
+    };
+    parsed.scheme() == "https"
+        && parsed.host_str().is_some_and(|host| !host.is_empty())
+        && parsed.username().is_empty()
+        && parsed.password().is_none()
+}
+
+/// A media URL for link unfurlers: absolute https, and routed through this Nodus host's
+/// anonymous-aware image proxy when the picture lives on another host.
+fn social_media_url(raw: &str, web_host: Option<&str>) -> Option<String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let host = web_host
+        .map(|host| host.trim().trim_end_matches('/'))
+        .filter(|host| !host.is_empty());
+    let Some(host) = host else {
+        return valid_https_media_url(raw).then(|| raw.to_owned());
+    };
+    if raw.starts_with('/') && !raw.starts_with("//") {
+        let absolute = format!("https://{host}{raw}");
+        return valid_https_media_url(&absolute).then_some(absolute);
+    }
+    let proxied = nodus_ui::picture::remote_picture_url(raw, Some(host));
+    let absolute = if proxied.starts_with('/') {
+        format!("https://{host}{proxied}")
+    } else {
+        proxied
+    };
+    valid_https_media_url(&absolute).then_some(absolute)
 }
 
 /// A plain http(s) URL Discord may fetch for a thumbnail or gallery item.
@@ -2424,9 +2535,17 @@ pub(crate) fn render_public_account_with_web_tab_pinned(
     let meta_images = if account.avatar.trim().is_empty() {
         Vec::new()
     } else {
-        vec![account.avatar.clone()]
+        social_media_url(&account.avatar, web_host)
+            .into_iter()
+            .collect()
     };
-    let meta_url = web_host.map(|host| format!("https://{}{path}", host.trim_end_matches('/')));
+    let account_path = format!(
+        "{}{}",
+        document::link_hosts_for(web_host, None, Some(host)).account_path(&account.acct),
+        tab.suffix()
+    );
+    let meta_url =
+        web_host.map(|host| format!("https://{}{account_path}", host.trim_end_matches('/')));
     let meta = document::SocialMeta {
         title: Some(display.clone()),
         description: meta_description,
@@ -4073,6 +4192,8 @@ mod painting {
             "route-10",
             &focal,
             &ctx,
+            Some("reply-cursor"),
+            true,
             None,
         );
         let (_, after) = signed_html
@@ -4086,6 +4207,8 @@ mod painting {
         assert_eq!(parsed["kind"], "thread");
         assert_eq!(parsed["host"], "remote.example");
         assert_eq!(parsed["route_id"], "route-10");
+        assert_eq!(parsed["context_next"], "reply-cursor");
+        assert_eq!(parsed["backfill_pending"], true);
         assert!(signed_html.contains("Remote focal body"), "{signed_html}");
         assert!(!signed_html.contains("Loading thread…"), "{signed_html}");
     }
@@ -4195,25 +4318,28 @@ mod painting {
             processing_state: None,
             processing_progress: None,
         }];
-        let thread = super::render_public_thread_with_web(
+        let thread = super::render_public_thread_with_options(
             &test_assets(),
             Some("nodus.test"),
             "pages.example",
             "10",
             status,
             nodus_client_core::model::Context::default(),
+            false,
+            true,
+            None,
         );
         for needle in [
             "<meta name=\"description\"",
             "<meta property=\"og:title\"",
             "A public post about things",
             "<meta property=\"og:description\"",
-            "<meta property=\"og:image\" content=\"https://files.test/full.png\"",
-            "<meta property=\"og:url\"",
+            "<meta property=\"og:image\" content=\"https://nodus.test/public-api/image?url=https%3A%2F%2Ffiles.test%2Ffull.png\"",
+            "<meta property=\"og:url\" content=\"https://nodus.test/@alice@pages.example/10\"",
             "<meta property=\"og:type\" content=\"article\"",
             "<meta name=\"twitter:card\" content=\"summary_large_image\"",
             "<meta name=\"twitter:image\"",
-            "<link rel=\"canonical\"",
+            "<link rel=\"canonical\" href=\"https://nodus.test/@alice@pages.example/10\"",
         ] {
             assert!(thread.contains(needle), "missing {needle}: {thread}");
         }
@@ -4236,7 +4362,8 @@ mod painting {
             "<meta property=\"og:type\" content=\"profile\"",
             "Alice Example (@alice@pages.example)",
             "<meta property=\"og:title\"",
-            "<link rel=\"canonical\"",
+            "<meta property=\"og:url\" content=\"https://nodus.test/@alice@pages.example\"",
+            "<link rel=\"canonical\" href=\"https://nodus.test/@alice@pages.example\"",
         ] {
             assert!(profile.contains(needle), "missing {needle}: {profile}");
         }
@@ -4273,6 +4400,7 @@ mod painting {
             status,
             nodus_client_core::model::Context::default(),
             false,
+            true,
             Some(&translation),
         );
         let payload = html
@@ -4397,13 +4525,16 @@ mod painting {
                 processing_progress: None,
             },
         ];
-        let html = super::render_public_thread_with_web(
+        let html = super::render_public_thread_with_options(
             &test_assets(),
             Some("nodus.test"),
             "pages.example",
             "10",
             status,
             nodus_client_core::model::Context::default(),
+            false,
+            true,
+            None,
         );
         let payload = html
             .split_once("id=\"discord:component-embed\" type=\"application/json\">")
@@ -4446,30 +4577,38 @@ mod painting {
             processing_state: None,
             processing_progress: None,
         }];
-        let hidden = super::render_public_thread_with_web(
+        let hidden = super::render_public_thread_with_options(
             &test_assets(),
             Some("nodus.test"),
             "pages.example",
             "10",
             status.clone(),
             nodus_client_core::model::Context::default(),
+            false,
+            false,
+            None,
         );
         assert!(
-            !hidden.contains("og:image\" content=\"https://files.test/full.png"),
-            "{hidden}"
+            !hidden.contains("og:image"),
+            "hidden sensitive media must not be advertised: {hidden}"
         );
         assert!(!hidden.contains("discord:component-embed"), "{hidden}");
 
-        let explicit = super::render_public_thread_explicit(
+        let explicit = super::render_public_thread_with_options(
             &test_assets(),
             Some("nodus.test"),
             "pages.example",
             "10",
             status,
             nodus_client_core::model::Context::default(),
+            true,
+            true,
+            None,
         );
         assert!(
-            explicit.contains("og:image\" content=\"https://files.test/full.png"),
+            explicit.contains(
+                "og:image\" content=\"https://nodus.test/public-api/image?url=https%3A%2F%2Ffiles.test%2Ffull.png\""
+            ),
             "{explicit}"
         );
         assert!(explicit.contains("discord:component-embed"), "{explicit}");
@@ -5758,5 +5897,157 @@ mod painting {
             None,
         );
         assert!(!public_shell.contains("nodus-page"), "{public_shell}");
+    }
+
+    #[test]
+    fn discord_inline_keeps_underscores_literal_and_still_escapes_markdown() {
+        assert_eq!(
+            super::discord_inline("Colon_BR *_* [x]"),
+            r"Colon_BR \*_\* \[x\]"
+        );
+        let mut account = test_account("1", "Colon_BR", "bio");
+        account.acct = "Colon_BR@misskey.io".to_owned();
+        let line = super::discord_author_line(
+            &account,
+            Some("https://nodus.test/@Colon_BR@misskey.io/1"),
+            Some("https://nodus.test/@Colon_BR@misskey.io"),
+        );
+        assert!(line.contains("@Colon_BR@misskey.io"), "{line}");
+        assert!(
+            !line.contains(r"\_"),
+            "underscores must not be backslash-escaped: {line}"
+        );
+    }
+
+    #[test]
+    fn a_telegram_preview_gets_nodus_url_proxied_media_and_no_discord_component() {
+        let mut alice = test_account("1", "Alice Example", "Writer &amp; painter");
+        alice.acct = "alice@pages.example".to_owned();
+        alice.avatar = "https://files.test/avatar.png".to_owned();
+        let mut status = test_status("10", "A public post about things", &alice);
+        status.url = Some("https://pages.example/@alice/10".to_owned());
+        status.media_attachments = vec![nodus_client_core::model::MediaAttachment {
+            id: "m1".to_owned(),
+            kind: nodus_client_core::model::MediaKind::Image,
+            url: Some("https://files.test/full.png".to_owned()),
+            preview_url: Some("https://files.test/thumb.png".to_owned()),
+            remote_url: None,
+            description: None,
+            blurhash: None,
+            meta_width: None,
+            meta_height: None,
+            sensitive: false,
+            processing_state: None,
+            processing_progress: None,
+        }];
+
+        let thread = super::render_public_thread_with_options(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "10",
+            status.clone(),
+            nodus_client_core::model::Context::default(),
+            false,
+            false,
+            None,
+        );
+        for needle in [
+            "<meta property=\"og:title\"",
+            "<meta property=\"og:description\" content=\"A public post about things\"",
+            "<meta property=\"og:url\" content=\"https://nodus.test/@alice@pages.example/10\"",
+            "<link rel=\"canonical\" href=\"https://nodus.test/@alice@pages.example/10\"",
+            "<meta property=\"og:image\" content=\"https://nodus.test/public-api/image?url=https%3A%2F%2Ffiles.test%2Ffull.png\"",
+        ] {
+            assert!(thread.contains(needle), "missing {needle}: {thread}");
+        }
+        assert!(
+            !thread.contains("og:url\" content=\"https://pages.example"),
+            "og:url must name Nodus, not the remote instance: {thread}"
+        );
+        assert!(
+            !thread.contains("discord:component-embed"),
+            "Telegram must not receive Discord-only payloads: {thread}"
+        );
+
+        let profile = super::render_public_account_with_web(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "1",
+            alice.clone(),
+            Vec::new(),
+        );
+        for needle in [
+            "<meta property=\"og:type\" content=\"profile\"",
+            "<meta property=\"og:title\" content=\"Alice Example (@alice@pages.example)\"",
+            "<meta property=\"og:url\" content=\"https://nodus.test/@alice@pages.example\"",
+            "<link rel=\"canonical\" href=\"https://nodus.test/@alice@pages.example\"",
+            "<meta property=\"og:image\" content=\"https://nodus.test/public-api/image?url=https%3A%2F%2Ffiles.test%2Favatar.png\"",
+        ] {
+            assert!(profile.contains(needle), "missing {needle}: {profile}");
+        }
+        assert!(!profile.contains("discord:component-embed"), "{profile}");
+    }
+
+    #[test]
+    fn a_sensitive_telegram_preview_keeps_og_url_and_gates_media_without_discord_payload() {
+        let mut alice = test_account("1", "Alice Example", "bio");
+        alice.acct = "alice@pages.example".to_owned();
+        let mut status = test_status("10", "Sensitive body text", &alice);
+        status.sensitive = true;
+        status.url = Some("https://pages.example/@alice/10".to_owned());
+        status.media_attachments = vec![nodus_client_core::model::MediaAttachment {
+            id: "m1".to_owned(),
+            kind: nodus_client_core::model::MediaKind::Image,
+            url: Some("https://files.test/full.png".to_owned()),
+            preview_url: Some("https://files.test/thumb.png".to_owned()),
+            remote_url: None,
+            description: None,
+            blurhash: None,
+            meta_width: None,
+            meta_height: None,
+            sensitive: true,
+            processing_state: None,
+            processing_progress: None,
+        }];
+
+        let hidden = super::render_public_thread_with_options(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "10",
+            status.clone(),
+            nodus_client_core::model::Context::default(),
+            false,
+            false,
+            None,
+        );
+        assert!(hidden.contains("Sensitive content"), "{hidden}");
+        assert!(
+            hidden.contains("og:url\" content=\"https://nodus.test/@alice@pages.example/10\""),
+            "{hidden}"
+        );
+        assert!(!hidden.contains("og:image"), "{hidden}");
+        assert!(!hidden.contains("discord:component-embed"), "{hidden}");
+
+        let explicit = super::render_public_thread_with_options(
+            &test_assets(),
+            Some("nodus.test"),
+            "pages.example",
+            "10",
+            status,
+            nodus_client_core::model::Context::default(),
+            true,
+            false,
+            None,
+        );
+        assert!(
+            explicit.contains(
+                "og:image\" content=\"https://nodus.test/public-api/image?url=https%3A%2F%2Ffiles.test%2Ffull.png\""
+            ),
+            "{explicit}"
+        );
+        assert!(!explicit.contains("discord:component-embed"), "{explicit}");
     }
 }

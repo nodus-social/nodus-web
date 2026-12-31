@@ -1126,16 +1126,77 @@ pub fn shell_with_style(
             })
             .to_html()
         });
-        return page(
+        let meta = public_link_fallback_meta(path);
+        let title = meta
+            .as_ref()
+            .and_then(|meta| meta.title.as_deref())
+            .unwrap_or("Sign in · Nodus");
+        return page_marked(
             assets,
-            "Sign in · Nodus",
+            title,
             &chrome(false, false, path, &inner),
             None,
+            None,
             false,
+            None,
+            false,
+            meta.as_ref(),
+            &[],
         );
     };
 
     crate::pages::render_unclaimed_with_style(assets, reader, staff, path, style)
+}
+
+/// The social-card fallback for a shared post or profile link whose live read failed.
+///
+/// A Telegram or chat unfurler still gets a titled Nodus card pointing at the canonical
+/// address instead of a blank preview when the backend cannot resolve the remote object.
+fn public_link_fallback_meta(path: &str) -> Option<SocialMeta> {
+    public_link_fallback_meta_for(path, instance_host().as_deref())
+}
+
+fn public_link_fallback_meta_for(path: &str, web_host: Option<&str>) -> Option<SocialMeta> {
+    use nodus_web::shared::router::Route;
+
+    let route = Route::from_path(path);
+    let (title, description, kind) = match &route {
+        Route::Thread { host, id } if !id.trim().is_empty() => (
+            if host.trim().is_empty() {
+                "Post on Nodus".to_owned()
+            } else {
+                format!("Post from {} on Nodus", host.trim())
+            },
+            "View this post on Nodus.".to_owned(),
+            "article",
+        ),
+        Route::Account(rest) | Route::AccountTab { id: rest, .. } => {
+            let (host, segment) = match rest.split_once('/') {
+                Some((host, segment)) => (host.trim(), segment.trim()),
+                None => ("", rest.trim()),
+            };
+            let title = if segment.is_empty()
+                || host.is_empty()
+                || crate::public_api::looks_like_id(segment)
+            {
+                "Profile on Nodus".to_owned()
+            } else {
+                format!("@{segment}@{host}")
+            };
+            (title, "View this profile on Nodus.".to_owned(), "profile")
+        }
+        _ => return None,
+    };
+    let url =
+        web_host.map(|host| format!("https://{}{}", host.trim_end_matches('/'), route.path()));
+    Some(SocialMeta {
+        title: Some(title),
+        description,
+        images: Vec::new(),
+        url,
+        kind,
+        discord_component: None,
+    })
 }
 
 #[cfg(test)]
@@ -2387,5 +2448,54 @@ mod tests {
             "<p/>",
             false,
         )));
+    }
+
+    #[test]
+    fn unresolved_shared_links_still_emit_fallback_social_meta() {
+        let status = super::public_link_fallback_meta_for(
+            "/status/misskey.io/117878123",
+            Some("nodus.luxuride.eu"),
+        )
+        .expect("a shared thread path gets fallback metadata");
+        assert_eq!(
+            status.title.as_deref(),
+            Some("Post from misskey.io on Nodus")
+        );
+        assert_eq!(
+            status.url.as_deref(),
+            Some("https://nodus.luxuride.eu/status/misskey.io/117878123")
+        );
+        assert_eq!(status.kind, "article");
+
+        let profile = super::public_link_fallback_meta_for(
+            "/accounts/misskey.io/Colon_BR",
+            Some("nodus.luxuride.eu"),
+        )
+        .expect("a shared profile path gets fallback metadata");
+        assert_eq!(profile.title.as_deref(), Some("@Colon_BR@misskey.io"));
+        assert_eq!(profile.kind, "profile");
+        assert_eq!(
+            profile.url.as_deref(),
+            Some("https://nodus.luxuride.eu/accounts/misskey.io/Colon_BR")
+        );
+
+        assert!(
+            super::public_link_fallback_meta_for("/sign-in", Some("nodus.luxuride.eu")).is_none()
+        );
+    }
+
+    #[test]
+    fn the_signed_out_shell_carries_fallback_meta_for_an_unresolved_shared_link() {
+        let html = shell(&test_assets(), None, false, "/status/misskey.io/117878123");
+        assert!(html.contains("<meta property=\"og:title\""), "{html}");
+        assert!(
+            html.contains("Post from misskey.io on Nodus"),
+            "an unresolved link is still a titled card, not a blank preview: {html}"
+        );
+        assert!(html.contains("<meta property=\"og:description\""), "{html}");
+
+        let plain = shell(&test_assets(), None, false, "/sign-in");
+        assert!(plain.contains("Sign in · Nodus"), "{plain}");
+        assert!(!plain.contains("Post from"), "{plain}");
     }
 }

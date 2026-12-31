@@ -214,10 +214,16 @@ pub fn adopt_pending() {
 /// The thread context painted into a `/status/{id}` island, when this document painted `id`.
 #[must_use]
 pub fn thread_context(id: &str) -> Option<Context> {
+    let wanted = id.trim();
     THREAD_CONTEXT.with(|slot| {
         slot.borrow()
             .as_ref()
-            .filter(|(focal, route_id, _)| focal == id || route_id.as_deref() == Some(id))
+            .filter(|(focal, route_id, _)| {
+                focal.trim().eq_ignore_ascii_case(wanted)
+                    || route_id
+                        .as_deref()
+                        .is_some_and(|route| route.trim().eq_ignore_ascii_case(wanted))
+            })
             .map(|(_, _, context)| context.clone())
     })
 }
@@ -293,10 +299,14 @@ pub fn painted_status(id: &str) -> Option<Status> {
         return None;
     }
     let matches = |s: &Status| -> bool {
-        s.id == trimmed
-            || s.url
-                .as_deref()
-                .is_some_and(|u| u.trim_end_matches('/').ends_with(&format!("/{trimmed}")))
+        s.id.trim().eq_ignore_ascii_case(trimmed)
+            || s.url.as_deref().is_some_and(|u| {
+                u.trim_end_matches('/')
+                    .eq_ignore_ascii_case(&format!("/{trimmed}"))
+                    || u.trim_end_matches('/')
+                        .to_ascii_lowercase()
+                        .ends_with(&format!("/{}", trimmed.to_ascii_lowercase()))
+            })
     };
     let find_in = |root: &Status| -> Option<Status> {
         if matches(root) {
@@ -322,13 +332,19 @@ pub fn painted_status(id: &str) -> Option<Status> {
     PAINTED.with(|painted| {
         let painted = painted.borrow();
         let island = painted.as_ref()?;
+        let route_matches = || {
+            island
+                .route_id
+                .as_deref()
+                .is_some_and(|route| route.trim().eq_ignore_ascii_case(trimmed))
+        };
         let mut found = island
             .status
             .as_ref()
-            .filter(|root| island.route_id.as_deref() == Some(trimmed) || find_in(root).is_some())
+            .filter(|root| route_matches() || find_in(root).is_some())
             .cloned()
             .and_then(|root| {
-                if island.route_id.as_deref() == Some(trimmed) {
+                if route_matches() {
                     Some(root)
                 } else {
                     find_in(&root)
@@ -436,6 +452,14 @@ fn adopt(mut island: Island) {
                 for s in context.ancestors.iter().chain(context.descendants.iter()) {
                     crate::state::runtime::seed_public_status(host, None, s);
                 }
+                let public_id = route_id.clone().unwrap_or_else(|| id.clone());
+                super::dynamic::remember_thread_meta(
+                    &ThreadTarget::Public {
+                        host: host.to_owned(),
+                        id: public_id,
+                    },
+                    thread_meta.clone(),
+                );
             }
             let mut statuses =
                 Vec::with_capacity(1 + context.ancestors.len() + context.descendants.len());

@@ -106,11 +106,16 @@ pub async fn context_page(
     id: &str,
     cursor: Option<&str>,
 ) -> Result<(Context, PageMeta), PublicError> {
+    get_page(host, &context_path(host, id, cursor)).await
+}
+
+fn context_path(host: &str, id: &str, cursor: Option<&str>) -> String {
     let mut path = format!("/status/{host}/{id}/context?limit=20");
-    if let Some(cursor) = cursor {
-        path.push_str(&format!("&max_id={cursor}"));
+    if let Some(cursor) = cursor.map(str::trim).filter(|s| !s.is_empty()) {
+        path.push_str("&max_id=");
+        path.push_str(&encode_component(cursor));
     }
-    get_page(host, &path).await
+    path
 }
 
 /// The account behind a shared link.
@@ -124,10 +129,7 @@ pub async fn account_statuses_page(
     id: &str,
     cursor: Option<&str>,
 ) -> Result<(Vec<Status>, PageMeta), PublicError> {
-    let mut path = format!("/account/{host}/{id}/statuses?limit=10");
-    if let Some(cursor) = cursor {
-        append_cursor(&mut path, cursor);
-    }
+    let path = account_statuses_query_path(host, id, &ProfilePostQuery::default(), cursor);
     get_page(host, &path).await
 }
 
@@ -270,7 +272,7 @@ pub async fn account_follow_page_query(
 mod tests {
     use nodus_client_core::model::{ProfilePostFilter, ProfilePostQuery, ProfilePostSort};
 
-    use super::account_statuses_query_path;
+    use super::{account_statuses_query_path, context_path};
 
     #[test]
     fn account_statuses_query_path_appends_pinned_flag() {
@@ -294,6 +296,49 @@ mod tests {
         assert_eq!(
             combined,
             "/account/example.org/42/statuses?limit=10&offset=10&only_media=true&sort=liked"
+        );
+    }
+
+    #[test]
+    fn account_statuses_query_path_builds_max_id_and_skips_empty_cursors() {
+        let first =
+            account_statuses_query_path("misskey.io", "01maj", &ProfilePostQuery::default(), None);
+        assert_eq!(first, "/account/misskey.io/01maj/statuses?limit=10");
+        assert!(!first.ends_with('&'), "{first}");
+
+        let older = account_statuses_query_path(
+            "misskey.io",
+            "01maj",
+            &ProfilePostQuery::default(),
+            Some("01may"),
+        );
+        assert_eq!(
+            older,
+            "/account/misskey.io/01maj/statuses?limit=10&max_id=01may"
+        );
+
+        let empty = account_statuses_query_path(
+            "misskey.io",
+            "01maj",
+            &ProfilePostQuery::default(),
+            Some("  "),
+        );
+        assert_eq!(empty, first);
+    }
+
+    #[test]
+    fn context_path_appends_max_id_only_when_a_cursor_exists() {
+        assert_eq!(
+            context_path("misskey.io", "01map", None),
+            "/status/misskey.io/01map/context?limit=20"
+        );
+        assert_eq!(
+            context_path("misskey.io", "01map", Some("01may")),
+            "/status/misskey.io/01map/context?limit=20&max_id=01may"
+        );
+        assert_eq!(
+            context_path("misskey.io", "01map", Some("")),
+            "/status/misskey.io/01map/context?limit=20"
         );
     }
 }

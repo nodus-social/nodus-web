@@ -28,8 +28,12 @@ thread_local! {
 
 fn thread_key(target: &ThreadTarget) -> String {
     match target {
-        ThreadTarget::Session(id) => format!("session|{id}"),
-        ThreadTarget::Public { host, id } => format!("public|{host}|{id}"),
+        ThreadTarget::Session(id) => format!("session|{}", id.trim().to_ascii_lowercase()),
+        ThreadTarget::Public { host, id } => format!(
+            "public|{}|{}",
+            host.trim().to_ascii_lowercase(),
+            id.trim().to_ascii_lowercase()
+        ),
     }
 }
 

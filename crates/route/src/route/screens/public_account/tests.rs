@@ -471,3 +471,132 @@ fn a_visitor_profile_paints_pinned_posts_above_the_timeline_without_duplicates()
         "pinned post must not repeat in the regular list: {html}"
     );
 }
+
+/// A visitor runtime whose account is cached under the resolved id, while the route names
+/// the unresolved uppercase handle (as production does for `/@Colon_BR@misskey.io`).
+struct ResolvedHandleRuntime {
+    loads: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Runtime for ResolvedHandleRuntime {
+    fn revision(&self) -> Signal<u64> {
+        Signal::derive(|| 0)
+    }
+
+    fn now_millis(&self) -> f64 {
+        0.0
+    }
+
+    fn timeline(&self, _kind: &TimelineKind) -> TimelineReply {
+        TimelineReply::default()
+    }
+
+    fn load_timeline(
+        &self,
+        _kind: TimelineKind,
+        _cursor: Option<String>,
+        _done: Callback<Result<(), String>>,
+    ) {
+    }
+
+    fn public_account(&self, host: &str, id: &str) -> Option<Account> {
+        let mut account = visitor_account();
+        account.id = "7".to_owned();
+        account.acct = "Colon_BR@misskey.io".to_owned();
+        (host == "misskey.io"
+            && (id == "Colon_BR" || id == "7" || id.eq_ignore_ascii_case("colon_br")))
+        .then_some(account)
+    }
+
+    fn public_account_statuses(&self, host: &str, id: &str) -> Vec<Status> {
+        if host == "misskey.io" && id == "7" {
+            vec![visitor_status("90")]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn public_account_statuses_loaded(&self, host: &str, id: &str) -> bool {
+        host == "misskey.io" && id == "7"
+    }
+
+    fn public_account_meta(&self, host: &str, id: &str) -> Option<PageMeta> {
+        (host == "misskey.io" && id == "7").then(|| PageMeta {
+            next: Some("80".to_owned()),
+            backfill_pending: true,
+        })
+    }
+
+    fn load_public_account_statuses(
+        &self,
+        _host: String,
+        _id: String,
+        done: Callback<Result<Vec<Status>, String>>,
+    ) {
+        self.loads.fetch_add(1, Ordering::Relaxed);
+        done.run(Ok(Vec::new()));
+    }
+
+    fn infinite_more(&self, active: Signal<bool>, _on_load: Callback<()>) -> Option<ChildrenFn> {
+        Some(Arc::new(move || {
+            if active.get_untracked() {
+                view! { <div data-auto-more="asking"></div> }.into_any()
+            } else {
+                view! { <div data-auto-more="idle"></div> }.into_any()
+            }
+        }))
+    }
+}
+
+#[test]
+fn an_uppercase_route_handle_reads_statuses_and_meta_by_the_resolved_account_id() {
+    let loads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let card: CardRenderer = Arc::new(|status: Status, _gallery| {
+        view! { <div data-card-status=status.id.clone()></div> }.into_any()
+    });
+    let html = Owner::new().with(|| {
+        PublicAccountScreen(PublicAccountScreenProps {
+            runtime: Arc::new(ResolvedHandleRuntime {
+                loads: Arc::clone(&loads),
+            }),
+            host: "misskey.io".to_owned(),
+            id: "Colon_BR".to_owned(),
+            initial_tab: nodus_web::shared::router::ProfileTab::Posts,
+            card,
+        })
+        .to_html()
+    });
+
+    assert!(html.contains("@Colon_BR@misskey.io"), "{html}");
+    assert!(html.contains(r#"data-card-status="90""#), "{html}");
+    assert!(
+        html.contains(r#"data-auto-more="asking""#),
+        "the resolved-id cursor arms the sentinel: {html}"
+    );
+    assert_eq!(
+        loads.load(Ordering::Relaxed),
+        0,
+        "seeded statuses and meta must not trigger a redundant first-page refresh"
+    );
+}
+
+#[test]
+fn a_seeded_uppercase_profile_renders_without_a_loading_placeholder() {
+    let loads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let card: CardRenderer = Arc::new(|_status: Status, _gallery| ().into_any());
+    let html = Owner::new().with(|| {
+        PublicAccountScreen(PublicAccountScreenProps {
+            runtime: Arc::new(ResolvedHandleRuntime {
+                loads: Arc::clone(&loads),
+            }),
+            host: "misskey.io".to_owned(),
+            id: "Colon_BR".to_owned(),
+            initial_tab: nodus_web::shared::router::ProfileTab::Posts,
+            card,
+        })
+        .to_html()
+    });
+
+    assert!(!html.contains("Looking this account up"), "{html}");
+    assert!(html.contains("Load older posts"), "{html}");
+}

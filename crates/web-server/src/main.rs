@@ -630,6 +630,14 @@ async fn public_thread(app: &Arc<App>, path: &str, explicit: bool) -> Option<Str
     public_thread_with_agent(app, path, explicit, false).await
 }
 
+/// One public thread read, with the paging state its SSR island needs.
+struct ThreadRead {
+    status: nodus_client_core::model::Status,
+    context: nodus_client_core::model::Context,
+    context_next: Option<String>,
+    backfill_pending: bool,
+}
+
 async fn public_thread_with_agent(
     app: &Arc<App>,
     path: &str,
@@ -642,41 +650,29 @@ async fn public_thread_with_agent(
     if !validate::host_valid(&host) || !validate::id_valid(&id) {
         return None;
     }
-    let (status, context) = match read_thread_direct(&host, &id).await {
-        Some(pair) => pair,
+    let read = match read_thread_direct(&host, &id).await {
+        Some(read) => read,
         None => relayed_thread(app, &host, &id).await?,
     };
-    let translation = if discordbot && !(status.sensitive && !explicit) {
-        discord_preview_translation(&status).await
+    let translation = if discordbot && !(read.status.sensitive && !explicit) {
+        discord_preview_translation(&read.status).await
     } else {
         None
     };
     let assets = app.bundle();
     let web_host = document::instance_host();
-    if translation.is_some() {
-        return Some(pages::render_public_thread_with_options(
-            &assets,
-            web_host.as_deref(),
-            &host,
-            &id,
-            status,
-            context,
-            explicit,
-            translation.as_ref(),
-        ));
-    }
-    if explicit {
-        return Some(pages::render_public_thread_explicit(
-            &assets,
-            web_host.as_deref(),
-            &host,
-            &id,
-            status,
-            context,
-        ));
-    }
-    Some(pages::render_public_thread(
-        &assets, &host, &id, status, context,
+    Some(pages::render_public_thread_with_meta(
+        &assets,
+        web_host.as_deref(),
+        &host,
+        &id,
+        read.status,
+        read.context,
+        read.context_next.as_deref(),
+        read.backfill_pending,
+        explicit,
+        discordbot,
+        translation.as_ref(),
     ))
 }
 
@@ -734,13 +730,7 @@ async fn discord_preview_translation(
     })
 }
 
-async fn read_thread_direct(
-    host: &str,
-    id: &str,
-) -> Option<(
-    nodus_client_core::model::Status,
-    nodus_client_core::model::Context,
-)> {
+async fn read_thread_direct(host: &str, id: &str) -> Option<ThreadRead> {
     let client = match Client::new(host, "") {
         Ok(client) => client,
         Err(message) => {
@@ -752,13 +742,15 @@ async fn read_thread_direct(
         capabilities::resolve_host(host).await.is_some() && capabilities::serves_pages(host);
     if hydrated {
         return match client.status_page(id).await {
-            Ok(page) => Some((
-                page.status,
-                nodus_client_core::model::Context {
+            Ok(page) => Some(ThreadRead {
+                status: page.status,
+                context: nodus_client_core::model::Context {
                     ancestors: page.ancestors,
                     descendants: page.descendants,
                 },
-            )),
+                context_next: page.context.next,
+                backfill_pending: page.backfill_pending,
+            }),
             Err(message) => {
                 tracing::warn!(%message, %host, %id, "public post page could not be read");
                 None
@@ -779,7 +771,12 @@ async fn read_thread_direct(
             ancestors: Vec::new(),
             descendants: Vec::new(),
         });
-    Some((status, context))
+    Some(ThreadRead {
+        status,
+        context,
+        context_next: None,
+        backfill_pending: false,
+    })
 }
 
 /// One account linked from a public post: read from its own host, without a token.
@@ -989,14 +986,7 @@ async fn relayed_page(response: Response) -> Option<(serde_json::Value, PageMeta
     Some((value, meta))
 }
 
-async fn relayed_thread(
-    app: &Arc<App>,
-    host: &str,
-    id: &str,
-) -> Option<(
-    nodus_client_core::model::Status,
-    nodus_client_core::model::Context,
-)> {
+async fn relayed_thread(app: &Arc<App>, host: &str, id: &str) -> Option<ThreadRead> {
     let status = relayed_json(
         crate::public_api::status(
             State(Arc::clone(app)),
@@ -1006,7 +996,7 @@ async fn relayed_thread(
         .await,
     )
     .await?;
-    let context = relayed_json(
+    let (context, context_meta) = match relayed_page(
         crate::public_api::context(
             State(Arc::clone(app)),
             HeaderMap::new(),
@@ -1016,11 +1006,19 @@ async fn relayed_thread(
         .await,
     )
     .await
-    .unwrap_or_else(|| serde_json::json!({ "ancestors": [], "descendants": [] }));
-    Some((
-        serde_json::from_value(status).ok()?,
-        serde_json::from_value(context).ok()?,
-    ))
+    {
+        Some((context, meta)) => (context, meta),
+        None => (
+            serde_json::json!({ "ancestors": [], "descendants": [] }),
+            PageMeta::default(),
+        ),
+    };
+    Some(ThreadRead {
+        status: serde_json::from_value(status).ok()?,
+        context: serde_json::from_value(context).ok()?,
+        context_next: context_meta.next,
+        backfill_pending: context_meta.backfill_pending,
+    })
 }
 
 async fn relayed_account(
@@ -1401,19 +1399,21 @@ async fn shell(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
             Route::Thread { host, id }
                 if !host.is_empty() && validate::host_valid(&host) && validate::id_valid(&id) =>
             {
-                let pair = match read_thread_direct(&host, &id).await {
-                    Some(pair) => Some(pair),
+                let read = match read_thread_direct(&host, &id).await {
+                    Some(read) => Some(read),
                     None => relayed_thread(&app, &host, &id).await,
                 };
-                pair.map(|(status, context)| {
+                read.map(|read| {
                     pages::render_signed_in_remote_thread(
                         &assets,
                         &reader,
                         staff,
                         &host,
                         &id,
-                        &status,
-                        &context,
+                        &read.status,
+                        &read.context,
+                        read.context_next.as_deref(),
+                        read.backfill_pending,
                         Some(&style),
                     )
                 })
@@ -2522,5 +2522,27 @@ mod tests {
             Some("tok-direct")
         );
         assert!(app.sessions.remove(&direct_id).is_none());
+    }
+
+    #[test]
+    fn only_discordbot_requests_are_marked_for_component_embeds() {
+        let discord = {
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                header::USER_AGENT,
+                "Mozilla/5.0 (compatible; Discordbot/2.0)".parse().unwrap(),
+            );
+            headers
+        };
+        let telegram = {
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                header::USER_AGENT,
+                "TelegramBot (like TwitterBot)".parse().unwrap(),
+            );
+            headers
+        };
+        assert!(is_discordbot(&discord));
+        assert!(!is_discordbot(&telegram));
     }
 }
