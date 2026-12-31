@@ -1096,13 +1096,17 @@ impl Runtime for ClientRuntime {
                     let result = actions::block(&id, on)
                         .await
                         .map(ActionResult::Relationship);
-                    if should_prune_block(on, &result)
-                        && crate::state::bridge::still_signed_in_as(asked.as_ref())
-                    {
-                        dispatch(Command::AccountStatusesRemoved {
-                            account_id: id.clone(),
-                        });
-                        timeline::cache_home();
+                    if crate::state::bridge::still_signed_in_as(asked.as_ref()) {
+                        if should_prune_block(on, &result) {
+                            dispatch(Command::AccountStatusesRemoved {
+                                account_id: id.clone(),
+                            });
+                            timeline::cache_home();
+                        } else if should_restore_block(on, &result) {
+                            dispatch(Command::AccountStatusesRestored {
+                                account_id: id.clone(),
+                            });
+                        }
                     }
                     result
                 }
@@ -1408,9 +1412,14 @@ fn load_public_edge_page(
 }
 
 /// A successful block is the only block response that may prune the blocked account's
-/// statuses locally; a failed block or an unblock leaves state untouched.
+/// statuses locally; a failed block leaves state untouched.
 fn should_prune_block(on: bool, result: &Result<ActionResult, String>) -> bool {
     on && result.is_ok()
+}
+
+/// A successful unblock lifts the session's local suppression of that account.
+fn should_restore_block(on: bool, result: &Result<ActionResult, String>) -> bool {
+    !on && result.is_ok()
 }
 
 fn which(kind: &TimelineKind) -> (Timeline, Option<String>) {
@@ -1448,6 +1457,9 @@ mod tests {
         assert!(should_prune_block(true, &ok));
         assert!(!should_prune_block(false, &ok));
         assert!(!should_prune_block(true, &Err("refused".to_owned())));
+        assert!(should_restore_block(false, &ok));
+        assert!(!should_restore_block(true, &ok));
+        assert!(!should_restore_block(false, &Err("refused".to_owned())));
     }
 
     fn parsed_account(id: &str, acct: &str) -> Account {

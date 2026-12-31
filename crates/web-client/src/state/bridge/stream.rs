@@ -37,6 +37,7 @@ use std::cell::{Cell, RefCell};
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::{Callable, Callback};
 use nodus_client_core::model::Status;
+use nodus_client_sdk::page::PageKind;
 use nodus_client_sdk::{Command, StreamState};
 use nodus_protocol::BrowserInstance;
 use wasm_bindgen::JsCast;
@@ -244,6 +245,14 @@ fn connect(key: &str, token: &str, generation: u64) {
             }
         }),
     ));
+    stream.listeners.push((
+        "filters_changed",
+        listen(&source, "filters_changed", move |_| {
+            if current(generation) {
+                on_filters_changed();
+            }
+        }),
+    ));
 
     let opened = Closure::<dyn FnMut()>::new(move || {
         if current(generation) {
@@ -448,6 +457,14 @@ fn on_delete(event: &web_sys::Event) {
     }
     dispatch(Command::StatusRemoved(id.clone()));
     notifications::forget_status(&id);
+}
+
+/// The reader's filters changed: stale the cached filter page so status rendering and
+/// the settings card re-evaluate against the new list instead of a minute-old copy.
+fn on_filters_changed() {
+    dispatch(Command::PageStale {
+        kind: PageKind::Filters,
+    });
 }
 
 fn complain(what: &str, error: &impl std::fmt::Display) {

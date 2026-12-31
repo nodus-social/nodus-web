@@ -65,7 +65,8 @@ pub enum ServerFrame {
         payload: Value,
     },
     Resync {
-        topic: String,
+        #[serde(default)]
+        topic: Option<String>,
         #[serde(default)]
         reason: String,
     },
@@ -95,10 +96,51 @@ pub enum ClientSyncEvent {
     },
     Resync {
         #[expect(dead_code, reason = "part of the wire contract")]
-        topic: String,
+        topic: Option<String>,
         #[expect(dead_code, reason = "part of the wire contract")]
         reason: String,
     },
+}
+
+/// Sequence progress tracked across reconnects.
+///
+/// `applied` is the highest Event frame actually handled; `server` is the sequence the
+/// latest Welcome reported. A resumed handshake must not advance `applied` before its
+/// replay frames are applied, or a disconnect mid-replay would skip the unapplied ones.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct SyncSeq {
+    applied: u64,
+    server: u64,
+}
+
+impl SyncSeq {
+    const fn new() -> Self {
+        Self {
+            applied: 0,
+            server: 0,
+        }
+    }
+
+    fn on_welcome(&mut self, resumed: bool, seq: u64) {
+        self.server = seq;
+        if !resumed {
+            self.applied = seq;
+        }
+    }
+
+    fn on_event(&mut self, seq: u64) {
+        if seq > self.applied {
+            self.applied = seq;
+        }
+    }
+
+    fn on_full_resync(&mut self) {
+        self.applied = self.server;
+    }
+
+    const fn last_seq(self) -> u64 {
+        self.applied
+    }
 }
 
 /// Connection state exposed to views that support graceful SSE fallback.
@@ -193,6 +235,7 @@ mod imp {
         Callable as _, Callback, GetUntracked as _, RwSignal, Signal, Update as _,
     };
     use nodus_client_core::model::Status;
+    use nodus_client_sdk::page::PageKind;
     use nodus_client_sdk::{Command, Timeline};
     use serde_json::Value;
     use wasm_bindgen::JsCast as _;
@@ -200,7 +243,9 @@ mod imp {
     use wasm_bindgen_futures::spawn_local;
     use web_sys::{CloseEvent, Event, MessageEvent, WebSocket};
 
-    use super::{ClientCommand, ClientSyncEvent, ClientSyncState, ServerFrame, UnsubscribeGuard};
+    use super::{
+        ClientCommand, ClientSyncEvent, ClientSyncState, ServerFrame, SyncSeq, UnsubscribeGuard,
+    };
     use crate::state::bridge::{
         api_base, dispatch, dynamic, instance_transport, session_token, stream, timeline,
     };
@@ -237,7 +282,7 @@ mod imp {
         static RETRYING: Cell<bool> = const { Cell::new(false) };
         static ATTEMPT: Cell<u32> = const { Cell::new(0) };
         static SESSION_ID: RefCell<Option<String>> = const { RefCell::new(None) };
-        static LAST_SEQ: Cell<u64> = const { Cell::new(0) };
+        static LAST_SEQ: Cell<SyncSeq> = const { Cell::new(SyncSeq::new()) };
         static WELCOMED: Cell<bool> = const { Cell::new(false) };
         static NEXT_ID: Cell<u64> = const { Cell::new(1) };
         static SUBSCRIBERS: RefCell<TopicSubscribers> = RefCell::new(HashMap::new());
@@ -372,7 +417,7 @@ mod imp {
         RETRYING.set(false);
         ATTEMPT.set(0);
         SESSION_ID.with_borrow_mut(|slot| *slot = None);
-        LAST_SEQ.set(0);
+        LAST_SEQ.set(SyncSeq::new());
         SERVER_SUBSCRIBED.with_borrow_mut(HashSet::clear);
         if let Some(handle) = SOCKET.with_borrow_mut(Option::take) {
             handle.close();
@@ -401,7 +446,7 @@ mod imp {
         });
         if token_changed {
             SESSION_ID.with_borrow_mut(|slot| *slot = None);
-            LAST_SEQ.set(0);
+            LAST_SEQ.set(SyncSeq::new());
         }
         connect(token_key);
     }
@@ -435,11 +480,12 @@ mod imp {
             }
             let hello = ClientCommand::Hello {
                 session_id: SESSION_ID.with_borrow(Clone::clone),
-                last_seq: LAST_SEQ.get(),
+                last_seq: LAST_SEQ.get().last_seq(),
             };
             let _ = send_command(&hello);
         });
 
+        let mut last_decode_warning: Option<String> = None;
         let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |ev: MessageEvent| {
             if GENERATION.get() != generation {
                 return;
@@ -447,8 +493,18 @@ mod imp {
             let Some(text) = ev.data().as_string() else {
                 return;
             };
-            let Ok(frame) = serde_json::from_str::<ServerFrame>(&text) else {
-                return;
+            let frame = match serde_json::from_str::<ServerFrame>(&text) {
+                Ok(frame) => frame,
+                Err(error) => {
+                    let message = error.to_string();
+                    if last_decode_warning.as_deref() != Some(message.as_str()) {
+                        web_sys::console::warn_1(
+                            &format!("nodus client_sync: cannot decode frame: {message}").into(),
+                        );
+                        last_decode_warning = Some(message);
+                    }
+                    return;
+                }
             };
             handle_frame(frame);
         });
@@ -532,10 +588,10 @@ mod imp {
                 ..
             } => {
                 SESSION_ID.with_borrow_mut(|slot| *slot = Some(session_id));
-                if resumed {
-                    LAST_SEQ.set(LAST_SEQ.get().max(seq));
-                } else {
-                    LAST_SEQ.set(seq);
+                let mut seq_state = LAST_SEQ.get();
+                seq_state.on_welcome(resumed, seq);
+                LAST_SEQ.set(seq_state);
+                if !resumed {
                     SERVER_SUBSCRIBED.with_borrow_mut(HashSet::clear);
                 }
                 WELCOMED.set(true);
@@ -572,9 +628,6 @@ mod imp {
                 kind,
                 payload,
             } => {
-                if seq > LAST_SEQ.get() {
-                    LAST_SEQ.set(seq);
-                }
                 handle_builtin_event(&topic, &kind, &payload);
                 notify_topic(
                     &topic,
@@ -585,19 +638,11 @@ mod imp {
                         payload,
                     },
                 );
+                let mut seq_state = LAST_SEQ.get();
+                seq_state.on_event(seq);
+                LAST_SEQ.set(seq_state);
             }
-            ServerFrame::Resync { topic, reason } => {
-                if let Some(account_id) = topic.strip_prefix("account:") {
-                    refresh_account_if_empty(account_id);
-                }
-                notify_topic(
-                    &topic,
-                    ClientSyncEvent::Resync {
-                        topic: topic.clone(),
-                        reason,
-                    },
-                );
-            }
+            ServerFrame::Resync { topic, reason } => handle_resync(topic, reason),
             ServerFrame::Ping { ts } => {
                 let _ = send_command(&ClientCommand::Pong { ts });
             }
@@ -608,6 +653,42 @@ mod imp {
                 );
             }
         }
+    }
+
+    fn handle_resync(topic: Option<String>, reason: String) {
+        if let Some(topic) = topic {
+            if let Some(account_id) = topic.strip_prefix("account:") {
+                refresh_account_if_empty(account_id);
+            }
+            notify_topic(
+                &topic,
+                ClientSyncEvent::Resync {
+                    topic: Some(topic.clone()),
+                    reason,
+                },
+            );
+            return;
+        }
+        // The server could not replay the gap for this whole session, so treat every
+        // live subscriber as needing a refresh and stale the event-fed pages.
+        let mut seq_state = LAST_SEQ.get();
+        seq_state.on_full_resync();
+        LAST_SEQ.set(seq_state);
+        for topic in active_topics() {
+            if let Some(account_id) = topic.strip_prefix("account:") {
+                refresh_account_if_empty(account_id);
+            }
+        }
+        dispatch(Command::PageStale {
+            kind: PageKind::Notifications,
+        });
+        dispatch(Command::PageStale {
+            kind: PageKind::Conversations,
+        });
+        notify_all(ClientSyncEvent::Resync {
+            topic: None,
+            reason,
+        });
     }
 
     fn handle_builtin_event(topic: &str, kind: &str, payload: &Value) {
@@ -663,5 +744,102 @@ mod imp {
         for listener in listeners {
             let _ = listener.try_run(event.clone());
         }
+    }
+
+    fn notify_all(event: ClientSyncEvent) {
+        let listeners: Vec<Callback<ClientSyncEvent>> = SUBSCRIBERS.with_borrow(|map| {
+            map.values()
+                .flat_map(|list| list.iter().map(|(_, cb)| *cb))
+                .collect()
+        });
+        for listener in listeners {
+            let _ = listener.try_run(event.clone());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ClientCommand, ServerFrame, SyncSeq};
+
+    #[test]
+    fn resync_frames_decode_topic_and_session_wire_shapes() {
+        let topic: ServerFrame = serde_json::from_str(
+            r#"{"op":"resync","topic":"account:01abc","reason":"buffer_expired"}"#,
+        )
+        .expect("topic resync decodes");
+        match topic {
+            ServerFrame::Resync {
+                topic: Some(topic),
+                reason,
+            } => {
+                assert_eq!(topic, "account:01abc");
+                assert_eq!(reason, "buffer_expired");
+            }
+            other => panic!("expected topic resync, got {other:?}"),
+        }
+
+        let session: ServerFrame =
+            serde_json::from_str(r#"{"op":"resync","reason":"buffer_expired"}"#)
+                .expect("session resync decodes");
+        match session {
+            ServerFrame::Resync {
+                topic: None,
+                reason,
+            } => assert_eq!(reason, "buffer_expired"),
+            other => panic!("expected session resync, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn resumed_welcome_does_not_skip_unapplied_replay_events() {
+        let mut seq = SyncSeq::new();
+        seq.on_welcome(false, 0);
+        seq.on_event(6);
+        assert_eq!(seq.last_seq(), 6);
+
+        seq.on_welcome(true, 10);
+        assert_eq!(seq.last_seq(), 6, "a resumed welcome advances nothing");
+        seq.on_event(7);
+        seq.on_event(8);
+        assert_eq!(seq.last_seq(), 8);
+
+        seq.on_welcome(true, 10);
+        assert_eq!(
+            seq.last_seq(),
+            8,
+            "disconnecting before 9 and 10 keeps the applied cursor at 8"
+        );
+        let hello = serde_json::to_string(&ClientCommand::Hello {
+            session_id: Some("session-1".to_owned()),
+            last_seq: seq.last_seq(),
+        })
+        .expect("hello serializes");
+        assert_eq!(
+            hello,
+            r#"{"op":"hello","session_id":"session-1","last_seq":8}"#
+        );
+    }
+
+    #[test]
+    fn resumed_welcome_with_no_replay_events_keeps_previous_cursor() {
+        let mut seq = SyncSeq::new();
+        seq.on_welcome(false, 0);
+        seq.on_event(5);
+        seq.on_welcome(true, 10);
+        assert_eq!(seq.last_seq(), 5);
+    }
+
+    #[test]
+    fn fresh_welcome_accepts_initial_events_and_full_resync_takes_server_seq() {
+        let mut seq = SyncSeq::new();
+        seq.on_welcome(false, 0);
+        seq.on_event(1);
+        seq.on_event(2);
+        assert_eq!(seq.last_seq(), 2);
+
+        seq.on_welcome(true, 10);
+        seq.on_full_resync();
+        assert_eq!(seq.last_seq(), 10);
     }
 }
