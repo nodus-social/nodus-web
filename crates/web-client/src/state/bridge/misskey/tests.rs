@@ -74,6 +74,7 @@ fn ok_json(body: &Value) -> HttpResponse {
         status: 200,
         retry_after_s: None,
         link: None,
+        backfill_pending: false,
         body: serde_json::to_vec(body).unwrap_or_default(),
     }
 }

@@ -788,6 +788,7 @@ mod tests {
             status,
             retry_after_s: None,
             link: None,
+            backfill_pending: false,
             body: body.as_bytes().to_vec(),
         }
     }
