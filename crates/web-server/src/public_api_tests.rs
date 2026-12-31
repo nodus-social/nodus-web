@@ -1,11 +1,20 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
 use super::{
-    Before, BodyReadError, Read, answers_for, context_from_origin, edges_from_origin, from_origin,
-    host_of, host_valid, hydrated_account, hydrated_status, image_content_type, names_this_host,
-    read_bounded, read_json, resolve_search_path, row_names_handle, searched_account_id,
+    Before, BodyReadError, FetchedImage, IMAGE_REFERENCE_CACHE_MAX, IMAGE_REFERENCE_TTL,
+    ImageQuery, ImageReferenceDecision, MAX_IMAGE_URL_BYTES, Read, answers_for,
+    context_from_origin, edges_from_origin, from_origin, host_of, host_valid, hydrated_account,
+    hydrated_status, image_content_type, image_reference_cache_get, image_reference_cache_get_at,
+    image_reference_cache_insert, image_reference_cache_put, image_reference_cache_put_until,
+    names_this_host, proxy_image, read_bounded, read_json, referenced_check_path,
+    referenced_image_allowed, resolve_search_path, row_names_handle, searched_account_id,
     statuses_from_origin, stored_account_id, stored_lookup_path, valid_image_target, with_meta,
 };
 use axum::body::to_bytes;
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::IntoResponse;
 use nodus_client_core::model::{Account, MediaKind, Status, Visibility};
 use serde_json::json;
@@ -1042,4 +1051,180 @@ async fn json_read_accepts_a_body_within_the_cap() {
         .await
         .expect("valid JSON at the cap");
     assert_eq!(value["ok"], "hello");
+}
+
+#[tokio::test]
+async fn an_unreferenced_image_target_is_refused_before_any_fetch() {
+    let target = "https://files.test/not-in-database.png";
+    let query = ImageQuery {
+        url: target.to_owned(),
+    };
+    let headers = HeaderMap::new();
+    let fetched = Arc::new(AtomicBool::new(false));
+    let fetched_flag = Arc::clone(&fetched);
+    let response = proxy_image(
+        &query,
+        &headers,
+        |_, requested| async move {
+            assert_eq!(requested, target);
+            false
+        },
+        move |_, _| {
+            fetched_flag.store(true, Ordering::SeqCst);
+            async { FetchedImage::BadGateway }
+        },
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(
+        !fetched.load(Ordering::SeqCst),
+        "a refused URL must not reach the upstream fetch"
+    );
+}
+
+#[tokio::test]
+async fn an_allowed_image_keeps_the_proxy_headers_and_sniffs_a_raster_body() {
+    let body = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2];
+    let upstream = body.clone();
+    let query = ImageQuery {
+        url: "https://files.test/allowed.png".to_owned(),
+    };
+    let response = proxy_image(
+        &query,
+        &HeaderMap::new(),
+        |_, _| async { true },
+        move |_, _| {
+            let upstream = upstream.clone();
+            async move {
+                FetchedImage::Found {
+                    content_type: None,
+                    body: upstream,
+                }
+            }
+        },
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        Some("image/png"),
+        "a raster body is sniffed when the upstream sends no media type"
+    );
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok()),
+        Some("public, max-age=86400, stale-while-revalidate=604800")
+    );
+    assert_eq!(
+        response
+            .headers()
+            .get(header::X_CONTENT_TYPE_OPTIONS)
+            .and_then(|value| value.to_str().ok()),
+        Some("nosniff")
+    );
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CONTENT_SECURITY_POLICY)
+            .and_then(|value| value.to_str().ok()),
+        Some("default-src 'none'")
+    );
+    let bytes = to_bytes(response.into_body(), 1024)
+        .await
+        .expect("relayed body");
+    assert_eq!(bytes.as_ref(), body.as_slice());
+}
+
+#[tokio::test]
+async fn image_validation_runs_before_the_allowlist_check_and_fetch() {
+    let checked = Arc::new(AtomicBool::new(false));
+    let checked_flag = Arc::clone(&checked);
+    let query = ImageQuery {
+        url: "https://127.0.0.1/secret.png".to_owned(),
+    };
+    let response = proxy_image(
+        &query,
+        &HeaderMap::new(),
+        move |_, _| {
+            checked_flag.store(true, Ordering::SeqCst);
+            async { true }
+        },
+        |_, _| async { panic!("an SSRF target must never reach the upstream fetch") },
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        !checked.load(Ordering::SeqCst),
+        "the public https validation must run before the allowlist lookup"
+    );
+}
+
+#[test]
+fn image_targets_are_bounded_and_the_reference_check_encodes_its_url() {
+    let base = "https://files.test/";
+    let at_limit = format!("{base}{}", "a".repeat(MAX_IMAGE_URL_BYTES - base.len()));
+    assert!(valid_image_target(&at_limit).is_some());
+    let over_limit = format!("{base}{}", "a".repeat(MAX_IMAGE_URL_BYTES - base.len() + 1));
+    assert!(valid_image_target(&over_limit).is_none());
+    assert_eq!(
+        referenced_check_path("https://files.test/a b?x=1"),
+        "/api/v1/nodus/media/referenced?url=https%3A%2F%2Ffiles.test%2Fa%20b%3Fx%3D1"
+    );
+}
+
+#[tokio::test]
+async fn allowlist_decisions_are_cached_with_ttl_and_a_bounded_size() {
+    let now = Instant::now();
+    let ttl_url = "https://files.test/cache/ttl";
+    image_reference_cache_put_until(ttl_url, true, now + IMAGE_REFERENCE_TTL);
+    assert_eq!(image_reference_cache_get_at(ttl_url, now), Some(true));
+    assert_eq!(
+        image_reference_cache_get_at(ttl_url, now + IMAGE_REFERENCE_TTL),
+        None,
+        "an entry expires once its ttl passes"
+    );
+    assert_eq!(
+        image_reference_cache_get(ttl_url),
+        None,
+        "an expired entry is removed"
+    );
+
+    let allowed_url = "https://files.test/cache/allowed";
+    image_reference_cache_put(allowed_url, true);
+    assert!(
+        referenced_image_allowed(&HeaderMap::new(), allowed_url).await,
+        "a cached allow decision is reused without asking the backend"
+    );
+    let denied_url = "https://files.test/cache/denied";
+    image_reference_cache_put(denied_url, false);
+    assert!(
+        !referenced_image_allowed(&HeaderMap::new(), denied_url).await,
+        "a cached denial is reused without asking the backend"
+    );
+
+    let mut cache = HashMap::new();
+    let decision = ImageReferenceDecision {
+        allowed: true,
+        expires_at: now + IMAGE_REFERENCE_TTL,
+    };
+    for index in 0..IMAGE_REFERENCE_CACHE_MAX {
+        image_reference_cache_insert(&mut cache, format!("https://files.test/{index}"), decision);
+    }
+    assert_eq!(cache.len(), IMAGE_REFERENCE_CACHE_MAX);
+    image_reference_cache_insert(
+        &mut cache,
+        "https://files.test/overflow".to_owned(),
+        decision,
+    );
+    assert_eq!(
+        cache.len(),
+        1,
+        "a full cache clears before inserting the new decision"
+    );
+    assert!(cache.contains_key("https://files.test/overflow"));
 }

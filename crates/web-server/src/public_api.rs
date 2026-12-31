@@ -4,7 +4,10 @@
 //! host and the bytes are handed back same-origin. A signed-in reader's own home instance
 //! is asked first to resolve the link, so the home server pulls the remote copy it keeps.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -1413,6 +1416,18 @@ pub async fn following(
 /// avatar's frames without letting a hostile peer buffer this process out of memory.
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 
+/// The longest image URL the proxy accepts or asks the allowlist about.
+const MAX_IMAGE_URL_BYTES: usize = 2048;
+
+/// How long an allowlist decision is cached before the origin is asked again.
+const IMAGE_REFERENCE_TTL: Duration = Duration::from_secs(5 * 60);
+
+/// The most allowlist decisions kept before the cache is cleared.
+const IMAGE_REFERENCE_CACHE_MAX: usize = 4096;
+
+/// The wall-clock budget for one allowlist check against this origin's API.
+const MEDIA_REFERENCE_TIMEOUT: Duration = Duration::from_secs(3);
+
 /// The upstream raster image types this host will relay to a browser.
 ///
 /// `image/svg+xml` is a document that can run script, and `text/html` is a document at all:
@@ -1435,7 +1450,11 @@ const IMAGE_CONTENT_TYPES: [&str; 8] = [
 /// loopback/private/metadata refusal at DNS and redirect time, so a public host name that
 /// resolves to `127.0.0.1` is refused by the resolver as well.
 fn valid_image_target(raw: &str) -> Option<reqwest::Url> {
-    let url = reqwest::Url::parse(raw.trim()).ok()?;
+    let trimmed = raw.trim();
+    if trimmed.len() > MAX_IMAGE_URL_BYTES {
+        return None;
+    }
+    let url = reqwest::Url::parse(trimmed).ok()?;
     if url.scheme() != "https" {
         return None;
     }
@@ -1491,12 +1510,166 @@ pub struct ImageQuery {
 /// images are relayed, with a content type this host picked from the allowlist and fixed
 /// cache/security headers, never headers the peer chose to send. A target on this host is
 /// refused with 400: it is not remote, and proxying it would only call this host again.
+///
+/// Before any upstream fetch, the target must also be referenced by the database (a stored
+/// remote emoji, profile picture, banner, attachment, media source, or preview image).
+/// Anything else is refused with 404, so this endpoint is not an open image proxy for
+/// arbitrary internet URLs.
 pub async fn image(Query(query): Query<ImageQuery>, headers: HeaderMap) -> Response {
+    proxy_image(
+        &query,
+        &headers,
+        |headers, url| async move { referenced_image_allowed(&headers, &url).await },
+        |client, target| async move { fetch_image(&client, &target).await },
+    )
+    .await
+}
+
+/// One allowlist decision, kept briefly so an image grid asks the database once per URL.
+#[derive(Debug, Clone, Copy)]
+struct ImageReferenceDecision {
+    allowed: bool,
+    expires_at: Instant,
+}
+
+fn image_reference_cache() -> &'static Mutex<HashMap<String, ImageReferenceDecision>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, ImageReferenceDecision>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn image_reference_cache_insert(
+    cache: &mut HashMap<String, ImageReferenceDecision>,
+    url: String,
+    decision: ImageReferenceDecision,
+) {
+    if cache.len() >= IMAGE_REFERENCE_CACHE_MAX {
+        cache.clear();
+    }
+    cache.insert(url, decision);
+}
+
+fn image_reference_cache_get_at(url: &str, now: Instant) -> Option<bool> {
+    let mut guard = image_reference_cache().lock().ok()?;
+    let decision = guard.get(url).copied()?;
+    if decision.expires_at > now {
+        Some(decision.allowed)
+    } else {
+        guard.remove(url);
+        None
+    }
+}
+
+fn image_reference_cache_get(url: &str) -> Option<bool> {
+    image_reference_cache_get_at(url, Instant::now())
+}
+
+fn image_reference_cache_put_until(url: &str, allowed: bool, expires_at: Instant) {
+    let Ok(mut guard) = image_reference_cache().lock() else {
+        return;
+    };
+    image_reference_cache_insert(
+        &mut guard,
+        url.to_owned(),
+        ImageReferenceDecision {
+            allowed,
+            expires_at,
+        },
+    );
+}
+
+fn image_reference_cache_put(url: &str, allowed: bool) {
+    image_reference_cache_put_until(url, allowed, Instant::now() + IMAGE_REFERENCE_TTL);
+}
+
+/// The local API path that asks this origin whether `url` is a stored media reference.
+fn referenced_check_path(url: &str) -> String {
+    format!("/api/v1/nodus/media/referenced?url={}", urlencoding(url))
+}
+
+/// Whether `url` is in the origin's stored media references, consulting the bounded cache
+/// first.
+async fn referenced_image_allowed(headers: &HeaderMap, url: &str) -> bool {
+    if let Some(allowed) = image_reference_cache_get(url) {
+        return allowed;
+    }
+    let allowed = backend_referenced_image(headers, url).await;
+    image_reference_cache_put(url, allowed);
+    allowed
+}
+
+/// Asks this origin's API whether it stores `url`. Any failure is a refusal: the proxy
+/// fails closed rather than fetching an unproven remote target.
+async fn backend_referenced_image(headers: &HeaderMap, url: &str) -> bool {
+    let Some(local) = local_host_name(headers) else {
+        return false;
+    };
+    if !host_valid(&local) {
+        return false;
+    }
+    let client = match public_http_client(MEDIA_REFERENCE_TIMEOUT) {
+        Ok(client) => client,
+        Err(error) => {
+            let message = error_detail(&error);
+            tracing::warn!(%message, "image reference checker client unavailable");
+            return false;
+        }
+    };
+    let path = referenced_check_path(url);
+    match client.get(format!("https://{local}{path}")).send().await {
+        Ok(response) if response.status() == StatusCode::NO_CONTENT => true,
+        Ok(response) if response.status() == StatusCode::NOT_FOUND => false,
+        Ok(response) => {
+            tracing::warn!(
+                status = %response.status(),
+                "image reference checker answered unexpectedly"
+            );
+            false
+        }
+        Err(error) => {
+            let message = error_detail(&error);
+            tracing::warn!(%message, "image reference checker request failed");
+            false
+        }
+    }
+}
+
+/// One upstream answer already reduced to the bytes this proxy may relay.
+#[derive(Debug)]
+enum FetchedImage {
+    /// An upstream image body and the allowlisted media type from its headers, if any.
+    Found {
+        content_type: Option<&'static str>,
+        body: Vec<u8>,
+    },
+    /// Upstream answered 404.
+    NotFound,
+    /// Upstream failed, answered non-success, was too large, or served an unrelayed type.
+    BadGateway,
+}
+
+/// Runs the proxy pipeline with injectable allowlist and fetch seams so tests can prove a
+/// denied URL never reaches the network and an allowed one keeps the fixed headers.
+async fn proxy_image<Check, CheckFut, Fetch, FetchFut>(
+    query: &ImageQuery,
+    headers: &HeaderMap,
+    check_referenced: Check,
+    fetch: Fetch,
+) -> Response
+where
+    Check: FnOnce(HeaderMap, String) -> CheckFut,
+    CheckFut: Future<Output = bool>,
+    Fetch: FnOnce(reqwest::Client, reqwest::Url) -> FetchFut,
+    FetchFut: Future<Output = FetchedImage>,
+{
     let Some(target) = valid_image_target(&query.url) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    if names_this_host(&target, local_host_name(&headers).as_deref()) {
+    if names_this_host(&target, local_host_name(headers).as_deref()) {
         return StatusCode::BAD_REQUEST.into_response();
+    }
+    let requested = query.url.trim().to_owned();
+    if !check_referenced(headers.clone(), requested).await {
+        return StatusCode::NOT_FOUND.into_response();
     }
     let client = match external_client() {
         Ok(client) => client,
@@ -1506,50 +1679,65 @@ pub async fn image(Query(query): Query<ImageQuery>, headers: HeaderMap) -> Respo
             return StatusCode::BAD_GATEWAY.into_response();
         }
     };
-    let response = match fetch_image_response(&client, &target).await {
+    match fetch(client, target).await {
+        FetchedImage::NotFound => StatusCode::NOT_FOUND.into_response(),
+        FetchedImage::BadGateway => StatusCode::BAD_GATEWAY.into_response(),
+        FetchedImage::Found { content_type, body } => {
+            let Some(content_type) = content_type.or_else(|| sniff_image_content_type(&body))
+            else {
+                return StatusCode::BAD_GATEWAY.into_response();
+            };
+            (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, content_type),
+                    (
+                        header::CACHE_CONTROL,
+                        "public, max-age=86400, stale-while-revalidate=604800",
+                    ),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                    (header::CONTENT_SECURITY_POLICY, "default-src 'none'"),
+                ],
+                body,
+            )
+                .into_response()
+        }
+    }
+}
+
+/// Fetches the upstream image and reduces its answer to the relaying shape.
+async fn fetch_image(client: &reqwest::Client, target: &reqwest::Url) -> FetchedImage {
+    let response = match fetch_image_response(client, target).await {
         Ok(response) => response,
         Err(error) => {
             let message = error_detail(&error);
             tracing::warn!(%message, "image proxy fetch failed");
-            return StatusCode::BAD_GATEWAY.into_response();
+            return FetchedImage::BadGateway;
         }
     };
     let status = response.status();
     if status == StatusCode::NOT_FOUND {
-        return StatusCode::NOT_FOUND.into_response();
+        return FetchedImage::NotFound;
     }
     if !status.is_success() {
-        return StatusCode::BAD_GATEWAY.into_response();
+        return FetchedImage::BadGateway;
     }
     let header_content_type = image_content_type(response.headers());
     let body = match read_bounded(response, MAX_IMAGE_BYTES).await {
         Ok(bytes) => bytes,
         Err(BodyReadError::TooLarge) => {
-            return (StatusCode::BAD_GATEWAY, "upstream image too large").into_response();
+            return FetchedImage::BadGateway;
         }
         Err(BodyReadError::Upstream(error)) => {
             let message = error_detail(&error);
             tracing::warn!(%message, "image proxy body read failed");
-            return StatusCode::BAD_GATEWAY.into_response();
+            return FetchedImage::BadGateway;
         }
     };
-    let Some(content_type) = header_content_type.or_else(|| sniff_image_content_type(&body)) else {
-        return StatusCode::BAD_GATEWAY.into_response();
-    };
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, content_type),
-            (
-                header::CACHE_CONTROL,
-                "public, max-age=86400, stale-while-revalidate=604800",
-            ),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::CONTENT_SECURITY_POLICY, "default-src 'none'"),
-        ],
+    FetchedImage::Found {
+        content_type: header_content_type,
         body,
-    )
-        .into_response()
+    }
 }
 
 /// How long to wait before retrying a throttled or failed image fetch.
