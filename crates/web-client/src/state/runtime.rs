@@ -1493,7 +1493,7 @@ mod tests {
 
         let runtime = ClientRuntime;
         let found = <ClientRuntime as Runtime>::public_account(&runtime, host, "Colon_BR")
-            .expect("uppercase handle finds seeded account");
+            .expect("mixed-case handle finds seeded account");
         assert_eq!(found.id, "01maj");
 
         let statuses =
@@ -1504,7 +1504,7 @@ mod tests {
             &runtime, host, "COLON_BR"
         ));
         let meta = <ClientRuntime as Runtime>::public_account_meta(&runtime, host, "Colon_BR")
-            .expect("uppercase handle finds seeded meta");
+            .expect("mixed-case handle finds seeded meta");
         assert_eq!(meta.next.as_deref(), Some("80"));
         assert!(meta.backfill_pending);
         assert_eq!(
