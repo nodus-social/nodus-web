@@ -133,10 +133,13 @@ fn status_body(preview: &PreviewStatus, emojis: &[CustomEmoji]) -> AnyView {
         } else {
             format!("Sensitive content: {}", preview.spoiler_text.trim())
         };
+        let warning_html = crate::html::text_with_emojis(&warning, emojis);
         return view! {
-            <p class="mt-2 rounded-box bg-base-200 px-2 py-1 text-xs" data-card-spoiler="">
-                {warning}
-            </p>
+            <p
+                class="mt-2 rounded-box bg-base-200 px-2 py-1 text-xs"
+                data-card-spoiler=""
+                inner_html=warning_html
+            ></p>
         }
         .into_any();
     }

@@ -123,6 +123,7 @@ pub fn StatusBody(
             .and_then(|translation| translation.spoiler)
             .unwrap_or_else(|| spoiler.get_value())
     });
+    let spoiler_emojis = StoredValue::new(status.emojis.clone());
 
     let language = status.language.clone();
     let request_source = language.clone();
@@ -224,7 +225,14 @@ pub fn StatusBody(
     view! {
         <Show when=move || warned>
             <div class="rounded-box bg-base-200 p-3">
-                <p class="text-sm font-medium">{move || spoiler_text.with_value(|text| text())}</p>
+                <p
+                    class="text-sm font-medium"
+                    inner_html=move || {
+                        let text = spoiler_text.with_value(|text| text());
+                        spoiler_emojis
+                            .with_value(|emojis| crate::html::text_with_emojis(&text, emojis))
+                    }
+                ></p>
                 <div class="mt-2 flex flex-wrap items-center gap-2">
                     <button
                         type="button"

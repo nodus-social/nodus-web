@@ -688,6 +688,23 @@ fn a_status_body_draws_event_times_counts_and_viewer_attendance() {
 }
 
 #[test]
+fn a_content_warning_expands_custom_emoji_shortcodes() {
+    let mut status = sample_status("<p>hidden</p>", vec![]);
+    status.spoiler_text = ":blobcat_frustration:".to_owned();
+    status.emojis = vec![CustomEmoji {
+        shortcode: "blobcat_frustration@misskey.io".to_owned(),
+        url: "https://cdn.test/blobcat.png".to_owned(),
+        static_url: None,
+    }];
+    let rendered = painted(status, "en");
+    assert!(
+        rendered.contains("src=\"https://cdn.test/blobcat.png\""),
+        "{rendered}"
+    );
+    assert!(!rendered.contains(">:blobcat_frustration:<"), "{rendered}");
+}
+
+#[test]
 fn a_plain_status_body_omits_place_and_event_blocks() {
     let rendered = painted(sample_status("<p>plain</p>", Vec::new()), "en");
     assert!(!rendered.contains("Will attend"), "{rendered}");

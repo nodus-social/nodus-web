@@ -246,6 +246,21 @@ fn a_sensitive_status_card_hides_content_and_shows_the_warning() {
 }
 
 #[test]
+fn a_sensitive_status_card_expands_custom_emoji_in_the_warning() {
+    let mut preview = status_preview();
+    preview.sensitive = true;
+    preview.spoiler_text = ":wave:".to_owned();
+    let card = CardData {
+        kind: PreviewCardKind::Status,
+        status: Some(preview),
+        ..CardData::default()
+    };
+    let html = render(card);
+    assert!(html.contains("src=\"https://cdn.test/wave.png\""), "{html}");
+    assert!(!html.contains("Sensitive content: :wave:"), "{html}");
+}
+
+#[test]
 fn a_status_card_without_plain_text_sanitizes_its_html_snippet() {
     let mut preview = status_preview();
     preview.content_text = None;
