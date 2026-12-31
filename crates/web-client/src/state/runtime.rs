@@ -1031,9 +1031,21 @@ impl Runtime for ClientRuntime {
                 Action::Mute { id, on } => {
                     actions::mute(&id, on).await.map(ActionResult::Relationship)
                 }
-                Action::Block { id, on } => actions::block(&id, on)
-                    .await
-                    .map(ActionResult::Relationship),
+                Action::Block { id, on } => {
+                    let asked = crate::state::bridge::session_identity();
+                    let result = actions::block(&id, on)
+                        .await
+                        .map(ActionResult::Relationship);
+                    if should_prune_block(on, &result)
+                        && crate::state::bridge::still_signed_in_as(asked.as_ref())
+                    {
+                        dispatch(Command::AccountStatusesRemoved {
+                            account_id: id.clone(),
+                        });
+                        timeline::cache_home();
+                    }
+                    result
+                }
                 Action::AnswerFollowRequest { id, accept } => {
                     if accept {
                         actions::authorize_follow_request(&id)
@@ -1267,6 +1279,12 @@ fn load_public_edge_page(
     });
 }
 
+/// A successful block is the only block response that may prune the blocked account's
+/// statuses locally; a failed block or an unblock leaves state untouched.
+fn should_prune_block(on: bool, result: &Result<ActionResult, String>) -> bool {
+    on && result.is_ok()
+}
+
 fn which(kind: &TimelineKind) -> (Timeline, Option<String>) {
     match kind {
         TimelineKind::Home => (Timeline::Home, None),
@@ -1294,5 +1312,13 @@ mod tests {
         let account = <ClientRuntime as Runtime>::account(&ClientRuntime, "01PAINTED")
             .expect("the painted account answers");
         assert_eq!(account.id, "01PAINTED");
+    }
+
+    #[test]
+    fn only_a_successful_block_prunes_the_blocked_account() {
+        let ok = Ok(ActionResult::None);
+        assert!(should_prune_block(true, &ok));
+        assert!(!should_prune_block(false, &ok));
+        assert!(!should_prune_block(true, &Err("refused".to_owned())));
     }
 }

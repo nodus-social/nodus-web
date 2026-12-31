@@ -93,13 +93,22 @@ async fn ensure_with(
     let is_first_home = matches!(which, Timeline::Home) && cursor.is_none();
     let loaded = ensure_requested(which, tag, cursor, ttl_ms).await?;
     if loaded && is_first_home {
-        if let (Some(sdk), Some(host)) = (handle(), super::session_host()) {
-            wasm_bindgen_futures::spawn_local(async move {
-                let _ = sdk.cache_home_timeline(&host).await;
-            });
-        }
+        cache_home();
     }
     Ok(loaded)
+}
+
+/// Rewrites the persisted home timeline from the current SDK state.
+///
+/// Called after a local removal such as blocking an account: the cached page would
+/// otherwise keep the old status ids in this browser's storage and restore the
+/// blocked post on the next reload, before a fresh page arrives.
+pub fn cache_home() {
+    if let (Some(sdk), Some(host)) = (handle(), super::session_host()) {
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = sdk.cache_home_timeline(&host).await;
+        });
+    }
 }
 
 /// The one implementation: `ttl_ms` of zero means "ask".
