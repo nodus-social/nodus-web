@@ -134,7 +134,7 @@ pub fn PublicThreadPage(
                         <For
                             each=move || {
                                 let focal = status.with(|value| {
-                                    value.as_ref().map(|s| s.id.clone()).unwrap_or_default()
+                                    value.as_ref().map_or_default(|s| s.id.clone())
                                 });
                                 reply_forest(&replies.get(), &focal)
                             }
