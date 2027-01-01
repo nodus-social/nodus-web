@@ -124,6 +124,84 @@ fn thread_replies_render_in_order_inside_the_keyed_list() {
     assert!(first < second, "{html}");
 }
 
+#[test]
+fn thread_page_marks_the_focal_post_and_nests_replies_under_a_connector() {
+    let focused = status("1", "<p>root</p>", Vec::new());
+    let mut reply = status("2", "<p>reply</p>", Vec::new());
+    reply.in_reply_to_id = Some("1".to_owned());
+    let replies = vec![reply];
+    let html = Owner::new().with(|| {
+        ThreadPage(ThreadPageProps {
+            ancestors: Signal::derive(Vec::new),
+            focused: Signal::derive(move || focused.clone()),
+            replies: Signal::derive(move || replies.clone()),
+            card: None,
+            age_of: None,
+            reply_slot: None,
+            after: None,
+        })
+        .to_html()
+    });
+
+    assert!(html.contains("data-thread-focal-frame"), "{html}");
+    assert!(html.contains("data-thread-focal"), "{html}");
+    assert!(html.contains("data-thread-reply-branch"), "{html}");
+    assert!(
+        html.contains("border-l-2 border-base-300"),
+        "replies are nested under a left connector line: {html}"
+    );
+    assert!(html.contains("aria-label=\"Replies\""), "{html}");
+    assert_eq!(
+        html.matches("data-reply-indicator").count(),
+        1,
+        "the nested reply carries the reply indicator: {html}"
+    );
+    assert!(
+        html.contains("Replying to a post"),
+        "the reply indicator names the relationship: {html}"
+    );
+}
+
+#[test]
+fn thread_focal_post_with_a_parent_does_not_show_a_reply_indicator() {
+    let mut focused = status("1", "<p>root</p>", Vec::new());
+    focused.in_reply_to_id = Some("0".to_owned());
+    let html = render_thread(focused);
+    assert!(!html.contains("data-reply-indicator"), "{html}");
+    assert!(!html.contains("Replying to a post"), "{html}");
+}
+
+#[test]
+fn public_thread_page_marks_the_focal_post_and_nests_replies() {
+    let focused = status("120", "<p>public post</p>", Vec::new());
+    let mut reply = status("121", "<p>public reply</p>", Vec::new());
+    reply.in_reply_to_id = Some("120".to_owned());
+    let html = Owner::new().with(|| {
+        PublicThreadPage(PublicThreadPageProps {
+            host: "example.org".to_owned(),
+            status: Signal::derive(move || Some(focused.clone())),
+            ancestors: Signal::derive(Vec::new),
+            replies: Signal::derive(move || vec![reply.clone()]),
+            loading: Signal::derive(|| false),
+            error: Signal::derive(|| None),
+            age_of: Callback::new(|created: String| created),
+        })
+        .to_html()
+    });
+
+    assert!(html.contains("data-public-thread-focal"), "{html}");
+    assert!(html.contains("data-public-thread-replies"), "{html}");
+    assert!(
+        html.contains("border-l-2 border-base-300"),
+        "public replies are nested under a left connector line: {html}"
+    );
+    assert_eq!(
+        html.matches("data-reply-indicator").count(),
+        1,
+        "only the nested reply shows the reply indicator: {html}"
+    );
+}
+
 fn public_attachment(id: &str, sensitive: bool) -> MediaAttachment {
     MediaAttachment {
         id: id.to_owned(),

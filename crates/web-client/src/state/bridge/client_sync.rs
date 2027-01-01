@@ -113,6 +113,19 @@ struct SyncSeq {
     server: u64,
 }
 
+/// Whether a client-sync frame asks a subscribed screen to reload its data.
+///
+/// Live `status.upsert`/`status.delete` frames are already applied by the bridge's stream
+/// and SDK stores; `backfill.done` and a recovery `resync` are the frames that mean a
+/// screen's held rows may be stale after background work.
+#[must_use]
+pub fn triggers_refresh(event: &ClientSyncEvent) -> bool {
+    match event {
+        ClientSyncEvent::Event { kind, .. } => kind == "backfill.done",
+        ClientSyncEvent::Resync { .. } => true,
+    }
+}
+
 impl SyncSeq {
     const fn new() -> Self {
         Self {
@@ -699,6 +712,8 @@ mod imp {
                     if changed {
                         refresh_account_if_empty(account_id);
                     }
+                } else if let Some(thread_id) = topic.strip_prefix("thread:") {
+                    let _ = dynamic::mark_thread_backfill_done(thread_id);
                 }
             }
             "status.upsert" => {
@@ -760,7 +775,30 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::{ClientCommand, ServerFrame, SyncSeq};
+    use super::{ClientCommand, ClientSyncEvent, ServerFrame, SyncSeq, triggers_refresh};
+
+    #[test]
+    fn backfill_done_and_resync_trigger_refresh_but_other_events_do_not() {
+        let done = ClientSyncEvent::Event {
+            seq: 1,
+            topic: "thread:10".to_owned(),
+            kind: "backfill.done".to_owned(),
+            payload: serde_json::json!({ "topic": "thread:10" }),
+        };
+        assert!(triggers_refresh(&done));
+        let upsert = ClientSyncEvent::Event {
+            seq: 2,
+            topic: "thread:10".to_owned(),
+            kind: "status.upsert".to_owned(),
+            payload: serde_json::json!({}),
+        };
+        assert!(!triggers_refresh(&upsert));
+        let resync = ClientSyncEvent::Resync {
+            topic: Some("thread:10".to_owned()),
+            reason: "buffer_expired".to_owned(),
+        };
+        assert!(triggers_refresh(&resync));
+    }
 
     #[test]
     fn resync_frames_decode_topic_and_session_wire_shapes() {

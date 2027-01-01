@@ -6,15 +6,14 @@
 //!
 //! The card is one box of four parts — the header, the body, the action row and whatever the
 //! client adds under it — so a paint cannot assemble three of them and forget the fourth.
-//! What separates the paints is the press target around the body: on the client a press opens
-//! the post unless it landed on something that owns its own click, and knowing that is
-//! `web-sys`. The client therefore supplies its own wrapped body through `body`; a card this
-//! component wraps itself only becomes a press target when `on_open` is present, so a static
-//! paint draws the body plain rather than offering an affordance with nothing behind it.
+//! The body stays selectable text: a press on a non-interactive area opens the post only
+//! when nothing is selected and no control owns the press, while links, buttons, media and
+//! the header timestamp keep their own destinations and keyboard access.
 
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
+use crate::icons::Icon;
 use crate::media_grid::{GalleryMode, Picture};
 use crate::status_body::{StatusBody, StatusBodyProps};
 use crate::status_footer::{ReactionTally, StatusFooter, StatusFooterProps};
@@ -74,6 +73,7 @@ impl StatusCardProps {
             reactions_note: None,
             picker: None,
             gallery,
+            is_thread_focal: false,
         }
     }
 }
@@ -105,7 +105,7 @@ pub fn StatusCard(
     on_navigate: Option<Callback<String>>,
     /// Opens the post from the body, with its thread path; absent when the body is static
     /// and draws plain.
-    #[prop(optional)]
+    #[prop(optional_no_strip)]
     on_open: Option<Callback<String>>,
     /// Boosts, or undoes the boost; absent when the instance has no boost verb.
     ///
@@ -141,7 +141,7 @@ pub fn StatusCard(
     /// Whether the reader already asked to see sensitive media.
     #[prop(default = false)]
     revealed_init: bool,
-    /// The client's body, already wrapped in the press target it needs.
+    /// The client's body content, rendered inside the selectable body wrapper.
     #[prop(optional)]
     body: Option<ChildrenFn>,
     /// The client's own addition under the action row, such as its transport error.
@@ -165,6 +165,10 @@ pub fn StatusCard(
     /// Whether the card keeps the compact four-tile media grid or shows its whole gallery.
     #[prop(default = GalleryMode::Compact)]
     gallery: GalleryMode,
+    /// Whether this card is the focal post of its own thread, where a reply indicator would
+    /// only describe the page the reader is already on.
+    #[prop(default = false)]
+    is_thread_focal: bool,
 ) -> impl IntoView {
     // The line and the unwrapping are one decision: a boost shows the boosted status, so the
     // wrapper contributes its author's name and the boost's age, and the header below keeps
@@ -182,6 +186,7 @@ pub fn StatusCard(
         None => status,
     };
     let open_path = StoredValue::new(thread_path.clone());
+    let shows_reply_line = inner.in_reply_to_id.is_some() && !is_thread_focal;
     let edited = inner.edited_at.is_some();
     // Stored for the same reason `NotificationCard` stores its slots: the body of the card is
     // built once, and a captured `ChildrenFn` would have to be cloned out of a `Fn` closure.
@@ -198,6 +203,19 @@ pub fn StatusCard(
                 {boost_line.map(|line| view! {
                     <p class="text-xs opacity-60">{line}</p>
                 })}
+                {shows_reply_line.then(|| view! {
+                    <a
+                        class="inline-flex w-fit items-center gap-1 text-xs leading-none opacity-60 hover:text-base-content hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                        href=thread_path.clone()
+                        data-reply-indicator=""
+                        aria-label="Replying to a post"
+                        title="Replying to a post"
+                        on:click=move |event| follow_reply_line(&event, open_path, on_navigate)
+                    >
+                        <Icon icon=Icon::Reply class="size-3.5 shrink-0"/>
+                        <span>"Replying to a post"</span>
+                    </a>
+                })}
                 {StatusHeader(StatusHeaderProps {
                     status: inner.clone(),
                     age,
@@ -206,14 +224,12 @@ pub fn StatusCard(
                     on_navigate,
                 })}
 
-                // The whole body opens the post: reading it in place is the point of a
-                // timeline, and reaching for the timestamp to do it is a second step nobody
-                // wants. Without a callback there is nothing to open, so the body is a plain
-                // wrapper and does not advertise a press.
+                // The body stays selectable: a press on plain text opens the post only when
+                // nothing is being selected and no control inside owns the press.
                 {body.with_value(|body| {
-                    body.as_ref().map_or_else(
+                    let content = body.as_ref().map_or_else(
                         || {
-                            let content = StatusBody(StatusBodyProps {
+                            StatusBody(StatusBodyProps {
                                 status: inner.clone(),
                                 on_open_media,
                                 on_open_quote: None,
@@ -223,37 +239,23 @@ pub fn StatusCard(
                                 revealed_init,
                                 target_language: "en".to_owned(),
                                 gallery,
-                            });
-                            if let Some(on_open) = on_open {
-                                let href = open_path.get_value();
-                                view! {
-                                    <div class="relative">
-                                        <a
-                                            href=href
-                                            aria-label="Open post"
-                                            class="absolute inset-0 z-0 rounded-box focus-visible:z-20 focus-visible:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-2 focus-visible:ring-primary/50"
-                                            on:click=move |event| {
-                                                #[cfg(target_arch = "wasm32")]
-                                                event.prevent_default();
-                                                #[cfg(not(target_arch = "wasm32"))]
-                                                let _ = &event;
-                                                on_open.run(open_path.get_value());
-                                            }
-                                        >
-                                            <span class="sr-only">"Open post"</span>
-                                        </a>
-                                        <div class="pointer-events-none relative z-10 [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_details]:pointer-events-auto [&_img]:pointer-events-auto [&_input]:pointer-events-auto [&_summary]:pointer-events-auto [&_video]:pointer-events-auto">
-                                            {content}
-                                        </div>
-                                    </div>
-                                }
-                                .into_any()
-                            } else {
-                                view! { <div>{content}</div> }.into_any()
-                            }
+                            })
+                            .into_any()
                         },
                         |children| children(),
-                    )
+                    );
+                    view! {
+                        <div
+                            class="cursor-text select-text"
+                            data-status-body=""
+                            on:click=move |event| {
+                                follow_body_click(&event, &open_path.get_value(), on_open);
+                            }
+                        >
+                            {content}
+                        </div>
+                    }
+                    .into_any()
                 })}
 
                 {StatusFooter(StatusFooterProps {
@@ -276,4 +278,92 @@ pub fn StatusCard(
             </div>
         </li>
     }
+}
+
+/// Follows a link inside the shared card when the app has a navigation callback.
+fn follow_reply_line(
+    event: &leptos::ev::MouseEvent,
+    path: StoredValue<String>,
+    on_navigate: Option<Callback<String>>,
+) {
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = event;
+    let Some(on_navigate) = on_navigate else {
+        return;
+    };
+    #[cfg(target_arch = "wasm32")]
+    event.prevent_default();
+    on_navigate.run(path.get_value());
+}
+
+/// Opens the post from a press on its body when nothing else owns the press.
+///
+/// Links, buttons, media, form controls and editable regions keep their own click; a
+/// reader who dragged to select text is not navigated away either.
+pub fn follow_body_click(
+    event: &leptos::ev::MouseEvent,
+    path: &str,
+    on_open: Option<Callback<String>>,
+) {
+    let Some(on_open) = on_open else {
+        return;
+    };
+    if !body_press_opens(event) {
+        return;
+    }
+    #[cfg(target_arch = "wasm32")]
+    event.prevent_default();
+    on_open.run(path.to_owned());
+}
+
+/// Whether a press on the status body is a plain click outside controls and selections.
+fn body_press_opens(event: &leptos::ev::MouseEvent) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if event.button() != 0
+            || event.meta_key()
+            || event.ctrl_key()
+            || event.shift_key()
+            || event.alt_key()
+        {
+            return false;
+        }
+        if has_text_selection() || from_control(event) {
+            return false;
+        }
+        true
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = event;
+        true
+    }
+}
+
+/// Whether a press landed on a control that owns its own click.
+#[cfg(target_arch = "wasm32")]
+fn from_control(event: &leptos::ev::MouseEvent) -> bool {
+    use wasm_bindgen::JsCast as _;
+
+    event
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+        .and_then(|element| {
+            element
+                .closest(
+                    "a, button, details, summary, input, textarea, select, video, img, audio, \
+                     [contenteditable]:not([contenteditable='false'])",
+                )
+                .ok()
+                .flatten()
+        })
+        .is_some()
+}
+
+/// Whether the browser currently has a non-empty text selection.
+#[cfg(target_arch = "wasm32")]
+fn has_text_selection() -> bool {
+    web_sys::window()
+        .and_then(|window| window.get_selection().ok().flatten())
+        .is_some_and(|selection| !selection.is_collapsed())
 }

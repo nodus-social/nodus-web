@@ -1,4 +1,6 @@
-use nodus_client_core::model::{Account, Status, Visibility};
+use nodus_client_core::model::{
+    Account, CustomEmoji, MediaAttachment, MediaKind, Mention, Status, Visibility,
+};
 
 use super::{
     append_unique_statuses, apply_thread_update, authored_by, cursor_after_page,
@@ -276,6 +278,60 @@ fn an_edit_of_a_shown_status_updates_it_without_duplicating() {
     assert_eq!(replies.len(), 1);
     assert_eq!(replies[0].content, "<p>edited</p>");
     assert_eq!(ancestors.len(), 1);
+}
+
+#[test]
+fn fresh_replies_update_content_emoji_mentions_and_media_while_keeping_older_pages() {
+    let mut held = vec![
+        status("2", "1", Some("1")),
+        status("4", "1", Some("1")),
+        status("11", "2", Some("1")),
+    ];
+    let mut repaired = status("11", "2", Some("1"));
+    repaired.content = "<p>repaired :wave:</p>".to_owned();
+    repaired.emojis = vec![CustomEmoji {
+        shortcode: "wave".to_owned(),
+        url: "https://cdn.test/wave.png".to_owned(),
+        static_url: None,
+    }];
+    repaired.mentions = vec![Mention {
+        id: "2".to_owned(),
+        username: "ada".to_owned(),
+        acct: "ada@example.org".to_owned(),
+        url: "https://example.org/@ada".to_owned(),
+    }];
+    repaired.media_attachments = vec![MediaAttachment {
+        id: "m1".to_owned(),
+        kind: MediaKind::Image,
+        url: Some("https://cdn.test/pic.png".to_owned()),
+        preview_url: None,
+        remote_url: None,
+        description: None,
+        blurhash: None,
+        meta_width: None,
+        meta_height: None,
+        sensitive: false,
+        processing_state: None,
+        processing_progress: None,
+    }];
+    let added = status("12", "3", Some("11"));
+
+    assert!(append_unique_statuses(&mut held, [repaired, added]));
+    assert_eq!(
+        held.iter()
+            .map(|status| status.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["2", "4", "11", "12"],
+        "older loaded pages stay in place, matching ids update, and new replies append"
+    );
+    let row = held
+        .iter()
+        .find(|status| status.id == "11")
+        .expect("the repaired row is still present once");
+    assert_eq!(row.content, "<p>repaired :wave:</p>");
+    assert_eq!(row.emojis.len(), 1);
+    assert_eq!(row.mentions.len(), 1);
+    assert_eq!(row.media_attachments.len(), 1);
 }
 
 #[test]

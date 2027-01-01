@@ -25,6 +25,19 @@ fn card() -> nodus_ui::components::card_renderer::CardRenderer {
     )
 }
 
+/// The thread page's card painter: no controls, and the focal post suppresses the reply
+/// indicator that marks replies in timelines.
+fn thread_card(focal_id: String) -> nodus_ui::components::card_renderer::CardRenderer {
+    std::sync::Arc::new(
+        move |status: nodus_client_core::model::Status,
+              gallery: nodus_ui::media_grid::GalleryMode| {
+            let inner = status.reblog.as_deref().unwrap_or(&status);
+            let is_thread_focal = inner.id == focal_id;
+            crate::rows::status_card_view_with_focal(&status, None, gallery, is_thread_focal)
+        },
+    )
+}
+
 /// Renders a component tree to the string the document embeds.
 ///
 /// The closure is not a convenience: a component's body runs when it is *called*, and a
@@ -266,6 +279,7 @@ fn render_thread_for_reader(
     // The authenticated page is painted for this reader: a sessionless runtime would make
     // the thread screen fall back to the host form and omit `#reply` entirely.
     let runtime = StaticRuntime::thread_for(&reader, status.clone(), context.clone());
+    let card = thread_card(status.id.clone());
     let inner = if web_host.is_none() {
         painted_shell(&reader, || {
             nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
@@ -274,7 +288,7 @@ fn render_thread_for_reader(
                     host: String::new(),
                     id: status.id.clone(),
                 },
-                card: card(),
+                card: card.clone(),
                 header: None,
                 banner: None,
             })
@@ -290,7 +304,7 @@ fn render_thread_for_reader(
                     host: String::new(),
                     id: status.id.clone(),
                 },
-                card: card(),
+                card: card.clone(),
                 header: None,
                 banner: None,
             })
@@ -355,6 +369,7 @@ pub(crate) fn render_signed_in_remote_thread(
         "backfill_pending": backfill_pending,
     });
     let reader_owned = reader.clone();
+    let card = thread_card(status.id.clone());
     let runtime = StaticRuntime::thread_for(&reader_owned, status, context);
     let inner = painted_shell(&reader_owned, || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
@@ -363,7 +378,7 @@ pub(crate) fn render_signed_in_remote_thread(
                 host: host.to_owned(),
                 id: route_id.to_owned(),
             },
-            card: card(),
+            card,
             header: None,
             banner: None,
         })
@@ -1903,6 +1918,7 @@ fn render_public_thread_inner(
         "context_next": context_next,
         "backfill_pending": backfill_pending,
     });
+    let card = thread_card(status.id.clone());
     let inner = painted_with_web_host(web_host, Some(host), || {
         nodus_route::route::RouteView(nodus_route::route::RouteViewProps {
             runtime: StaticRuntime::thread(status, context),
@@ -1910,7 +1926,7 @@ fn render_public_thread_inner(
                 host: host.to_owned(),
                 id: id.to_owned(),
             },
-            card: public_card_with_web(web_host, host),
+            card,
             header: None,
             banner: None,
         })

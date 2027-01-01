@@ -199,6 +199,12 @@ pub trait Runtime: Send + Sync + 'static {
         done: Callback<Result<(), String>>,
     );
 
+    /// Reloads a timeline ignoring its freshness window, for a server-reported change such
+    /// as a completed backfill.
+    fn refresh_timeline(&self, kind: &TimelineKind, done: Callback<Result<(), String>>) {
+        self.load_timeline(kind.clone(), None, done);
+    }
+
     /// Refreshes a held timeline in the background when its copy is stale.
     ///
     /// Called once on mount for a held page. A fresh page (such as the server paint just
@@ -234,8 +240,11 @@ pub trait Runtime: Send + Sync + 'static {
 
     /// Subscribes to multiplexed client-sync updates for one topic while a screen is mounted.
     ///
+    /// `on_event` runs when the topic reports work that can make a screen's data stale,
+    /// such as a `backfill.done` notification or a resync.
+    ///
     /// Returns a callback that releases the subscription on cleanup.
-    fn watch_topic(&self, _topic: &str) -> Option<Callback<()>> {
+    fn watch_topic(&self, _topic: &str, _on_event: Callback<()>) -> Option<Callback<()>> {
         None
     }
 

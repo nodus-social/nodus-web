@@ -208,32 +208,40 @@ pub fn ThreadScreen(
 
     let refresh_target = target.clone();
     let refresh_runtime = Arc::clone(&runtime);
+    let refresh_id = id.clone();
+    let refresh_host = host.clone();
+    let refresh_queued = RwSignal::new(false);
+    let refresh_slot: StoredValue<Option<Callback<()>>> = StoredValue::new(None);
     let refresh = Callback::new(move |()| {
-        if !alive.is_alive()
-            || refreshing.get_untracked()
-            || !pending.get_untracked()
-            || poll_stopped.get_untracked()
-            || !replies.with_untracked(Vec::is_empty)
-        {
+        if !alive.is_alive() {
+            return;
+        }
+        if refreshing.get_untracked() {
+            refresh_queued.set(true);
             return;
         }
         refreshing.set(true);
-        let target = refresh_target.clone();
-        let runtime = Arc::clone(&refresh_runtime);
-        let done = Callback::new(move |result: Result<ThreadSlice, String>| {
+        let meta_runtime = Arc::clone(&refresh_runtime);
+        let meta_target = refresh_target.clone();
+        let status_done = Callback::new(move |result: Result<Status, String>| {
+            alive.if_alive(|| match result {
+                Ok(found) => {
+                    status.set(Some(found));
+                    error.set(None);
+                }
+                Err(message) => error.set(Some(message)),
+            });
+        });
+        let context_done = Callback::new(move |result: Result<Context, String>| {
             alive.if_alive(|| {
                 refreshing.set(false);
                 match result {
-                    Ok(slice) => {
-                        let ThreadSlice {
-                            ancestors: fresh_ancestors,
-                            descendants: fresh_replies,
-                            meta,
-                        } = slice;
-                        ancestors.set(fresh_ancestors);
+                    Ok(context) => {
+                        ancestors.set(context.ancestors);
                         replies.update(|held| {
-                            live::append_unique_statuses(held, fresh_replies);
+                            live::append_unique_statuses(held, context.descendants);
                         });
+                        let meta = meta_runtime.thread_meta(&meta_target);
                         if next.get_untracked().is_none() {
                             next.set(meta.next);
                         }
@@ -247,35 +255,61 @@ pub fn ThreadScreen(
                     }
                 }
                 poll_attempt.update(|attempt| *attempt = attempt.saturating_add(1));
+                if refresh_queued.get_untracked() {
+                    refresh_queued.set(false);
+                    if let Some(again) = refresh_slot.get_value() {
+                        again.run(());
+                    }
+                }
             });
         });
-        runtime.load_thread_slice(target, None, done);
+        if local {
+            refresh_runtime.load_thread(refresh_id.clone(), status_done, context_done);
+        } else {
+            refresh_runtime.load_public_thread(
+                refresh_host.clone(),
+                refresh_id.clone(),
+                status_done,
+                context_done,
+            );
+        }
     });
+    refresh_slot.set_value(Some(refresh));
 
     let poll_runtime = Arc::clone(&runtime);
     Effect::new(move |_| {
         if !pending.get() || poll_stopped.get() || !alive.is_alive() {
             return;
         }
-        let has_items = !replies.with(Vec::is_empty);
         let attempt = poll_attempt.get();
-        let Some(delay_ms) = live::next_backfill_poll_ms(attempt, has_items) else {
+        let Some(delay_ms) = live::next_backfill_poll_ms(attempt, false) else {
             return;
         };
         poll_runtime.after(
             delay_ms,
             Callback::new(move |()| {
                 alive.if_alive(|| {
-                    if pending.get_untracked()
-                        && !poll_stopped.get_untracked()
-                        && replies.with_untracked(Vec::is_empty)
-                    {
+                    if pending.get_untracked() && !poll_stopped.get_untracked() {
                         refresh.run(());
                     }
                 });
             }),
         );
     });
+
+    let stop_topic = runtime.watch_topic(
+        &format!("thread:{id}"),
+        Callback::new(move |()| {
+            alive.if_alive(|| {
+                poll_stopped.set(false);
+                poll_attempt.set(0);
+                refresh.run(());
+            });
+        }),
+    );
+    if let Some(stop) = stop_topic {
+        on_cleanup(move || stop.run(()));
+    }
 
     let stop_watch = runtime.watch_status_updates(Callback::new(move |incoming: Status| {
         alive.if_alive(|| {

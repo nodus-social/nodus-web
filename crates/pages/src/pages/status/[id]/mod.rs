@@ -33,6 +33,7 @@ fn painted_row(
     status: Status,
     card: Option<&Paint>,
     age_of: Option<Callback<String, String>>,
+    is_thread_focal: bool,
 ) -> AnyView {
     if let Some(card) = card {
         return card(status, GalleryMode::Full);
@@ -53,13 +54,9 @@ fn painted_row(
         .and_then(|_| age_of.map(|age_of| age_of.run(status.created_at.clone())));
     // A path is a string on both paints, so the addresses are built by the shared card
     // helper rather than read from a router: the server's anchors are already links.
-    StatusCard(StatusCardProps::read_only(
-        status,
-        age,
-        boosted_age,
-        GalleryMode::Full,
-    ))
-    .into_any()
+    let mut props = StatusCardProps::read_only(status, age, boosted_age, GalleryMode::Full);
+    props.is_thread_focal = is_thread_focal;
+    StatusCard(props).into_any()
 }
 
 /// One thread, from its oldest ancestor to the composer at the foot.
@@ -113,26 +110,42 @@ pub fn ThreadPage(
                         key=|status| status.id.clone()
                         let:status
                     >
-                        {ancestors_card.with_value(|card| painted_row(status, card.as_deref(), age_of))}
+                        {ancestors_card.with_value(|card| {
+                            painted_row(status, card.as_deref(), age_of, false)
+                        })}
                     </For>
                 </ul>
             </Show>
-            <ul class="flex flex-col gap-3" data-thread-focal="">
-                {move || painted_row(focused.get(), focused_card.as_deref(), age_of)}
-            </ul>
+            <section
+                class="rounded-box border border-primary/30 bg-base-200/20 p-2 sm:p-3"
+                data-thread-focal-frame=""
+                aria-label="Post"
+            >
+                <ul class="flex flex-col gap-3" data-thread-focal="">
+                    {move || painted_row(focused.get(), focused_card.as_deref(), age_of, true)}
+                </ul>
+            </section>
 
             <Show when=move || !reply_rows.with(Vec::is_empty)>
-                <h2 class="mt-2 text-sm font-semibold opacity-70">
-                    {move || {
-                        let count = reply_rows.with(Vec::len);
-                        format!("{count} replies")
-                    }}
-                </h2>
-                <ul class="flex flex-col gap-3" data-thread-replies="">
-                    <For each=move || reply_rows.get() key=|status| status.id.clone() let:status>
-                        {replies_card.with_value(|card| painted_row(status, card.as_deref(), age_of))}
-                    </For>
-                </ul>
+                <section
+                    class="ml-3 border-l-2 border-base-300 pl-3 sm:ml-5 sm:pl-4"
+                    data-thread-reply-branch=""
+                    aria-label="Replies"
+                >
+                    <h2 class="mb-2 text-sm font-semibold opacity-70">
+                        {move || {
+                            let count = reply_rows.with(Vec::len);
+                            format!("{count} replies")
+                        }}
+                    </h2>
+                    <ul class="flex flex-col gap-3" data-thread-replies="">
+                        <For each=move || reply_rows.get() key=|status| status.id.clone() let:status>
+                            {replies_card.with_value(|card| {
+                                painted_row(status, card.as_deref(), age_of, false)
+                            })}
+                        </For>
+                    </ul>
+                </section>
             </Show>
 
             {after.map(|after| after())}

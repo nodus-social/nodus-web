@@ -103,6 +103,15 @@ fn status(media: Vec<MediaAttachment>) -> Status {
 }
 
 fn painted_with(status: Status, revealed_init: bool, on_open: Option<Callback<String>>) -> String {
+    painted_with_focal(status, revealed_init, on_open, false)
+}
+
+fn painted_with_focal(
+    status: Status,
+    revealed_init: bool,
+    on_open: Option<Callback<String>>,
+    is_thread_focal: bool,
+) -> String {
     Owner::new().with(|| {
         StatusCard(StatusCardProps {
             status,
@@ -130,6 +139,7 @@ fn painted_with(status: Status, revealed_init: bool, on_open: Option<Callback<St
             reactions_note: None,
             picker: None,
             gallery: crate::media_grid::GalleryMode::Compact,
+            is_thread_focal,
         })
         .to_html()
     })
@@ -195,15 +205,43 @@ fn a_static_card_draws_no_press_target() {
 }
 
 #[test]
-fn a_card_with_on_open_wraps_the_body_as_a_link() {
+fn a_card_body_is_selectable_with_no_overlay_link() {
     let html = painted_with(
         status_with("<p>plain</p>", Vec::new()),
         false,
         Some(Callback::new(|_| ())),
     );
 
-    assert!(html.contains(r#"href="/@alice@example.org/10""#), "{html}");
-    assert!(html.contains(r#"aria-label="Open post""#), "{html}");
+    assert!(html.contains(r#"data-status-body="""#), "{html}");
+    assert!(html.contains("cursor-text select-text"), "{html}");
+    assert!(!html.contains(r#"aria-label="Open post""#), "{html}");
+    assert!(!html.contains("absolute inset-0"), "{html}");
+    assert!(!html.contains("Open post"), "{html}");
+}
+
+#[test]
+fn a_reply_card_shows_a_subtle_indicator_except_on_its_thread_focal_post() {
+    let mut reply = status_with("<p>answering</p>", Vec::new());
+    reply.in_reply_to_id = Some("9".to_owned());
+
+    let html = painted_with_focal(reply.clone(), false, None, false);
+    assert!(html.contains("data-reply-indicator"), "{html}");
+    assert!(html.contains("Replying to a post"), "{html}");
+    assert!(
+        html.contains(r#"href="/@alice@example.org/10""#),
+        "the indicator links to the post's thread context: {html}"
+    );
+
+    let focal = painted_with_focal(reply, false, None, true);
+    assert!(!focal.contains("data-reply-indicator"), "{focal}");
+    assert!(!focal.contains("Replying to a post"), "{focal}");
+}
+
+#[test]
+fn a_non_reply_card_draws_no_reply_indicator() {
+    let html = painted(status_with("<p>root</p>", Vec::new()), false);
+    assert!(!html.contains("data-reply-indicator"), "{html}");
+    assert!(!html.contains("Replying to a post"), "{html}");
 }
 
 #[test]
@@ -275,6 +313,7 @@ fn an_opened_card_shows_every_attachment_without_the_plus_count() {
             reactions_note: None,
             picker: None,
             gallery: crate::media_grid::GalleryMode::Full,
+            is_thread_focal: false,
         })
         .to_html()
     });
@@ -341,6 +380,7 @@ fn a_boost_line_shows_the_boost_age_while_the_header_keeps_the_original_age() {
             reactions_note: None,
             picker: None,
             gallery: crate::media_grid::GalleryMode::Compact,
+            is_thread_focal: false,
         })
         .to_html()
     });

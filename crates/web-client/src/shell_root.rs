@@ -108,6 +108,7 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
             reactions_note: None,
             picker: None,
             gallery,
+            is_thread_focal: false,
         })
         .into_any()
     });

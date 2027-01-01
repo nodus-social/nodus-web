@@ -106,18 +106,32 @@ pub fn PublicThreadPage(
             </Show>
 
             <For each=move || ancestors.get() key=|status| status.id.clone() let:status>
-                <ReadOnly status=status age_of=age_of/>
+                <ReadOnly status=status age_of=age_of is_thread_focal=false/>
             </For>
 
             {move || {
-                status.get().map(|status| view! { <ReadOnly status=status age_of=age_of/> })
+                status.get().map(|status| view! {
+                    <section
+                        class="rounded-box border border-primary/30 bg-base-200/20 p-2 sm:p-3"
+                        data-public-thread-focal=""
+                        aria-label="Post"
+                    >
+                        <ReadOnly status=status age_of=age_of is_thread_focal=true/>
+                    </section>
+                })
             }}
 
             <Show when=move || !replies.get().is_empty()>
-                <h2 class="mt-2 text-sm font-medium opacity-70">"Replies"</h2>
-                <For each=move || replies.get() key=|status| status.id.clone() let:status>
-                    <ReadOnly status=status age_of=age_of/>
-                </For>
+                <section
+                    class="ml-3 border-l-2 border-base-300 pl-3 sm:ml-5 sm:pl-4"
+                    data-public-thread-replies=""
+                    aria-label="Replies"
+                >
+                    <h2 class="mb-2 text-sm font-medium opacity-70">"Replies"</h2>
+                    <For each=move || replies.get() key=|status| status.id.clone() let:status>
+                        <ReadOnly status=status age_of=age_of is_thread_focal=false/>
+                    </For>
+                </section>
             </Show>
 
             <p class="mt-2 text-xs opacity-60">
@@ -129,7 +143,11 @@ pub fn PublicThreadPage(
 
 /// A post rendered without any action that needs a token.
 #[component]
-fn ReadOnly(status: Status, age_of: Callback<String, String>) -> impl IntoView {
+fn ReadOnly(
+    status: Status,
+    age_of: Callback<String, String>,
+    #[prop(default = false)] is_thread_focal: bool,
+) -> impl IntoView {
     let created_at = status
         .reblog
         .as_ref()
@@ -142,12 +160,10 @@ fn ReadOnly(status: Status, age_of: Callback<String, String>) -> impl IntoView {
         .reblog
         .as_ref()
         .map(|_| age_of.run(status.created_at.clone()));
-    crate::status_card::StatusCard(crate::status_card::StatusCardProps::read_only(
-        status,
-        age,
-        boosted_age,
-        GalleryMode::Full,
-    ))
+    let mut props =
+        crate::status_card::StatusCardProps::read_only(status, age, boosted_age, GalleryMode::Full);
+    props.is_thread_focal = is_thread_focal;
+    crate::status_card::StatusCard(props)
 }
 
 /// Keeps a submit from reloading the page, on the target that has a page to reload.

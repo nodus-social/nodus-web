@@ -285,11 +285,16 @@ pub fn AccountScreen(
             .load_timeline(kind.get_value(), after, done);
     });
 
-    let refresh_posts = Callback::new(move |()| {
-        if !pending.get_untracked() || poll_stopped.get_untracked() {
+    let topic_refresh_queued = RwSignal::new(false);
+    let refresh_posts_slot: StoredValue<Option<Callback<bool>>> = StoredValue::new(None);
+    let refresh_posts = Callback::new(move |force: bool| {
+        if !force && (!pending.get_untracked() || poll_stopped.get_untracked()) {
             return;
         }
         if posts_pending.get_untracked() {
+            if force {
+                topic_refresh_queued.set(true);
+            }
             poll_attempt.update(|attempt| *attempt = attempt.saturating_add(1));
             return;
         }
@@ -305,20 +310,32 @@ pub fn AccountScreen(
                     }
                 }
                 poll_attempt.update(|attempt| *attempt = attempt.saturating_add(1));
+                if topic_refresh_queued.get_untracked() {
+                    topic_refresh_queued.set(false);
+                    if let Some(again) = refresh_posts_slot.get_value() {
+                        again.run(true);
+                    }
+                }
             });
         });
-        runtime
-            .get_value()
-            .load_timeline(kind.get_value(), None, done);
+        if force {
+            runtime
+                .get_value()
+                .refresh_timeline(&kind.get_value(), done);
+        } else {
+            runtime
+                .get_value()
+                .load_timeline(kind.get_value(), None, done);
+        }
     });
+    refresh_posts_slot.set_value(Some(refresh_posts));
 
     Effect::new(move |_| {
         if !pending.get() || poll_stopped.get() || !alive.is_alive() {
             return;
         }
-        let has_items = !statuses.with(Vec::is_empty);
         let attempt = poll_attempt.get();
-        let Some(delay_ms) = live::next_backfill_poll_ms(attempt, has_items) else {
+        let Some(delay_ms) = live::next_backfill_poll_ms(attempt, false) else {
             return;
         };
         runtime.get_value().after(
@@ -326,14 +343,23 @@ pub fn AccountScreen(
             Callback::new(move |()| {
                 alive.if_alive(|| {
                     if pending.get_untracked() && !poll_stopped.get_untracked() {
-                        refresh_posts.run(());
+                        refresh_posts.run(false);
                     }
                 });
             }),
         );
     });
 
-    let stop_topic = runtime.get_value().watch_topic(&format!("account:{id}"));
+    let stop_topic = runtime.get_value().watch_topic(
+        &format!("account:{id}"),
+        Callback::new(move |()| {
+            alive.if_alive(|| {
+                poll_stopped.set(false);
+                poll_attempt.set(0);
+                refresh_posts.run(true);
+            });
+        }),
+    );
     if let Some(stop) = stop_topic {
         on_cleanup(move || stop.run(()));
     }

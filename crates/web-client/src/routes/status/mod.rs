@@ -175,45 +175,13 @@ pub fn StatusCard(
         view! { <ReactionPicker catalogue=picker_catalogue on_pick=on_react/> }.into_any()
     });
 
-    // The whole body opens the post: reading it in place is the point of a timeline, and
-    // reaching for the timestamp to do it is a second step nobody wants. Links inside the
-    // body keep their own destination — the delegated listener already knows a prevented
-    // click when it sees one. The post the thread route already has open is the exception:
-    // its body is plain content, with no link role, tab stop or press handler to promise an
-    // opening that has already happened.
+    // The body is selectable text; the shared card opens the post from a plain body press
+    // when nothing is selected and no control owns the click. The post the thread route
+    // already has open is plain content: there is no opening to promise again.
     let open_id = header.id.clone();
     let is_open = Memo::new(move |_| is_open_status(&router::route().get(), &open_id));
     let body: ChildrenFn = Arc::new(move || {
-        let path = thread_path.get_value();
-        if !mounted.get() || is_open.get() {
-            view! {
-                <div>
-                    <StatusBody shown=shown set_shown=set_shown gallery=gallery/>
-                </div>
-            }
-            .into_any()
-        } else {
-            let href = path.clone();
-            view! {
-                <div class="relative">
-                    <a
-                        href=href
-                        aria-label="Open post"
-                        class="absolute inset-0 z-0 rounded-box focus-visible:z-20 focus-visible:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-2 focus-visible:ring-primary/50"
-                        on:click={
-                            let path = path.clone();
-                            move |event| router::link(event, &path)
-                        }
-                    >
-                        <span class="sr-only">"Open post"</span>
-                    </a>
-                    <div class="pointer-events-none relative z-10 [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_details]:pointer-events-auto [&_img]:pointer-events-auto [&_input]:pointer-events-auto [&_summary]:pointer-events-auto [&_video]:pointer-events-auto">
-                        <StatusBody shown=shown set_shown=set_shown gallery=gallery/>
-                    </div>
-                </div>
-            }
-            .into_any()
-        }
+        view! { <StatusBody shown=shown set_shown=set_shown gallery=gallery/> }.into_any()
     });
 
     // A refused verb arrives after the row is drawn, so its message is the card's, not the
@@ -252,6 +220,7 @@ pub fn StatusCard(
                 author_path=author_path.clone()
                 thread_path=thread_path.get_value()
                 on_navigate=navigate
+                on_open=(mounted.get() && !is_open.get()).then_some(navigate)
                 on_reply=Some(on_reply)
                 on_boost=(mounted.get() && !misskey.get() && signed_in.get()).then_some(on_boost)
                 on_favourite=(mounted.get() && signed_in.get()).then_some(on_favourite)
@@ -273,6 +242,7 @@ pub fn StatusCard(
                 body=body.clone()
                 extra=extra.clone()
                 gallery=gallery
+                is_thread_focal=is_open.get()
             />
         }}
     }

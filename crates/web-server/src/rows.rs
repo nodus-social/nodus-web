@@ -49,13 +49,33 @@ fn status_card_in(
 /// mounts them and hydration walks into them; a card painted with no viewer is the plain
 /// row a document with no wasm to adopt it needs.
 pub fn status_card_view(status: &Status, viewer: Option<&str>, gallery: GalleryMode) -> AnyView {
+    status_card_view_with_focal(status, viewer, gallery, false)
+}
+
+/// The same card with the focal-thread flag the shared `StatusCard` uses to omit the reply
+/// indicator on the post whose thread is already open.
+pub fn status_card_view_with_focal(
+    status: &Status,
+    viewer: Option<&str>,
+    gallery: GalleryMode,
+    is_thread_focal: bool,
+) -> AnyView {
     let hosts = nodus_ui::links::hosts();
     let (author_path, thread_path) = paths(status, &hosts);
     // A hydrated card paints the client's own body wrapper, so the server's shared card must
     // carry the same press-target attributes for hydration to adopt them. The client itself
     // drops the target when this status is the one its thread route already has open.
     let on_open = viewer.map(|_| nodus_route::route::noop());
-    card(status, &author_path, &thread_path, viewer, on_open, gallery).into_any()
+    card(
+        status,
+        &author_path,
+        &thread_path,
+        viewer,
+        on_open,
+        gallery,
+        is_thread_focal,
+    )
+    .into_any()
 }
 
 /// Where a card's author and thread live, on this origin's handle addresses.
@@ -96,7 +116,7 @@ fn painted(
     let hosts = hosts.clone();
     Owner::new().with(move || {
         nodus_ui::links::provide_links(hosts);
-        card(status, author_path, thread_path, None, None, gallery).to_html()
+        card(status, author_path, thread_path, None, None, gallery, false).to_html()
     })
 }
 
@@ -107,6 +127,7 @@ fn card(
     viewer: Option<&str>,
     on_open: Option<Callback<String>>,
     gallery: GalleryMode,
+    is_thread_focal: bool,
 ) -> impl IntoView {
     let mut painted = status.clone();
     // A boost renders the boosted post under the booster's name, exactly as the client
@@ -191,6 +212,7 @@ fn card(
         reactions_note: None,
         picker: None,
         gallery,
+        is_thread_focal,
     })
 }
 

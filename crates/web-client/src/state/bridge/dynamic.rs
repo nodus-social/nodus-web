@@ -71,6 +71,38 @@ pub fn account_pending(account_id: &str) -> bool {
     ACCOUNT_PENDING.with_borrow(|held| held.get(account_id).copied().unwrap_or(false))
 }
 
+/// Marks every tracked thread for `focal_id` as no longer waiting on background backfill.
+///
+/// The sync topic names only the focal id, while the metadata cache keys a session thread
+/// by `session|<id>` and a public thread by `public|<host>|<id>`; matching the trailing id
+/// clears both views for the same post.
+///
+/// Returns `true` when an entry was actually pending and changed.
+pub fn mark_thread_backfill_done(focal_id: &str) -> bool {
+    let wanted = focal_id.trim();
+    if wanted.is_empty() {
+        return false;
+    }
+    let changed = THREAD_META.with_borrow_mut(|held| {
+        let mut changed = false;
+        for (key, meta) in held.iter_mut() {
+            let matches = key
+                .rsplit('|')
+                .next()
+                .is_some_and(|id| id.eq_ignore_ascii_case(wanted));
+            if matches && meta.backfill_pending {
+                meta.backfill_pending = false;
+                changed = true;
+            }
+        }
+        changed
+    });
+    if changed {
+        super::schedule_repaint();
+    }
+    changed
+}
+
 /// Loads one thread context window for either a session read or a public host read.
 pub async fn thread_slice(
     target: &ThreadTarget,

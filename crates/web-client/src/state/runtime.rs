@@ -492,6 +492,13 @@ impl Runtime for ClientRuntime {
         });
     }
 
+    fn refresh_timeline(&self, kind: &TimelineKind, done: Callback<Result<(), String>>) {
+        let (which, tag) = which(kind);
+        spawn_local(async move {
+            done.try_run(timeline::refresh(which, tag).await.map(|_| ()));
+        });
+    }
+
     fn revalidate_timeline(&self, kind: &TimelineKind) {
         let (which, tag) = which(kind);
         spawn_local(async move {
@@ -513,9 +520,18 @@ impl Runtime for ClientRuntime {
         }))
     }
 
-    fn watch_topic(&self, topic: &str) -> Option<Callback<()>> {
+    fn watch_topic(&self, topic: &str, on_event: Callback<()>) -> Option<Callback<()>> {
         let guard = std::sync::Arc::new(std::sync::Mutex::new(Some(
-            crate::state::bridge::client_sync::subscribe(topic.to_owned(), Callback::new(|_| {})),
+            crate::state::bridge::client_sync::subscribe(
+                topic.to_owned(),
+                Callback::new(
+                    move |event: crate::state::bridge::client_sync::ClientSyncEvent| {
+                        if crate::state::bridge::client_sync::triggers_refresh(&event) {
+                            let _ = on_event.try_run(());
+                        }
+                    },
+                ),
+            ),
         )));
         Some(Callback::new(move |()| {
             if let Ok(mut slot) = guard.lock() {
@@ -1598,6 +1614,44 @@ mod tests {
             find_public_status("01map").map(|held| held.id),
             Some("01May".to_owned())
         );
+    }
+
+    #[test]
+    fn watching_a_sync_topic_returns_a_release_callback() {
+        let release = <ClientRuntime as Runtime>::watch_topic(
+            &ClientRuntime,
+            "thread:01map",
+            Callback::new(|()| ()),
+        );
+        let release = release.expect("the browser runtime subscribes to client-sync topics");
+        release.run(());
+    }
+
+    #[test]
+    fn a_thread_backfill_done_marks_every_tracked_target_not_pending() {
+        let session = ThreadTarget::Session("01Map".to_owned());
+        let public = ThreadTarget::Public {
+            host: "Misskey.IO".to_owned(),
+            id: "01map".to_owned(),
+        };
+        for target in [&session, &public] {
+            crate::state::bridge::dynamic::remember_thread_meta(
+                target,
+                PageMeta {
+                    next: Some("older".to_owned()),
+                    backfill_pending: true,
+                },
+            );
+        }
+
+        assert!(crate::state::bridge::dynamic::mark_thread_backfill_done(
+            "01MAP"
+        ));
+        for target in [&session, &public] {
+            let meta = crate::state::bridge::dynamic::thread_meta(target);
+            assert!(!meta.backfill_pending, "pending cleared for {target:?}");
+            assert_eq!(meta.next.as_deref(), Some("older"));
+        }
     }
 
     #[test]
