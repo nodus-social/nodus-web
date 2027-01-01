@@ -21,6 +21,7 @@ pub(crate) fn App() -> impl IntoView {
     // Refreshes arrive on the SDK's own schedule; the views only render them.
     // Keeps the address bar and the back button in step with the rail.
     router::install();
+    crate::routes::format::install_age_ticker();
     crate::state::bridge::social::install_presence_heartbeat();
 
     let route = router::route();

@@ -63,6 +63,8 @@ pub fn StatusHeader(
             <a
                 class="rounded-sm px-0.5 -mx-0.5 text-xs whitespace-nowrap opacity-50 hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                 href=thread_path
+                data-relative-age=""
+                data-created-at=status.created_at.clone()
                 on:click=move |event| follow_click(&event, thread, on_navigate)
             >
                 {age}

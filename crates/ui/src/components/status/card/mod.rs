@@ -87,6 +87,10 @@ mod tests;
 /// path, because the address bar keeps the handle address it was given. On the server all
 /// callbacks are absent, so the verbs keep their boxes and drop only their affordance.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the shared card assembles header, boost/reply attribution, selectable body and footer"
+)]
 pub fn StatusCard(
     /// The status to draw, boost wrapper or not.
     status: Status,
@@ -173,12 +177,13 @@ pub fn StatusCard(
     // The line and the unwrapping are one decision: a boost shows the boosted status, so the
     // wrapper contributes its author's name and the boost's age, and the header below keeps
     // the boosted post's own age.
-    let boost_line = status.reblog.as_ref().map(|_| {
-        let account = crate::display_handle(&status.account.acct);
-        match boosted_age {
-            Some(age) if !age.trim().is_empty() => format!("{account} boosted {}", age.trim()),
-            _ => format!("{account} boosted"),
-        }
+    let boost_meta = status.reblog.as_ref().map(|_| {
+        let prefix = format!("{} boosted ", crate::display_handle(&status.account.acct));
+        (prefix, status.created_at.clone())
+    });
+    let boost_line = boost_meta.as_ref().map(|(prefix, _)| match boosted_age {
+        Some(age) if !age.trim().is_empty() => format!("{prefix}{}", age.trim()),
+        _ => prefix.trim_end().to_owned(),
     });
     let row_id = status.id.clone();
     let inner = match status.reblog {
@@ -200,8 +205,15 @@ pub fn StatusCard(
             data-status-id=row_id
         >
             <div class="card-body gap-3 p-4">
-                {boost_line.map(|line| view! {
-                    <p class="text-xs opacity-60">{line}</p>
+                {boost_meta.as_ref().zip(boost_line).map(|((prefix, created_at), line)| {
+                    view! {
+                        <p
+                            class="text-xs opacity-60"
+                            data-relative-age=""
+                            data-created-at=created_at.clone()
+                            data-age-prefix=prefix.clone()
+                        >{line}</p>
+                    }
                 })}
                 {shows_reply_line.then(|| view! {
                     <a
