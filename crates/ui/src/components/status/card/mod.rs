@@ -13,6 +13,7 @@
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
+use crate::boost_group::BoostGroups;
 use crate::icons::Icon;
 use crate::media_grid::{GalleryMode, Picture};
 use crate::status_body::{StatusBody, StatusBodyProps};
@@ -181,15 +182,14 @@ pub fn StatusCard(
         let prefix = format!("{} boosted ", crate::display_handle(&status.account.acct));
         (prefix, status.created_at.clone())
     });
-    let boost_line = boost_meta.as_ref().map(|(prefix, _)| match boosted_age {
-        Some(age) if !age.trim().is_empty() => format!("{prefix}{}", age.trim()),
-        _ => prefix.trim_end().to_owned(),
-    });
+    let boost_age_text = boosted_age.unwrap_or_default().trim().to_owned();
     let row_id = status.id.clone();
     let inner = match status.reblog {
         Some(reblog) => *reblog,
         None => status,
     };
+    let boost_original_id = inner.id.clone();
+    let boost_groups = use_context::<Signal<BoostGroups>>();
     let open_path = StoredValue::new(thread_path.clone());
     let shows_reply_line = inner.in_reply_to_id.is_some() && !is_thread_focal;
     let edited = inner.edited_at.is_some();
@@ -205,16 +205,66 @@ pub fn StatusCard(
             data-status-id=row_id
         >
             <div class="card-body gap-3 p-4">
-                {boost_meta.as_ref().zip(boost_line).map(|((prefix, created_at), line)| {
+                {move || {
+                    let Some((prefix, created_at)) = boost_meta.clone() else {
+                        return ().into_any();
+                    };
+                    let group = boost_groups.and_then(|groups| {
+                        let current = groups.get();
+                        current.get(&boost_original_id).cloned()
+                    });
+                    if let Some(group) = group.filter(crate::boost_group::BoostGroup::is_multi) {
+                        let count = group.len();
+                        let title = format!("Boosted by {count} people");
+                        let summary = if boost_age_text.is_empty() {
+                            title.clone()
+                        } else {
+                            format!("{title} · {boost_age_text}")
+                        };
+                        let summary_prefix = format!("{title} · ");
+                        let members = group.members;
+                        return view! {
+                            <details class="text-xs opacity-60" data-boost-group="">
+                                <summary class="inline-flex w-fit cursor-pointer select-none items-center gap-1 rounded-sm hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary">
+                                    <span
+                                        data-relative-age=""
+                                        data-created-at=created_at
+                                        data-age-prefix=summary_prefix
+                                    >{summary}</span>
+                                </summary>
+                                <ul class="mt-1 flex flex-col gap-0.5 border-l-2 border-base-300 pl-2">
+                                    {members.into_iter().map(|member| {
+                                        let path = crate::links::account_path(&member.account.acct);
+                                        let handle = crate::display_handle(&member.account.acct);
+                                        view! {
+                                            <li data-boost-member=member.status_id>
+                                                <a
+                                                    class="rounded-sm hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                                                    href=path
+                                                >{handle}</a>
+                                            </li>
+                                        }
+                                    }).collect_view()}
+                                </ul>
+                            </details>
+                        }
+                        .into_any();
+                    }
+                    let line = if boost_age_text.is_empty() {
+                        prefix.trim_end().to_owned()
+                    } else {
+                        format!("{prefix}{boost_age_text}")
+                    };
                     view! {
                         <p
                             class="text-xs opacity-60"
                             data-relative-age=""
-                            data-created-at=created_at.clone()
-                            data-age-prefix=prefix.clone()
+                            data-created-at=created_at
+                            data-age-prefix=prefix
                         >{line}</p>
                     }
-                })}
+                    .into_any()
+                }}
                 {shows_reply_line.then(|| view! {
                     <a
                         class="inline-flex w-fit items-center gap-1 text-xs leading-none opacity-60 hover:text-base-content hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
@@ -258,7 +308,7 @@ pub fn StatusCard(
                     );
                     view! {
                         <div
-                            class="cursor-text select-text"
+                            class="select-text"
                             data-status-body=""
                             on:click=move |event| {
                                 follow_body_click(&event, &open_path.get_value(), on_open);

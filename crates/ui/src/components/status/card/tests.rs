@@ -1,6 +1,6 @@
 //! The shared card's SSR sensitive-media contract, used by feed, profile and public paints.
 
-use leptos::prelude::{Callback, Owner, RenderHtml as _};
+use leptos::prelude::{Callback, Owner, RenderHtml as _, Signal, provide_context};
 use nodus_client_core::model::{Account, MediaAttachment, MediaKind, Status, Visibility};
 
 use super::{StatusCard, StatusCardProps};
@@ -213,7 +213,11 @@ fn a_card_body_is_selectable_with_no_overlay_link() {
     );
 
     assert!(html.contains(r#"data-status-body="""#), "{html}");
-    assert!(html.contains("cursor-text select-text"), "{html}");
+    assert!(html.contains("select-text"), "{html}");
+    assert!(
+        !html.contains(r#"class="select-text cursor-text""#),
+        "the cursor stays the browser default so links show a pointer and empty line space is not an I-beam: {html}"
+    );
     assert!(!html.contains(r#"aria-label="Open post""#), "{html}");
     assert!(!html.contains("absolute inset-0"), "{html}");
     assert!(!html.contains("Open post"), "{html}");
@@ -392,4 +396,41 @@ fn a_boost_line_shows_the_boost_age_while_the_header_keeps_the_original_age() {
     );
     assert!(html.contains("@bob@remote.example"), "{html}");
     assert!(!html.contains("boosted 3h"), "{html}");
+}
+
+#[test]
+fn a_boost_group_renders_expandable_boosters_and_latest_boost_age() {
+    let mut inner = status_with("<p>boosted</p>", Vec::new());
+    inner.id = "orig".to_owned();
+    inner.account.acct = "author@remote.example".to_owned();
+    let mut older = status_with("<p></p>", Vec::new());
+    older.id = "boost-older".to_owned();
+    older.created_at = "2026-01-01T00:05:00Z".to_owned();
+    older.account.id = "alice-id".to_owned();
+    older.account.acct = "alice@remote.example".to_owned();
+    older.reblog = Some(Box::new(inner.clone()));
+    let mut newer = status_with("<p></p>", Vec::new());
+    newer.id = "boost-newer".to_owned();
+    newer.created_at = "2026-01-01T00:10:00Z".to_owned();
+    newer.account.id = "bob-id".to_owned();
+    newer.account.acct = "bob@remote.example".to_owned();
+    newer.reblog = Some(Box::new(inner));
+    let buffered = crate::boost_group::dedupe_boosted_statuses(&[newer, older]);
+    let wrapper = buffered.items[0].clone();
+    let groups = buffered.groups;
+    let html = Owner::new().with(|| {
+        provide_context(Signal::stored(groups));
+        StatusCard(StatusCardProps::read_only(
+            wrapper,
+            "1h".to_owned(),
+            Some("10m".to_owned()),
+            crate::media_grid::GalleryMode::Full,
+        ))
+        .to_html()
+    });
+    assert!(html.contains("data-boost-group"), "{html}");
+    assert!(html.contains("Boosted by 2 people"), "{html}");
+    assert!(html.contains("10m"), "{html}");
+    assert!(html.contains("@bob@remote.example"), "{html}");
+    assert!(html.contains("@alice@remote.example"), "{html}");
 }

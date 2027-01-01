@@ -434,3 +434,41 @@ fn a_read_only_thread_boost_shows_its_boost_age_and_keeps_the_original_age() {
     );
     assert!(!public_html.contains("boosted 3h"), "{public_html}");
 }
+
+#[test]
+fn thread_replies_group_into_nested_expandable_branches() {
+    let focused = status("1", "<p>root</p>", Vec::new());
+    let mut parent = status("2", "<p>parent reply</p>", Vec::new());
+    parent.in_reply_to_id = Some("1".to_owned());
+    let mut child = status("3", "<p>nested reply</p>", Vec::new());
+    child.in_reply_to_id = Some("2".to_owned());
+    let mut sibling = status("4", "<p>second branch</p>", Vec::new());
+    sibling.in_reply_to_id = Some("1".to_owned());
+    let replies = vec![child, parent, sibling];
+    let html = Owner::new().with(|| {
+        ThreadPage(ThreadPageProps {
+            ancestors: Signal::derive(Vec::new),
+            focused: Signal::derive(move || focused.clone()),
+            replies: Signal::derive(move || replies.clone()),
+            card: None,
+            age_of: None,
+            reply_slot: None,
+            after: None,
+        })
+        .to_html()
+    });
+    assert!(html.contains("data-thread-branch"), "{html}");
+    assert!(html.contains(r#"data-reply-depth="1""#), "{html}");
+    assert!(html.contains("1 reply"), "{html}");
+    let parent_pos = html.find(r#"data-status-id="2""#).expect("parent reply");
+    let child_pos = html.find(r#"data-status-id="3""#).expect("nested reply");
+    let sibling_pos = html.find(r#"data-status-id="4""#).expect("sibling reply");
+    assert!(
+        parent_pos < child_pos,
+        "nested reply stays under its parent: {html}"
+    );
+    assert!(
+        child_pos < sibling_pos,
+        "branches keep their input order: {html}"
+    );
+}

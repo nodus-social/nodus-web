@@ -19,8 +19,10 @@ use crate::Screen;
 use crate::components::CardRenderer;
 use crate::media_grid::GalleryMode;
 use crate::status_card::{StatusCard, StatusCardProps};
+use reply_tree::{ReplyBranch, flatten_forest, forest_len, reply_forest};
 
 pub mod public;
+mod reply_tree;
 
 /// The card a row is painted with, for as long as the page is choosing it.
 type Paint = dyn Fn(Status, GalleryMode) -> AnyView + Send + Sync;
@@ -87,16 +89,22 @@ pub fn ThreadPage(
 ) -> impl IntoView {
     let ancestors_card = StoredValue::new(card.clone());
     let focused_card = card.clone();
-    let replies_card = StoredValue::new(card);
+    let reply_card = StoredValue::new(card);
     let reply_slot = StoredValue::new(reply_slot);
     let ancestors_rows = Memo::new(move |previous: Option<&Vec<Status>>| {
         let next = ancestors.get();
         nodus_ui::scroll_anchor::preserve_on_change(previous, &next);
         next
     });
-    let reply_rows = Memo::new(move |previous: Option<&Vec<Status>>| {
-        let next = replies.get();
-        nodus_ui::scroll_anchor::preserve_on_change(previous, &next);
+    let focal_id = Memo::new(move |_| focused.get().id);
+    let reply_rows = Memo::new(move |previous: Option<&Vec<ReplyBranch>>| {
+        let current = replies.get();
+        let next = reply_forest(&current, &focal_id.get());
+        if let Some(previous) = previous {
+            let previous_flat = flatten_forest(previous);
+            let next_flat = flatten_forest(&next);
+            nodus_ui::scroll_anchor::preserve_on_change(Some(&previous_flat), &next_flat);
+        }
         next
     });
 
@@ -134,14 +142,19 @@ pub fn ThreadPage(
                 >
                     <h2 class="mb-2 text-sm font-semibold opacity-70">
                         {move || {
-                            let count = reply_rows.with(Vec::len);
+                            let count = reply_rows.with(|rows| forest_len(rows));
                             format!("{count} replies")
                         }}
                     </h2>
                     <ul class="flex flex-col gap-3" data-thread-replies="">
-                        <For each=move || reply_rows.get() key=|status| status.id.clone() let:status>
-                            {replies_card.with_value(|card| {
-                                painted_row(status, card.as_deref(), age_of, false)
+                        <For each=move || reply_rows.get() key=|branch| branch.status.id.clone() let:branch>
+                            {reply_card.with_value(|card| {
+                                ReplyBranchView(ReplyBranchViewProps {
+                                    branch,
+                                    card: card.clone(),
+                                    age_of,
+                                    depth: 0,
+                                })
                             })}
                         </For>
                     </ul>
@@ -153,6 +166,59 @@ pub fn ThreadPage(
             {reply_slot.with_value(|slot| slot.as_ref().map(|slot| slot()))}
         </Screen>
     }
+}
+
+/// One reply branch: the post card followed by an expandable list of nested replies.
+#[component]
+fn ReplyBranchView(
+    branch: ReplyBranch,
+    card: Option<CardRenderer>,
+    age_of: Option<Callback<String, String>>,
+    depth: usize,
+) -> AnyView {
+    let ReplyBranch {
+        status,
+        children,
+        descendants,
+    } = branch;
+    let card_view = painted_row(status, card.as_deref(), age_of, false);
+    let child_list = if children.is_empty() {
+        None
+    } else {
+        let child_card = card.clone();
+        Some(view! {
+            <details
+                class="mt-2 border-l-2 border-base-300 pl-3 sm:pl-4"
+                data-thread-branch=""
+                open=true
+            >
+                <summary class="cursor-pointer select-none text-xs opacity-60 hover:opacity-100 focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary">
+                    {if descendants == 1 {
+                        "1 reply".to_owned()
+                    } else {
+                        format!("{descendants} replies")
+                    }}
+                </summary>
+                <ul class="mt-2 flex flex-col gap-3">
+                    <For each=move || children.clone() key=|child| child.status.id.clone() let:child>
+                        {ReplyBranchView(ReplyBranchViewProps {
+                            branch: child,
+                            card: child_card.clone(),
+                            age_of,
+                            depth: depth.saturating_add(1),
+                        })}
+                    </For>
+                </ul>
+            </details>
+        })
+    };
+    view! {
+        <li class="flex flex-col" data-reply-depth=depth>
+            {card_view}
+            {child_list}
+        </li>
+    }
+    .into_any()
 }
 
 #[cfg(test)]

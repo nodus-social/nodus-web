@@ -6,6 +6,7 @@
 //! `nodus-pages`; routing and the runtime live in `nodus-route`.
 
 pub mod blurhash;
+pub mod boost_group;
 pub mod capabilities;
 pub mod components;
 mod drag;

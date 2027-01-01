@@ -11,6 +11,7 @@
 use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
+use super::reply_tree::{ReplyBranch, reply_forest};
 use crate::media_grid::GalleryMode;
 
 /// Asks which instance a host-less link should be read from.
@@ -124,13 +125,25 @@ pub fn PublicThreadPage(
             <Show when=move || !replies.get().is_empty()>
                 <section
                     class="ml-3 border-l-2 border-base-300 pl-3 sm:ml-5 sm:pl-4"
+                    data-thread-reply-branch=""
                     data-public-thread-replies=""
                     aria-label="Replies"
                 >
                     <h2 class="mb-2 text-sm font-medium opacity-70">"Replies"</h2>
-                    <For each=move || replies.get() key=|status| status.id.clone() let:status>
-                        <ReadOnly status=status age_of=age_of is_thread_focal=false/>
-                    </For>
+                    <ul class="flex flex-col gap-3" data-thread-replies="">
+                        <For
+                            each=move || {
+                                let focal = status.with(|value| {
+                                    value.as_ref().map(|s| s.id.clone()).unwrap_or_default()
+                                });
+                                reply_forest(&replies.get(), &focal)
+                            }
+                            key=|branch| branch.status.id.clone()
+                            let:branch
+                        >
+                            <PublicReplyBranch branch=branch age_of=age_of depth=0/>
+                        </For>
+                    </ul>
                 </section>
             </Show>
 
@@ -139,6 +152,43 @@ pub fn PublicThreadPage(
             </p>
         </article>
     }
+}
+
+/// One reply branch on a public thread, with nested expandable replies.
+#[component]
+fn PublicReplyBranch(
+    branch: ReplyBranch,
+    age_of: Callback<String, String>,
+    depth: usize,
+) -> AnyView {
+    let ReplyBranch {
+        status,
+        children,
+        descendants,
+    } = branch;
+    let child_list = if children.is_empty() {
+        None
+    } else {
+        Some(view! {
+            <details class="mt-2 border-l-2 border-base-300 pl-3 sm:pl-4" data-thread-branch="" open=true>
+                <summary class="cursor-pointer select-none text-xs opacity-60 hover:opacity-100">
+                    {if descendants == 1 { "1 reply".to_owned() } else { format!("{descendants} replies") }}
+                </summary>
+                <ul class="mt-2 flex flex-col gap-3">
+                    <For each=move || children.clone() key=|child| child.status.id.clone() let:child>
+                        <PublicReplyBranch branch=child age_of=age_of depth=depth.saturating_add(1)/>
+                    </For>
+                </ul>
+            </details>
+        })
+    };
+    view! {
+        <li class="flex flex-col" data-reply-depth=depth>
+            <ReadOnly status=status age_of=age_of is_thread_focal=false/>
+            {child_list}
+        </li>
+    }
+    .into_any()
 }
 
 /// A post rendered without any action that needs a token.

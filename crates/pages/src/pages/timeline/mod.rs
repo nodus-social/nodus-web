@@ -8,6 +8,7 @@ use leptos::prelude::*;
 use nodus_client_core::model::Status;
 
 use crate::components::card_renderer::CardRenderer;
+use nodus_ui::boost_group::{BoostGroups, BufferedStatuses, dedupe_boosted_statuses};
 
 pub mod banner;
 
@@ -50,12 +51,19 @@ pub fn StatusList(
 
     let has_items = Memo::new(move |_| !items.with(Vec::is_empty));
     // The memo recomputes before `<For>` reconciles its rows, so the anchor still sees the
-    // old layout and the scheduled frame runs once the inserted rows are in the DOM.
-    let anchored_items = Memo::new(move |previous: Option<&Vec<Status>>| {
-        let next = items.get();
-        nodus_ui::scroll_anchor::preserve_on_change(previous, &next);
+    // old layout and the scheduled frame runs once the inserted rows are in the DOM. Buffer
+    // duplicates are collapsed before the keyed list so two boosts of one post share a key.
+    let anchored_items = Memo::new(move |previous: Option<&BufferedStatuses>| {
+        let current = items.get();
+        let next = dedupe_boosted_statuses(&current);
+        if let Some(previous) = previous {
+            nodus_ui::scroll_anchor::preserve_on_change(Some(&previous.items), &next.items);
+        }
         next
     });
+    let boost_groups: Signal<BoostGroups> =
+        Signal::derive(move || anchored_items.with(|view| view.groups.clone()));
+    provide_context(boost_groups);
 
     view! {
         <Show
@@ -77,7 +85,7 @@ pub fn StatusList(
             }
         >
             <ul class="flex flex-col gap-2">
-                <For each=move || anchored_items.get() key=|status| status.id.clone() let:status>
+                <For each=move || anchored_items.with(|view| view.items.clone()) key=|status| status.id.clone() let:status>
                     {card.with_value(|card| card(status, nodus_ui::media_grid::GalleryMode::Compact))}
                 </For>
             </ul>
@@ -318,5 +326,83 @@ mod tests {
         let second = html.find(r#"data-status-id="2""#).expect("second row");
         let third = html.find(r#"data-status-id="1""#).expect("third row");
         assert!(first < second && second < third, "{html}");
+    }
+
+    #[test]
+    fn buffer_dedupes_boosts_of_the_same_post_and_keeps_newest_wrapper() {
+        let mut original = status("orig");
+        original.account.acct = "author@remote.test".to_owned();
+        let mut older = status("boost-older");
+        older.created_at = "2026-01-01T02:00:00Z".to_owned();
+        older.account.acct = "alice@remote.test".to_owned();
+        older.reblog = Some(Box::new(original.clone()));
+        let mut newer = status("boost-newer");
+        newer.created_at = "2026-01-01T03:00:00Z".to_owned();
+        newer.account.acct = "bob@remote.test".to_owned();
+        newer.reblog = Some(Box::new(original));
+        let items = vec![newer, older];
+        let card: CardRenderer = Arc::new(|status, _gallery| {
+            let id = status.id;
+            let attr_id = id.clone();
+            view! { <li data-status-id=attr_id>{id}</li> }.into_any()
+        });
+        let html = Owner::new().with(|| {
+            StatusList(StatusListProps {
+                items: Signal::derive(move || items.clone()),
+                card,
+                loading: Signal::stored(false),
+                more: Signal::stored(false),
+                on_more: None,
+                auto_more: None,
+                empty: None,
+                show_empty: true,
+            })
+            .to_html()
+        });
+        assert!(html.contains(r#"data-status-id="boost-newer""#), "{html}");
+        assert!(!html.contains(r#"data-status-id="boost-older""#), "{html}");
+        assert_eq!(html.matches("data-status-id=").count(), 1, "{html}");
+    }
+
+    #[test]
+    fn a_deduped_boost_group_reaches_the_shared_card() {
+        let original = status("orig");
+        let mut older = status("boost-older");
+        older.created_at = "2026-01-01T02:00:00Z".to_owned();
+        older.account.id = "alice-id".to_owned();
+        older.account.acct = "alice@remote.test".to_owned();
+        older.reblog = Some(Box::new(original.clone()));
+        let mut newer = status("boost-newer");
+        newer.created_at = "2026-01-01T03:00:00Z".to_owned();
+        newer.account.id = "bob-id".to_owned();
+        newer.account.acct = "bob@remote.test".to_owned();
+        newer.reblog = Some(Box::new(original));
+        let items = vec![newer, older];
+        let card: CardRenderer = Arc::new(|status, gallery| {
+            nodus_ui::status_card::StatusCard(nodus_ui::status_card::StatusCardProps::read_only(
+                status,
+                "1h".to_owned(),
+                Some("10m".to_owned()),
+                gallery,
+            ))
+            .into_any()
+        });
+        let html = Owner::new().with(|| {
+            StatusList(StatusListProps {
+                items: Signal::derive(move || items.clone()),
+                card,
+                loading: Signal::stored(false),
+                more: Signal::stored(false),
+                on_more: None,
+                auto_more: None,
+                empty: None,
+                show_empty: true,
+            })
+            .to_html()
+        });
+        assert!(html.contains("Boosted by 2 people"), "{html}");
+        assert!(html.contains("@bob@remote.test"), "{html}");
+        assert!(html.contains("@alice@remote.test"), "{html}");
+        assert_eq!(html.matches("data-status-id=").count(), 1, "{html}");
     }
 }
