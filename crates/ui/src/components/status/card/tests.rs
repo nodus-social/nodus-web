@@ -213,10 +213,10 @@ fn a_card_body_is_selectable_with_no_overlay_link() {
     );
 
     assert!(html.contains(r#"data-status-body="""#), "{html}");
-    assert!(html.contains("select-text"), "{html}");
+    assert!(html.contains("select-text cursor-pointer"), "{html}");
     assert!(
-        !html.contains(r#"class="select-text cursor-text""#),
-        "the cursor stays the browser default so links show a pointer and empty line space is not an I-beam: {html}"
+        !html.contains("cursor-text"),
+        "the body does not force an I-beam over empty line space or links: {html}"
     );
     assert!(!html.contains(r#"aria-label="Open post""#), "{html}");
     assert!(!html.contains("absolute inset-0"), "{html}");

@@ -306,9 +306,14 @@ pub fn StatusCard(
                         },
                         |children| children(),
                     );
+                    let body_class = if on_open.is_some() {
+                        "select-text cursor-pointer"
+                    } else {
+                        "select-text"
+                    };
                     view! {
                         <div
-                            class="select-text"
+                            class=body_class
                             data-status-body=""
                             on:click=move |event| {
                                 follow_body_click(&event, &open_path.get_value(), on_open);
@@ -413,7 +418,7 @@ fn from_control(event: &leptos::ev::MouseEvent) -> bool {
         .and_then(|element| {
             element
                 .closest(
-                    "a, button, details, summary, input, textarea, select, video, img, audio, \
+                    "a, button, summary, input, textarea, select, video, img, audio, \
                      [contenteditable]:not([contenteditable='false'])",
                 )
                 .ok()

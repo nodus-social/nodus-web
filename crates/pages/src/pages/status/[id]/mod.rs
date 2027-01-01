@@ -111,55 +111,66 @@ pub fn ThreadPage(
     view! {
         <Screen>
             <h1 class="sr-only">"Thread"</h1>
-            <Show when=move || !ancestors_rows.with(Vec::is_empty)>
-                <ul class="flex flex-col gap-3" data-thread-ancestors="">
-                    <For
-                        each=move || ancestors_rows.get()
-                        key=|status| status.id.clone()
-                        let:status
-                    >
-                        {ancestors_card.with_value(|card| {
-                            painted_row(status, card.as_deref(), age_of, false)
-                        })}
-                    </For>
-                </ul>
-            </Show>
-            <section
-                class="rounded-box border border-primary/30 bg-base-200/20 p-2 sm:p-3"
-                data-thread-focal-frame=""
-                aria-label="Post"
-            >
-                <ul class="flex flex-col gap-3" data-thread-focal="">
-                    {move || painted_row(focused.get(), focused_card.as_deref(), age_of, true)}
-                </ul>
-            </section>
-
-            <Show when=move || !reply_rows.with(Vec::is_empty)>
+            <div class="flex flex-col" data-thread-tree="">
+                <Show when=move || !ancestors_rows.with(Vec::is_empty)>
+                    <div class="flex flex-col">
+                        <ul
+                            class="ml-3 flex flex-col gap-3 border-l-2 border-base-300 pl-3 sm:ml-5 sm:pl-4"
+                            data-thread-ancestors=""
+                        >
+                            <For
+                                each=move || ancestors_rows.get()
+                                key=|status| status.id.clone()
+                                let:status
+                            >
+                                {ancestors_card.with_value(|card| {
+                                    painted_row(status, card.as_deref(), age_of, false)
+                                })}
+                            </For>
+                        </ul>
+                        <div
+                            class="ml-3 h-3 border-l-2 border-base-300 sm:ml-5"
+                            aria-hidden="true"
+                        ></div>
+                    </div>
+                </Show>
                 <section
-                    class="ml-3 border-l-2 border-base-300 pl-3 sm:ml-5 sm:pl-4"
-                    data-thread-reply-branch=""
-                    aria-label="Replies"
+                    class="rounded-box border border-primary/30 bg-base-200/20 p-2 sm:p-3"
+                    data-thread-focal-frame=""
+                    aria-label="Post"
                 >
-                    <h2 class="mb-2 text-sm font-semibold opacity-70">
-                        {move || {
-                            let count = reply_rows.with(|rows| forest_len(rows));
-                            format!("{count} replies")
-                        }}
-                    </h2>
-                    <ul class="flex flex-col gap-3" data-thread-replies="">
-                        <For each=move || reply_rows.get() key=|branch| branch.status.id.clone() let:branch>
-                            {reply_card.with_value(|card| {
-                                ReplyBranchView(ReplyBranchViewProps {
-                                    branch,
-                                    card: card.clone(),
-                                    age_of,
-                                    depth: 0,
-                                })
-                            })}
-                        </For>
+                    <ul class="flex flex-col gap-3" data-thread-focal="">
+                        {move || painted_row(focused.get(), focused_card.as_deref(), age_of, true)}
                     </ul>
                 </section>
-            </Show>
+
+                <Show when=move || !reply_rows.with(Vec::is_empty)>
+                    <section
+                        class="ml-3 border-l-2 border-base-300 pl-3 pt-2 sm:ml-5 sm:pl-4"
+                        data-thread-reply-branch=""
+                        aria-label="Replies"
+                    >
+                        <h2 class="mb-2 text-sm font-semibold opacity-70">
+                            {move || {
+                                let count = reply_rows.with(|rows| forest_len(rows));
+                                format!("{count} replies")
+                            }}
+                        </h2>
+                        <ul class="flex flex-col gap-3" data-thread-replies="">
+                            <For each=move || reply_rows.get() key=|branch| branch.status.id.clone() let:branch>
+                                {reply_card.with_value(|card| {
+                                    ReplyBranchView(ReplyBranchViewProps {
+                                        branch,
+                                        card: card.clone(),
+                                        age_of,
+                                        depth: 0,
+                                    })
+                                })}
+                            </For>
+                        </ul>
+                    </section>
+                </Show>
+            </div>
 
             {after.map(|after| after())}
 
@@ -188,7 +199,7 @@ fn ReplyBranchView(
         let child_card = card.clone();
         Some(view! {
             <details
-                class="mt-2 border-l-2 border-base-300 pl-3 sm:pl-4"
+                class="ml-3 border-l-2 border-base-300 pl-3 pt-2 sm:pl-4"
                 data-thread-branch=""
                 open=true
             >

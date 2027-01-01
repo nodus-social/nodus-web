@@ -859,7 +859,8 @@ pub(crate) fn with_emojis(html: &str, emojis: &[CustomEmoji]) -> String {
         }
         let token = format!(":{token_shortcode}:");
         let escaped_token = escape(&token);
-        let escaped_source = escape(source);
+        let proxied = crate::picture::remote_image(source);
+        let escaped_source = escape(&proxied);
         let replacement = format!(
             "<img class=\"emoji inline-block h-[1.2em] min-w-[1.2em] w-auto align-[-0.2em]\" width=\"20\" height=\"20\" alt=\"{escaped_token}\" title=\"{escaped_token}\" loading=\"lazy\" decoding=\"async\" referrerpolicy=\"no-referrer\" src=\"{escaped_source}\">"
         );

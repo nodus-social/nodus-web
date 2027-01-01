@@ -106,46 +106,60 @@ pub fn PublicThreadPage(
                 </div>
             </Show>
 
-            <For each=move || ancestors.get() key=|status| status.id.clone() let:status>
-                <ReadOnly status=status age_of=age_of is_thread_focal=false/>
-            </For>
-
-            {move || {
-                status.get().map(|status| view! {
-                    <section
-                        class="rounded-box border border-primary/30 bg-base-200/20 p-2 sm:p-3"
-                        data-public-thread-focal=""
-                        aria-label="Post"
-                    >
-                        <ReadOnly status=status age_of=age_of is_thread_focal=true/>
-                    </section>
-                })
-            }}
-
-            <Show when=move || !replies.get().is_empty()>
-                <section
-                    class="ml-3 border-l-2 border-base-300 pl-3 sm:ml-5 sm:pl-4"
-                    data-thread-reply-branch=""
-                    data-public-thread-replies=""
-                    aria-label="Replies"
-                >
-                    <h2 class="mb-2 text-sm font-medium opacity-70">"Replies"</h2>
-                    <ul class="flex flex-col gap-3" data-thread-replies="">
-                        <For
-                            each=move || {
-                                let focal = status.with(|value| {
-                                    value.as_ref().map_or_default(|s| s.id.clone())
-                                });
-                                reply_forest(&replies.get(), &focal)
-                            }
-                            key=|branch| branch.status.id.clone()
-                            let:branch
+            <div class="flex flex-col" data-thread-tree="">
+                <Show when=move || !ancestors.get().is_empty()>
+                    <div class="flex flex-col">
+                        <ul
+                            class="ml-3 flex flex-col gap-3 border-l-2 border-base-300 pl-3 sm:ml-5 sm:pl-4"
+                            data-thread-ancestors=""
                         >
-                            <PublicReplyBranch branch=branch age_of=age_of depth=0/>
-                        </For>
-                    </ul>
-                </section>
-            </Show>
+                            <For each=move || ancestors.get() key=|status| status.id.clone() let:status>
+                                <ReadOnly status=status age_of=age_of is_thread_focal=false/>
+                            </For>
+                        </ul>
+                        <div
+                            class="ml-3 h-3 border-l-2 border-base-300 sm:ml-5"
+                            aria-hidden="true"
+                        ></div>
+                    </div>
+                </Show>
+                {move || {
+                    status.get().map(|status| view! {
+                        <section
+                            class="rounded-box border border-primary/30 bg-base-200/20 p-2 sm:p-3"
+                            data-public-thread-focal=""
+                            aria-label="Post"
+                        >
+                            <ReadOnly status=status age_of=age_of is_thread_focal=true/>
+                        </section>
+                    })
+                }}
+
+                <Show when=move || !replies.get().is_empty()>
+                    <section
+                        class="ml-3 border-l-2 border-base-300 pl-3 pt-2 sm:ml-5 sm:pl-4"
+                        data-thread-reply-branch=""
+                        data-public-thread-replies=""
+                        aria-label="Replies"
+                    >
+                        <h2 class="mb-2 text-sm font-medium opacity-70">"Replies"</h2>
+                        <ul class="flex flex-col gap-3" data-thread-replies="">
+                            <For
+                                each=move || {
+                                    let focal = status.with(|value| {
+                                        value.as_ref().map_or_default(|s| s.id.clone())
+                                    });
+                                    reply_forest(&replies.get(), &focal)
+                                }
+                                key=|branch| branch.status.id.clone()
+                                let:branch
+                            >
+                                <PublicReplyBranch branch=branch age_of=age_of depth=0/>
+                            </For>
+                        </ul>
+                    </section>
+                </Show>
+            </div>
 
             <p class="mt-2 text-xs opacity-60">
                 "Sign in from the home screen to reply, boost or favourite."
@@ -170,7 +184,7 @@ fn PublicReplyBranch(
         None
     } else {
         Some(view! {
-            <details class="mt-2 border-l-2 border-base-300 pl-3 sm:pl-4" data-thread-branch="" open=true>
+            <details class="ml-3 border-l-2 border-base-300 pl-3 pt-2 sm:pl-4" data-thread-branch="" open=true>
                 <summary class="cursor-pointer select-none text-xs opacity-60 hover:opacity-100">
                     {if descendants == 1 { "1 reply".to_owned() } else { format!("{descendants} replies") }}
                 </summary>
