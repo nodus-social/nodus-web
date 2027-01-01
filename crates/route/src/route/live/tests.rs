@@ -2,7 +2,7 @@ use nodus_client_core::model::{Account, Status, Visibility};
 
 use super::{
     append_unique_statuses, apply_thread_update, authored_by, cursor_after_page,
-    prepend_older_statuses,
+    merge_newest_statuses, prepend_older_statuses,
 };
 
 fn account(id: &str) -> Account {
@@ -79,6 +79,19 @@ fn status(id: &str, author: &str, parent: Option<&str>) -> Status {
         place: None,
         event: None,
     }
+}
+
+#[test]
+fn a_newer_live_post_joins_the_head_of_a_timeline() {
+    let mut held = vec![status("9", "1", None), status("8", "1", None)];
+    assert!(merge_newest_statuses(&mut held, [status("99", "1", None)]));
+    assert_eq!(
+        held.iter()
+            .map(|status| status.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["99", "9", "8"],
+        "a new head row is inserted above the visible rows rather than appended"
+    );
 }
 
 #[test]

@@ -130,10 +130,22 @@ pub fn PublicThreadPage(
 /// A post rendered without any action that needs a token.
 #[component]
 fn ReadOnly(status: Status, age_of: Callback<String, String>) -> impl IntoView {
-    let age = age_of.run(status.created_at.clone());
+    let created_at = status
+        .reblog
+        .as_ref()
+        .map_or(status.created_at.as_str(), |inner| {
+            inner.created_at.as_str()
+        })
+        .to_owned();
+    let age = age_of.run(created_at);
+    let boosted_age = status
+        .reblog
+        .as_ref()
+        .map(|_| age_of.run(status.created_at.clone()));
     crate::status_card::StatusCard(crate::status_card::StatusCardProps::read_only(
         status,
         age,
+        boosted_age,
         GalleryMode::Full,
     ))
 }

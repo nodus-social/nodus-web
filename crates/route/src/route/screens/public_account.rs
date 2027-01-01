@@ -280,20 +280,9 @@ pub fn PublicAccountScreen(
                         Ok(found) => {
                             statuses_error.set(None);
                             error.set(None);
-                            let before_scroll = scroll::capture_anchor();
-                            let prev_top_id =
-                                statuses.with_untracked(|held| held.first().map(|s| s.id.clone()));
-                            let mut changed = false;
                             statuses.update(|held| {
-                                changed = live::merge_newest_statuses(held, found);
+                                live::merge_newest_statuses(held, found);
                             });
-                            if changed {
-                                let new_top_id = statuses
-                                    .with_untracked(|held| held.first().map(|s| s.id.clone()));
-                                if prev_top_id.is_some() && new_top_id != prev_top_id {
-                                    scroll::compensate(before_scroll);
-                                }
-                            }
                         }
                         Err(message) => {
                             poll_stopped.set(true);

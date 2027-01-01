@@ -59,10 +59,14 @@ pub fn StatusCard(
     #[prop(default = nodus_ui::media_grid::GalleryMode::Compact)]
     gallery: nodus_ui::media_grid::GalleryMode,
 ) -> impl IntoView {
-    // A boost is shown as the boosted status with a line saying who boosted it: the wrapper
-    // carries the booster's account and an empty body, so rendering the wrapper would show
-    // a nameless post with no text.
+    // A boost is shown as the boosted status with a line saying who boosted it and when:
+    // the wrapper carries the booster's account and an empty body, so rendering the wrapper
+    // would show a nameless post with no text.
     let booster = status.reblog.as_ref().map(|_| status.account.clone());
+    let boosted_age = status
+        .reblog
+        .as_ref()
+        .map(|_| super::format::relative_time(&status.created_at));
     let initial = match status.reblog {
         Some(inner) => *inner,
         None => status,
@@ -244,6 +248,7 @@ pub fn StatusCard(
             <nodus_ui::status_card::StatusCard
                 status=painted()
                 age=age.clone()
+                boosted_age=boosted_age.clone()
                 author_path=author_path.clone()
                 thread_path=thread_path.get_value()
                 on_navigate=navigate

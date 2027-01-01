@@ -37,7 +37,8 @@ fn painted_row(
     if let Some(card) = card {
         return card(status, GalleryMode::Full);
     }
-    // A boost's age belongs to the boosted post, which is the line the card draws.
+    // The header shows the boosted post's age, while the line above it carries the boost's
+    // own age from the wrapper.
     let created_at = status
         .reblog
         .as_ref()
@@ -46,9 +47,19 @@ fn painted_row(
         })
         .to_owned();
     let age = age_of.map_or_else(String::new, |age_of| age_of.run(created_at));
+    let boosted_age = status
+        .reblog
+        .as_ref()
+        .and_then(|_| age_of.map(|age_of| age_of.run(status.created_at.clone())));
     // A path is a string on both paints, so the addresses are built by the shared card
     // helper rather than read from a router: the server's anchors are already links.
-    StatusCard(StatusCardProps::read_only(status, age, GalleryMode::Full)).into_any()
+    StatusCard(StatusCardProps::read_only(
+        status,
+        age,
+        boosted_age,
+        GalleryMode::Full,
+    ))
+    .into_any()
 }
 
 /// One thread, from its oldest ancestor to the composer at the foot.
@@ -79,16 +90,26 @@ pub fn ThreadPage(
 ) -> impl IntoView {
     let ancestors_card = StoredValue::new(card.clone());
     let focused_card = card.clone();
-    let replies_card = card;
+    let replies_card = StoredValue::new(card);
     let reply_slot = StoredValue::new(reply_slot);
+    let ancestors_rows = Memo::new(move |previous: Option<&Vec<Status>>| {
+        let next = ancestors.get();
+        nodus_ui::scroll_anchor::preserve_on_change(previous, &next);
+        next
+    });
+    let reply_rows = Memo::new(move |previous: Option<&Vec<Status>>| {
+        let next = replies.get();
+        nodus_ui::scroll_anchor::preserve_on_change(previous, &next);
+        next
+    });
 
     view! {
         <Screen>
             <h1 class="sr-only">"Thread"</h1>
-            <Show when=move || !ancestors.with(Vec::is_empty)>
+            <Show when=move || !ancestors_rows.with(Vec::is_empty)>
                 <ul class="flex flex-col gap-3" data-thread-ancestors="">
                     <For
-                        each=move || ancestors.get()
+                        each=move || ancestors_rows.get()
                         key=|status| status.id.clone()
                         let:status
                     >
@@ -100,24 +121,19 @@ pub fn ThreadPage(
                 {move || painted_row(focused.get(), focused_card.as_deref(), age_of)}
             </ul>
 
-            {move || {
-                let answers = replies.get();
-                if answers.is_empty() {
-                    return ().into_any();
-                }
-                let count = answers.len();
-                let rows = answers
-                    .into_iter()
-                    .map(|status| painted_row(status, replies_card.as_deref(), age_of))
-                    .collect_view();
-                view! {
-                    <h2 class="mt-2 text-sm font-semibold opacity-70">
-                        {format!("{count} replies")}
-                    </h2>
-                    <ul class="flex flex-col gap-3">{rows}</ul>
-                }
-                .into_any()
-            }}
+            <Show when=move || !reply_rows.with(Vec::is_empty)>
+                <h2 class="mt-2 text-sm font-semibold opacity-70">
+                    {move || {
+                        let count = reply_rows.with(Vec::len);
+                        format!("{count} replies")
+                    }}
+                </h2>
+                <ul class="flex flex-col gap-3" data-thread-replies="">
+                    <For each=move || reply_rows.get() key=|status| status.id.clone() let:status>
+                        {replies_card.with_value(|card| painted_row(status, card.as_deref(), age_of))}
+                    </For>
+                </ul>
+            </Show>
 
             {after.map(|after| after())}
 

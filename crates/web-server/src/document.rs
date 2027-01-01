@@ -1958,6 +1958,65 @@ mod tests {
         }
     }
 
+    /// A boosted card shows the wrapper's boost time on the attribution line while the
+    /// header keeps the boosted post's own age on every SSR card path.
+    #[test]
+    fn a_boosted_server_card_shows_the_boost_age_and_the_original_age() {
+        let mut inner = status_by("bob@remote.example", "Bob", "<p>original</p>");
+        inner.created_at = "2026-01-01T00:00:00Z".to_owned();
+        let mut wrapper = status_by("ada@example.org", "Ada", "<p></p>");
+        wrapper.created_at = "2026-01-02T00:00:00Z".to_owned();
+        wrapper.reblog = Some(Box::new(inner));
+
+        let before = crate::rows::now_millis();
+        let plain = crate::rows::status_card(&wrapper);
+        let public = crate::rows::status_card_public(
+            &wrapper,
+            "example.org",
+            nodus_ui::media_grid::GalleryMode::Compact,
+        );
+        let hydrated = Owner::new().with(|| {
+            crate::rows::status_card_view(
+                &wrapper,
+                None,
+                nodus_ui::media_grid::GalleryMode::Compact,
+            )
+            .to_html()
+        });
+        let after = crate::rows::now_millis();
+        let boost_ages = [
+            nodus_ui::relative_age("2026-01-02T00:00:00Z", before),
+            nodus_ui::relative_age("2026-01-02T00:00:00Z", after),
+        ];
+        let original_ages = [
+            nodus_ui::relative_age("2026-01-01T00:00:00Z", before),
+            nodus_ui::relative_age("2026-01-01T00:00:00Z", after),
+        ];
+        for html in [&plain, &public, &hydrated] {
+            assert!(
+                boost_ages
+                    .iter()
+                    .any(|age| html.contains(&format!("@ada@example.org boosted {age}"))),
+                "boost line missing its age: {html}"
+            );
+            assert!(
+                original_ages
+                    .iter()
+                    .any(|age| html.contains(&format!(">{age}</a>"))),
+                "header missing the original post age: {html}"
+            );
+            if let Some(original) = original_ages
+                .iter()
+                .find(|original| boost_ages.iter().all(|boost| boost != *original))
+            {
+                assert!(
+                    !html.contains(&format!("@ada@example.org boosted {original}")),
+                    "the boost line must not show the original post age: {html}"
+                );
+            }
+        }
+    }
+
     /// A server paint has no client press target: the body must stay plain instead of
     /// offering a pointer cursor or a link role that opens nothing.
     #[test]

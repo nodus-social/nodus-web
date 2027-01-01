@@ -1876,22 +1876,11 @@ fn render_public_thread_inner(
             }
         }
     }
-    let nodus_profile_url = web_host.map(|h| {
-        format!(
-            "https://{}{}",
-            h.trim_end_matches('/'),
-            document::link_hosts_for(web_host, None, Some(host)).account_path(&status.account.acct)
-        )
-    });
     let discord_component = if sensitive_hidden || !discord_embed {
         None
     } else {
         discord_post_component(
             &status,
-            web_host,
-            host,
-            nodus_post_url.as_deref(),
-            nodus_profile_url.as_deref(),
             discord_translation,
             &gallery_urls,
             &gallery_descriptions,
@@ -2051,19 +2040,12 @@ fn discord_media_url(raw: &str) -> Option<&str> {
     .then_some(url)
 }
 
-/// A plain http(s) URL safe to put inside a Discord masked link.
-fn discord_link_url(raw: &str) -> Option<&str> {
-    let url = discord_media_url(raw)?;
-    (!url.contains([')', '(', '<', '>'])).then_some(url)
-}
-
-/// The clickable author line: `**[Name](post)**` linking to the post and `[@acct](profile)`
-/// linking to the author's profile, both pointing to the Nodus instance serving the embed.
-fn discord_author_line(
-    account: &nodus_client_core::model::Account,
-    post_url: Option<&str>,
-    profile_url: Option<&str>,
-) -> String {
+/// The author line: bold display name over the handle in Discord subtext.
+///
+/// Discord Components v2 Text Display renders masked Markdown links literally instead
+/// of as clickable links, so the line stays plain text and the surrounding Open Graph
+/// `og:url`/canonical metadata carries the post address instead.
+fn discord_author_line(account: &nodus_client_core::model::Account) -> String {
     let handle_acct = format!("@{}", account.acct.trim_start_matches('@'));
     let handle_clean = handle_acct.replace("\r\n", " ").replace(['\r', '\n'], " ");
     let display = if account.display_name.trim().is_empty() {
@@ -2077,17 +2059,7 @@ fn discord_author_line(
     };
     let name = discord_inline(&display);
     let handle = discord_inline(&handle_clean);
-    let post_link = post_url.and_then(discord_link_url);
-    let profile_link = profile_url.and_then(discord_link_url).or(post_link);
-    let name_part = match post_link {
-        Some(url) => format!("**[{name}]({url})**"),
-        None => format!("**{name}**"),
-    };
-    let handle_part = match profile_link {
-        Some(url) => format!("-# [{handle}]({url})"),
-        None => format!("-# {handle}"),
-    };
-    format!("{name_part}\n{handle_part}")
+    format!("**{name}**\n-# {handle}")
 }
 
 /// Prefixes every line of `text` with Discord's blockquote marker.
@@ -2159,32 +2131,9 @@ fn provider_label(provider: &str) -> String {
 
 fn discord_quote_component(
     quote: &nodus_client_core::model::Status,
-    web_host: Option<&str>,
-    host: &str,
     quote_max: usize,
 ) -> serde_json::Value {
-    let links = document::link_hosts_for(web_host, None, Some(host));
-    let quote_post_url = web_host
-        .map(|h| {
-            format!(
-                "https://{}{}",
-                h.trim_end_matches('/'),
-                links.status_path(&quote.account.acct, &quote.id, quote.url.as_deref())
-            )
-        })
-        .or_else(|| quote.url.clone().filter(|u| !u.trim().is_empty()));
-    let quote_profile_url = web_host.map(|h| {
-        format!(
-            "https://{}{}",
-            h.trim_end_matches('/'),
-            links.account_path(&quote.account.acct)
-        )
-    });
-    let header = discord_author_line(
-        &quote.account,
-        quote_post_url.as_deref(),
-        quote_profile_url.as_deref(),
-    );
+    let header = discord_author_line(&quote.account);
     let mut content = header
         .lines()
         .map(|line| format!("> {line}"))
@@ -2210,30 +2159,24 @@ fn discord_quote_component(
 
 /// The Discord component-embed payload for a post.
 ///
-/// Mirrors a FixupX-style preview: author section with avatar and clickable name pointing
-/// at the post, original text, an optional translation rendered as a blockquote with its
-/// source/target/provider line, an optional quoted post (author, avatar and text), and a
-/// Media Gallery for up to ten pictures from the post and its quote.
+/// Mirrors a FixupX-style preview: author section with avatar and bold name, original
+/// text, an optional translation rendered as a blockquote with its source/target/provider
+/// line, an optional quoted post (author, avatar and text), and a Media Gallery for up to
+/// ten pictures from the post and its quote. The post and profile addresses live in the
+/// page's Open Graph metadata because Discord Components v2 Text Display renders masked
+/// Markdown links literally instead of as clickable links.
 ///
 /// Discord caps the whole document at 3,000 bytes, so the builder degrades by shrinking
 /// the gallery first and then shortening text until it fits; when nothing fits the Open
 /// Graph fallback answers.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "discord component builder needs status, Nodus link URLs, translation and media gallery"
-)]
 fn discord_post_component(
     status: &nodus_client_core::model::Status,
-    web_host: Option<&str>,
-    host: &str,
-    post_url: Option<&str>,
-    profile_url: Option<&str>,
     translation: Option<&DiscordTranslation>,
     gallery_urls: &[String],
     descriptions: &[String],
 ) -> Option<String> {
     let avatar = discord_media_url(&status.account.avatar);
-    let author = discord_author_line(&status.account, post_url, profile_url);
+    let author = discord_author_line(&status.account);
     let body_text = plain_summary(&status.content);
     let cw = status.spoiler_text.trim();
     let translation_text = translation.map(|item| plain_summary(&item.content_html));
@@ -2292,7 +2235,7 @@ fn discord_post_component(
 
         if keep_quote && let Some(quote) = quote {
             components.push(serde_json::json!({"type": 14, "spacing": 1}));
-            components.push(discord_quote_component(quote, web_host, host, quote_max));
+            components.push(discord_quote_component(quote, quote_max));
         }
 
         if media_count > 0 && !gallery_urls.is_empty() {
@@ -4425,12 +4368,16 @@ mod painting {
             .as_str()
             .expect("author text");
         assert!(
-            author.contains("[Alice Example](https://nodus.test/@alice@pages.example/10)"),
-            "display name links to the Nodus post: {author}"
+            author.contains("**Alice Example**"),
+            "display name renders as bold text: {author}"
         );
         assert!(
-            author.contains("[@alice@pages.example](https://nodus.test/@alice@pages.example)"),
-            "handle links to the Nodus profile: {author}"
+            author.contains("-# @alice@pages.example"),
+            "handle renders as subtext: {author}"
+        );
+        assert!(
+            !payload.contains("](http"),
+            "component text must not contain masked Markdown links: {payload}"
         );
 
         let translation_component = components
@@ -4461,14 +4408,18 @@ mod painting {
             .as_str()
             .expect("quote text");
         assert!(
-            quote_text.contains("[Bob & Co](https://nodus.test/@bob@remote.example/119)"),
-            "quote author links to the quoted post on Nodus: {quote_text}"
+            quote_text.contains("> **Bob & Co**"),
+            "quote author renders as bold text: {quote_text}"
         );
         assert!(
-            quote_text.contains("[@bob@remote.example](https://nodus.test/@bob@remote.example)"),
-            "quote handle links to the quoted author profile on Nodus: {quote_text}"
+            quote_text.contains("> -# @bob@remote.example"),
+            "quote handle renders as subtext: {quote_text}"
         );
         assert!(quote_text.contains("Quoted"), "{quote_text}");
+        assert!(
+            !quote_text.contains("](http"),
+            "quote text must not contain masked Markdown links: {quote_text}"
+        );
     }
 
     #[test]
@@ -4478,21 +4429,12 @@ mod painting {
 
         let mut alice = test_account("1", "Alice\r\nExample\nLine", "bio");
         alice.acct = "alice@pages.example".to_owned();
-        let line = super::discord_author_line(
-            &alice,
-            Some("https://pages.example/@alice/10"),
-            Some("https://pages.example/@alice"),
-        );
+        let line = super::discord_author_line(&alice);
         let first_line = line.lines().next().expect("author header line");
-        assert_eq!(
-            first_line,
-            "**[Alice Example Line](https://pages.example/@alice/10)**"
-        );
-        assert_eq!(
-            line.lines().nth(1),
-            Some("-# [@alice@pages.example](https://pages.example/@alice)")
-        );
+        assert_eq!(first_line, "**Alice Example Line**");
+        assert_eq!(line.lines().nth(1), Some("-# @alice@pages.example"));
         assert_eq!(line.lines().count(), 2, "{line}");
+        assert!(!line.contains("](http"), "{line}");
 
         let mut status = test_status("10", "Gallery", &alice);
         status.media_attachments = vec![
@@ -5907,15 +5849,54 @@ mod painting {
         );
         let mut account = test_account("1", "Colon_BR", "bio");
         account.acct = "Colon_BR@misskey.io".to_owned();
-        let line = super::discord_author_line(
-            &account,
-            Some("https://nodus.test/@Colon_BR@misskey.io/1"),
-            Some("https://nodus.test/@Colon_BR@misskey.io"),
-        );
-        assert!(line.contains("@Colon_BR@misskey.io"), "{line}");
+        let line = super::discord_author_line(&account);
+        assert!(line.contains("**Colon_BR**"), "{line}");
+        assert!(line.contains("-# @Colon_BR@misskey.io"), "{line}");
         assert!(
             !line.contains(r"\_"),
             "underscores must not be backslash-escaped: {line}"
+        );
+        assert!(
+            !line.contains("](http"),
+            "author line must not contain masked Markdown links: {line}"
+        );
+
+        let status = test_status("1", "Hello", &account);
+        let html = super::render_public_thread_with_options(
+            &test_assets(),
+            Some("nodus.test"),
+            "misskey.io",
+            "1",
+            status,
+            nodus_client_core::model::Context::default(),
+            false,
+            true,
+            None,
+        );
+        let payload = html
+            .split_once("id=\"discord:component-embed\" type=\"application/json\">")
+            .expect("discord component embed")
+            .1
+            .split_once("</script>")
+            .expect("component script end")
+            .0;
+        let value: serde_json::Value =
+            serde_json::from_str(payload).expect("component json parses");
+        let author = value["component"]["components"][0]["content"]
+            .as_str()
+            .expect("author text");
+        assert!(author.contains("**Colon_BR**"), "{author}");
+        assert!(author.contains("-# @Colon_BR@misskey.io"), "{author}");
+        assert!(!author.contains(r"\_"), "{author}");
+        assert!(
+            !payload.contains("](https://"),
+            "component JSON must not contain masked Markdown links: {payload}"
+        );
+        assert!(
+            html.contains(
+                "<meta property=\"og:url\" content=\"https://nodus.test/@Colon_BR@misskey.io/1\""
+            ),
+            "the post URL stays in Open Graph metadata: {html}"
         );
     }
 

@@ -44,12 +44,7 @@ pub fn ListTimeline(
                 <For each=move || statuses.get() key=|status| status.id.clone() let:status>
                     {
                         card.map_or_else(
-                            || {
-                                let age = age_of.map_or_else(String::new, |age_of| {
-                                    age_of.run(status.created_at.clone())
-                                });
-                                read_only_card(status.clone(), age)
-                            },
+                            || read_only_card(status.clone(), age_of),
                             |card| card.run(status.clone()),
                         )
                     }
@@ -86,10 +81,23 @@ pub fn ListTimeline(
 /// The props are built as a struct rather than through `view!` because every seam is
 /// optional: a setter for one takes the bare value, and a panel that only has the option to
 /// forward it would have to invent one.
-fn read_only_card(status: Status, age: String) -> AnyView {
+fn read_only_card(status: Status, age_of: Option<Callback<String, String>>) -> AnyView {
+    let created_at = status
+        .reblog
+        .as_ref()
+        .map_or(status.created_at.as_str(), |inner| {
+            inner.created_at.as_str()
+        })
+        .to_owned();
+    let age = age_of.map_or_else(String::new, |age_of| age_of.run(created_at));
+    let boosted_age = status
+        .reblog
+        .as_ref()
+        .and_then(|_| age_of.map(|age_of| age_of.run(status.created_at.clone())));
     StatusCard(StatusCardProps::read_only(
         status,
         age,
+        boosted_age,
         nodus_ui::media_grid::GalleryMode::Compact,
     ))
     .into_any()

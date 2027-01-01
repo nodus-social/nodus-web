@@ -1,8 +1,8 @@
 //! The whole status card, shared by the server paint and the client mount.
 //!
 //! A boost is unwrapped here rather than at the call site, because the wrapper carries an
-//! empty body: the line above the card names who boosted, and everything below it is the
-//! boosted status read from `reblog`.
+//! empty body: the line above the card names who boosted and when, and everything below it
+//! is the boosted status read from `reblog`.
 //!
 //! The card is one box of four parts — the header, the body, the action row and whatever the
 //! client adds under it — so a paint cannot assemble three of them and forget the fourth.
@@ -26,8 +26,13 @@ impl StatusCardProps {
     /// Used by search, list timelines, notification rows, profile defaults, and the public
     /// status page so all read-only status cards share one props shape and one `<li>` tree.
     #[must_use]
-    pub fn read_only(status: Status, age: String, gallery: GalleryMode) -> Self {
-        Self::read_only_with_open(status, age, gallery, None)
+    pub fn read_only(
+        status: Status,
+        age: String,
+        boosted_age: Option<String>,
+        gallery: GalleryMode,
+    ) -> Self {
+        Self::read_only_with_open(status, age, boosted_age, gallery, None)
     }
 
     /// Read-only props that still open the thread when the caller has a callback.
@@ -35,6 +40,7 @@ impl StatusCardProps {
     pub fn read_only_with_open(
         status: Status,
         age: String,
+        boosted_age: Option<String>,
         gallery: GalleryMode,
         on_open: Option<Callback<String>>,
     ) -> Self {
@@ -45,6 +51,7 @@ impl StatusCardProps {
         Self {
             status,
             age,
+            boosted_age,
             author_path,
             thread_path,
             on_navigate: None,
@@ -85,6 +92,10 @@ pub fn StatusCard(
     status: Status,
     /// How old the post is, already formatted.
     age: String,
+    /// How old the boost is, already formatted; absent when the card is not a boost or no
+    /// clock was lent. Shown on the attribution line above the boosted post.
+    #[prop(optional_no_strip)]
+    boosted_age: Option<String>,
     /// Where the author's profile lives.
     author_path: String,
     /// Where the thread lives.
@@ -156,11 +167,16 @@ pub fn StatusCard(
     gallery: GalleryMode,
 ) -> impl IntoView {
     // The line and the unwrapping are one decision: a boost shows the boosted status, so the
-    // wrapper contributes its author's name and nothing else.
-    let booster = status
-        .reblog
-        .as_ref()
-        .map(|_| crate::display_handle(&status.account.acct));
+    // wrapper contributes its author's name and the boost's age, and the header below keeps
+    // the boosted post's own age.
+    let boost_line = status.reblog.as_ref().map(|_| {
+        let account = crate::display_handle(&status.account.acct);
+        match boosted_age {
+            Some(age) if !age.trim().is_empty() => format!("{account} boosted {}", age.trim()),
+            _ => format!("{account} boosted"),
+        }
+    });
+    let row_id = status.id.clone();
     let inner = match status.reblog {
         Some(reblog) => *reblog,
         None => status,
@@ -174,10 +190,13 @@ pub fn StatusCard(
     let picker = StoredValue::new(picker);
 
     view! {
-        <li class="card border border-base-300 bg-base-100 shadow-sm [contain:layout_style]">
+        <li
+            class="card border border-base-300 bg-base-100 shadow-sm [contain:layout_style]"
+            data-status-id=row_id
+        >
             <div class="card-body gap-3 p-4">
-                {booster.as_ref().map(|account| view! {
-                    <p class="text-xs opacity-60">{format!("{account} boosted")}</p>
+                {boost_line.map(|line| view! {
+                    <p class="text-xs opacity-60">{line}</p>
                 })}
                 {StatusHeader(StatusHeaderProps {
                     status: inner.clone(),

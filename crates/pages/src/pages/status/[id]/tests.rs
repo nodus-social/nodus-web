@@ -97,6 +97,33 @@ fn render_thread(focused: Status) -> String {
     })
 }
 
+#[test]
+fn thread_replies_render_in_order_inside_the_keyed_list() {
+    let focused = status("1", "<p>root</p>", Vec::new());
+    let replies = vec![
+        status("3", "<p>second reply</p>", Vec::new()),
+        status("2", "<p>first reply</p>", Vec::new()),
+    ];
+    let html = Owner::new().with(|| {
+        ThreadPage(ThreadPageProps {
+            ancestors: Signal::derive(Vec::new),
+            focused: Signal::derive(move || focused.clone()),
+            replies: Signal::derive(move || replies.clone()),
+            card: None,
+            age_of: None,
+            reply_slot: None,
+            after: None,
+        })
+        .to_html()
+    });
+
+    assert!(html.contains("data-thread-replies"), "{html}");
+    assert!(html.contains("2 replies"), "{html}");
+    let first = html.find(r#"data-status-id="3""#).expect("first reply");
+    let second = html.find(r#"data-status-id="2""#).expect("second reply");
+    assert!(first < second, "{html}");
+}
+
 fn public_attachment(id: &str, sensitive: bool) -> MediaAttachment {
     MediaAttachment {
         id: id.to_owned(),
@@ -264,4 +291,68 @@ fn a_public_thread_handle_prints_exactly_one_leading_at() {
         assert!(html.contains(">1h</a>"), "age missing for {acct}: {html}");
         assert!(!html.contains("@@"), "handle doubled for {acct}: {html}");
     }
+}
+
+fn boost_age_label(created: &str) -> String {
+    match created {
+        "2026-01-01T00:00:00Z" => "3h".to_owned(),
+        "2026-01-02T00:00:00Z" => "5m".to_owned(),
+        other => format!("unexpected:{other}"),
+    }
+}
+
+fn boosted_status() -> Status {
+    let mut inner = status("200", "<p>original post</p>", Vec::new());
+    inner.account = account("bob@remote.example", "Bob");
+    let mut wrapper = status("201", "<p></p>", Vec::new());
+    wrapper.created_at = "2026-01-02T00:00:00Z".to_owned();
+    wrapper.account = account("ada@local.example", "Ada");
+    wrapper.reblog = Some(Box::new(inner));
+    wrapper
+}
+
+#[test]
+fn a_read_only_thread_boost_shows_its_boost_age_and_keeps_the_original_age() {
+    let boosted = boosted_status();
+    let html = Owner::new().with(|| {
+        ThreadPage(ThreadPageProps {
+            ancestors: Signal::derive(Vec::new),
+            focused: Signal::derive(move || boosted.clone()),
+            replies: Signal::derive(Vec::new),
+            card: None,
+            age_of: Some(Callback::new(|created: String| boost_age_label(&created))),
+            reply_slot: None,
+            after: None,
+        })
+        .to_html()
+    });
+    assert!(html.contains("@ada@local.example boosted 5m"), "{html}");
+    assert!(
+        html.contains(">3h</a>"),
+        "the header shows the boosted post's age: {html}"
+    );
+    assert!(!html.contains("boosted 3h"), "{html}");
+
+    let boosted = boosted_status();
+    let public_html = Owner::new().with(|| {
+        PublicThreadPage(PublicThreadPageProps {
+            host: "example.org".to_owned(),
+            status: Signal::derive(move || Some(boosted.clone())),
+            ancestors: Signal::derive(Vec::new),
+            replies: Signal::derive(Vec::new),
+            loading: Signal::derive(|| false),
+            error: Signal::derive(|| None),
+            age_of: Callback::new(|created: String| boost_age_label(&created)),
+        })
+        .to_html()
+    });
+    assert!(
+        public_html.contains("@ada@local.example boosted 5m"),
+        "{public_html}"
+    );
+    assert!(
+        public_html.contains(">3h</a>"),
+        "the public header shows the boosted post's age: {public_html}"
+    );
+    assert!(!public_html.contains("boosted 3h"), "{public_html}");
 }

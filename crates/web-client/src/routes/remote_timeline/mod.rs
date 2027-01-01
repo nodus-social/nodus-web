@@ -31,6 +31,11 @@ pub fn RemoteTimelineScreen(host: String, channel: String) -> impl IntoView {
     let current_path = remote_timeline::route_path(&host_key, &ch_key);
 
     let items = RwSignal::new(Vec::<Status>::new());
+    let anchored_items = Memo::new(move |previous: Option<&Vec<Status>>| {
+        let next = items.get();
+        nodus_ui::scroll_anchor::preserve_on_change(previous, &next);
+        next
+    });
     let pending_new = RwSignal::new(Vec::<Status>::new());
     let next_until_id = RwSignal::new(None::<String>);
     let loading = RwSignal::new(true);
@@ -478,7 +483,7 @@ pub fn RemoteTimelineScreen(host: String, channel: String) -> impl IntoView {
                 fallback=|| view! { <nodus_ui::StatusCardSkeletonList count=5/> }
             >
                 <ul class="flex flex-col gap-3">
-                    <For each=move || items.get() key=|status| status.id.clone() let:status>
+                    <For each=move || anchored_items.get() key=|status| status.id.clone() let:status>
                         <crate::routes::status::StatusCard
                             status=status
                             gallery=nodus_ui::media_grid::GalleryMode::Compact

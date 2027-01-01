@@ -107,6 +107,7 @@ fn painted_with(status: Status, revealed_init: bool, on_open: Option<Callback<St
         StatusCard(StatusCardProps {
             status,
             age: "1h".to_owned(),
+            boosted_age: None,
             author_path: "/@alice@example.org".to_owned(),
             thread_path: "/@alice@example.org/10".to_owned(),
             on_navigate: None,
@@ -251,6 +252,7 @@ fn an_opened_card_shows_every_attachment_without_the_plus_count() {
         StatusCard(StatusCardProps {
             status: status(media),
             age: "1h".to_owned(),
+            boosted_age: None,
             author_path: "/@alice@example.org".to_owned(),
             thread_path: "/@alice@example.org/10".to_owned(),
             on_navigate: None,
@@ -300,4 +302,54 @@ fn a_boost_byline_shows_the_boosters_handle_with_one_leading_at() {
         assert!(html.contains(expected), "{acct}: {html}");
         assert!(!html.contains("@@"), "{acct}: {html}");
     }
+}
+
+#[test]
+fn a_boost_line_shows_the_boost_age_while_the_header_keeps_the_original_age() {
+    let mut inner = status_with("<p>boosted</p>", Vec::new());
+    inner.account.acct = "bob@remote.example".to_owned();
+    inner.created_at = "2026-01-01T00:00:00Z".to_owned();
+    let mut wrapper = status_with("<p></p>", Vec::new());
+    wrapper.account.acct = "ada".to_owned();
+    wrapper.created_at = "2026-01-01T00:05:00Z".to_owned();
+    wrapper.reblog = Some(Box::new(inner));
+
+    let html = Owner::new().with(|| {
+        StatusCard(StatusCardProps {
+            status: wrapper,
+            age: "3h".to_owned(),
+            boosted_age: Some("5m".to_owned()),
+            author_path: "/@bob@remote.example".to_owned(),
+            thread_path: "/@bob@remote.example/10".to_owned(),
+            on_navigate: None,
+            on_open: None,
+            on_boost: None,
+            on_favourite: None,
+            on_bookmark: None,
+            on_reply: None,
+            before_verbs: None,
+            after_verbs: None,
+            on_open_media: None,
+            on_vote: None,
+            interactive: false,
+            revealed_init: false,
+            body: None,
+            extra: None,
+            reactions: None,
+            on_react: None,
+            on_unreact: None,
+            reactions_note: None,
+            picker: None,
+            gallery: crate::media_grid::GalleryMode::Compact,
+        })
+        .to_html()
+    });
+
+    assert!(html.contains("@ada boosted 5m"), "{html}");
+    assert!(
+        html.contains(">3h</a>"),
+        "the header keeps the boosted post's own age: {html}"
+    );
+    assert!(html.contains("@bob@remote.example"), "{html}");
+    assert!(!html.contains("boosted 3h"), "{html}");
 }

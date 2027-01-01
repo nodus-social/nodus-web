@@ -174,7 +174,11 @@ pub fn ProfilePage(
     let after = StoredValue::new(after);
     let custom = StoredValue::new(card);
 
-    let pinned_rows = move || pinned_statuses.get();
+    let pinned_rows = Memo::new(move |previous: Option<&Vec<Status>>| {
+        let next = pinned_statuses.get();
+        nodus_ui::scroll_anchor::preserve_on_change(previous, &next);
+        next
+    });
     let pinned_ids = Memo::new(move |_| {
         pinned_statuses
             .get()
@@ -182,14 +186,16 @@ pub fn ProfilePage(
             .map(|status| status.id)
             .collect::<std::collections::HashSet<_>>()
     });
-    let rows = move || {
+    let rows = Memo::new(move |previous: Option<&Vec<Status>>| {
         let skip = pinned_ids.get();
-        statuses
+        let next = statuses
             .get()
             .into_iter()
             .filter(|status| !skip.contains(&status.id))
-            .collect::<Vec<_>>()
-    };
+            .collect::<Vec<_>>();
+        nodus_ui::scroll_anchor::preserve_on_change(previous, &next);
+        next
+    });
     let render = move |status: Status| {
         custom.with_value(|custom| match custom.as_ref() {
             Some(card) => card(status, nodus_ui::media_grid::GalleryMode::Compact),
@@ -436,18 +442,18 @@ pub fn ProfilePage(
 
             {tabs.with_value(|tabs| tabs.as_ref().map(|tabs| tabs()))}
             <Show when=move || show_statuses.get()>
-                <Show when=move || !pinned_rows().is_empty()>
+                <Show when=move || !pinned_rows.with(Vec::is_empty)>
                     <section class="flex flex-col gap-2" aria-label="Pinned posts" data-profile-pinned="">
                         <h2 class="text-sm font-semibold opacity-70">"Pinned"</h2>
                         <ul class="flex flex-col gap-3">
-                            <For each=pinned_rows key=|status| status.id.clone() let:status>
+                            <For each=move || pinned_rows.get() key=|status| status.id.clone() let:status>
                                 {render(status)}
                             </For>
                         </ul>
                     </section>
                 </Show>
                 <ul class="flex flex-col gap-3">
-                    <For each=rows key=|status| status.id.clone() let:status>
+                    <For each=move || rows.get() key=|status| status.id.clone() let:status>
                         {render(status)}
                     </For>
                 </ul>
@@ -681,7 +687,8 @@ fn verb(
 
 /// The card the server paints and the client's fallback: the shared card with no verbs.
 ///
-/// A boost's age belongs to the boosted post, which is the line the card draws.
+/// The header shows the boosted post's age, while the line above it carries the boost's
+/// own age from the wrapper.
 fn default_card(status: Status, age_of: Option<Callback<String, String>>) -> AnyView {
     let created_at = status
         .reblog
@@ -691,9 +698,14 @@ fn default_card(status: Status, age_of: Option<Callback<String, String>>) -> Any
         })
         .to_owned();
     let age = age_of.map_or_else(String::new, |age_of| age_of.run(created_at));
+    let boosted_age = status
+        .reblog
+        .as_ref()
+        .and_then(|_| age_of.map(|age_of| age_of.run(status.created_at.clone())));
     StatusCard(StatusCardProps::read_only(
         status,
         age,
+        boosted_age,
         nodus_ui::media_grid::GalleryMode::Compact,
     ))
     .into_any()

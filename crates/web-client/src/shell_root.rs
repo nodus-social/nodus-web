@@ -40,6 +40,10 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
     let hydrate_card: CardRenderer = Arc::new(move |status, gallery| {
         let initial = status.reblog.as_deref().unwrap_or(&status);
         let age = crate::routes::format::relative_time(&initial.created_at);
+        let boosted_age = status
+            .reblog
+            .as_ref()
+            .map(|_| crate::routes::format::relative_time(&status.created_at));
         let author_path = nodus_ui::links::account_path(&initial.account.acct);
         let thread_path = nodus_ui::links::status_path(
             &initial.account.acct,
@@ -81,6 +85,7 @@ pub fn ShellRoot(seed: nodus_shell::ShellSeed) -> impl IntoView {
         nodus_ui::status_card::StatusCard(nodus_ui::status_card::StatusCardProps {
             status,
             age,
+            boosted_age,
             author_path,
             thread_path,
             on_navigate: Some(nodus_route::route::noop()),

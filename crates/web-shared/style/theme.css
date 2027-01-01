@@ -78,6 +78,10 @@ html {
    * the page keeps working. */
   overflow-x: clip;
   max-width: 100%;
+  /* Keep the browser's own scroll anchoring enabled where the engine implements it; the
+   * status-list anchor in `nodus_ui::scroll_anchor` is a no-op when the browser already
+   * held the visible row. */
+  overflow-anchor: auto;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklch, var(--color-base-content) 35%, transparent)
@@ -376,4 +380,10 @@ body {
    below the sticky header (z-30) and modals (z-50). */
 .card:has(details[open]) {
   z-index: 20;
+}
+
+/* Status rows stay valid scroll-anchor candidates despite their layout containment; the
+ * manual list anchor compensates in engines that skip contained boxes as anchors. */
+.card[data-status-id] {
+  overflow-anchor: auto;
 }

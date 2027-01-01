@@ -115,7 +115,12 @@ fn card(
     // status here keeps `StatusHeader` and nested models clean too.
     nodus_ui::html::sanitize_status(&mut painted);
     let inner = painted.reblog.as_deref().map_or(&painted, |inner| inner);
-    let age = nodus_ui::relative_age(&inner.created_at, now_millis());
+    let now = now_millis();
+    let age = nodus_ui::relative_age(&inner.created_at, now);
+    let boosted_age = painted
+        .reblog
+        .as_ref()
+        .map(|_| nodus_ui::relative_age(&painted.created_at, now));
     // The client draws its menu only on the reader's own statuses, so the paint answers the
     // same question with the same answer: the account id the session already carries.
     let mine = viewer.is_some_and(|viewer| viewer == inner.account.id);
@@ -157,6 +162,7 @@ fn card(
     nodus_ui::status_card::StatusCard(nodus_ui::status_card::StatusCardProps {
         status: painted,
         age,
+        boosted_age,
         author_path: author_path.to_owned(),
         thread_path: thread_path.to_owned(),
         on_navigate: Some(nodus_route::route::noop()),

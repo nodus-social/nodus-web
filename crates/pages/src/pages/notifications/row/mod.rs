@@ -63,9 +63,20 @@ pub fn NotificationRow(
         Arc::new(move || {
             let card = status_card.map_or_else(
                 || {
-                    let status_age = age_of
-                        .map_or_else(String::new, |age_of| age_of.run(status.created_at.clone()));
-                    shared_card(status.clone(), status_age, on_open)
+                    let created_at = status
+                        .reblog
+                        .as_ref()
+                        .map_or(status.created_at.as_str(), |inner| {
+                            inner.created_at.as_str()
+                        })
+                        .to_owned();
+                    let status_age =
+                        age_of.map_or_else(String::new, |age_of| age_of.run(created_at));
+                    let boosted_age = status
+                        .reblog
+                        .as_ref()
+                        .and_then(|_| age_of.map(|age_of| age_of.run(status.created_at.clone())));
+                    shared_card(status.clone(), status_age, boosted_age, on_open)
                 },
                 |card| card.run(status.clone()),
             );
@@ -83,10 +94,16 @@ pub fn NotificationRow(
 /// The props are built as a struct rather than through `view!` because `on_open` is optional:
 /// its setter takes the bare callback, and a row that only has the option to forward would
 /// have to invent one.
-fn shared_card(status: Status, age: String, on_open: Option<Callback<String>>) -> AnyView {
+fn shared_card(
+    status: Status,
+    age: String,
+    boosted_age: Option<String>,
+    on_open: Option<Callback<String>>,
+) -> AnyView {
     StatusCard(StatusCardProps::read_only_with_open(
         status,
         age,
+        boosted_age,
         nodus_ui::media_grid::GalleryMode::Compact,
         on_open,
     ))
