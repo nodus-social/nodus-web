@@ -201,11 +201,20 @@ pub fn PublicAccountScreen(
                     statuses_loaded.set(true);
                     match result {
                         Ok(found) => {
+                            let has_rows = !found.is_empty();
                             statuses_error.set(None);
                             error.set(None);
                             statuses.update(|held| {
                                 live::merge_newest_statuses(held, found);
                             });
+                            // An empty older page while backfill is pending parks the
+                            // infinite-scroll sentinel. Each pending poll has just pulled
+                            // the freshly stored rows; let the sentinel continue deeper so
+                            // a new profile fills its whole history without an F5.
+                            if has_rows {
+                                older_blocked.set(false);
+                                filtered_blocked.set(false);
+                            }
                         }
                         Err(message) => {
                             poll_stopped.set(true);

@@ -283,6 +283,7 @@ fn store_public_account_statuses(
     id: &str,
     incoming: &[Status],
     meta: &PageMeta,
+    keep_deeper_cursor: bool,
 ) -> bool {
     let mut changed = false;
     PUBLIC_ACCOUNT.with(|cache| {
@@ -297,13 +298,22 @@ fn store_public_account_statuses(
         let mut merged = previous_statuses.unwrap_or_default();
         changed = live::merge_newest_statuses(&mut merged, incoming.to_vec());
         let previous_next = previous_meta.as_ref().and_then(|held| held.next.clone());
-        let new_meta = Some(PageMeta {
-            next: live::cursor_after_page(
+        let next = if keep_deeper_cursor
+            && meta.backfill_pending
+            && !incoming.is_empty()
+            && previous_next.is_some()
+        {
+            previous_next
+        } else {
+            live::cursor_after_page(
                 previous_next,
                 meta.next.clone(),
                 incoming.is_empty(),
                 meta.backfill_pending,
-            ),
+            )
+        };
+        let new_meta = Some(PageMeta {
+            next,
             backfill_pending: meta.backfill_pending,
         });
         if previous_meta != new_meta {
@@ -759,7 +769,7 @@ impl Runtime for ClientRuntime {
                 for s in statuses {
                     cache_public_status(&host, s);
                 }
-                if store_public_account_statuses(&host, &id, statuses, meta) {
+                if store_public_account_statuses(&host, &id, statuses, meta, true) {
                     revision().update(|n| *n += 1);
                 }
             }
@@ -840,7 +850,7 @@ impl Runtime for ClientRuntime {
                 for s in older {
                     cache_public_status(&host, s);
                 }
-                if store_public_account_statuses(&host, &id, older, meta) {
+                if store_public_account_statuses(&host, &id, older, meta, false) {
                     revision().update(|n| *n += 1);
                 }
             }
@@ -1572,6 +1582,7 @@ mod tests {
                 next: Some("70".to_owned()),
                 backfill_pending: true,
             },
+            false,
         );
         assert!(changed);
         let runtime = ClientRuntime;
@@ -1594,6 +1605,7 @@ mod tests {
                 next: None,
                 backfill_pending: true,
             },
+            false,
         );
         let meta = <ClientRuntime as Runtime>::public_account_meta(&runtime, host, "Colon_BR")
             .expect("cursor survives a pending empty page");
