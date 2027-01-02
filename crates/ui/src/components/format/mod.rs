@@ -37,6 +37,48 @@ pub fn unix_seconds(rfc3339: &str) -> Option<i64> {
     Some(days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second)
 }
 
+/// Milliseconds since the Unix epoch for an RFC 3339 stamp, including fractional digits
+/// and a numeric UTC offset when present. Returns `None` when the timestamp is unreadable.
+#[must_use]
+pub fn unix_millis(rfc3339: &str) -> Option<i64> {
+    let seconds = unix_seconds(rfc3339)?;
+    let bytes = rfc3339.as_bytes();
+    let mut millis: i64 = 0;
+    let mut index = 19usize;
+    if bytes.get(index) == Some(&b'.') {
+        index += 1;
+        let start = index;
+        while index < bytes.len() && bytes[index].is_ascii_digit() {
+            index += 1;
+        }
+        let digits = &bytes[start..index];
+        for position in 0..3 {
+            let digit = digits
+                .get(position)
+                .map_or(0, |byte| i64::from(byte - b'0'));
+            millis = millis.saturating_mul(10).saturating_add(digit);
+        }
+        for _ in 3..digits.len() {
+            millis /= 10;
+        }
+    }
+    let mut offset_ms: i64 = 0;
+    if matches!(bytes.get(index), Some(b'+' | b'-')) {
+        let sign = if bytes[index] == b'-' { -1 } else { 1 };
+        let rest = rfc3339.get(index + 1..)?;
+        let (hours, minutes) = rest.split_once(':')?;
+        let hours: i64 = hours.get(..2)?.parse().ok()?;
+        let minutes: i64 = minutes.get(..2)?.parse().ok()?;
+        offset_ms = sign * (hours * 60 + minutes) * 60_000;
+    }
+    Some(
+        seconds
+            .saturating_mul(1_000)
+            .saturating_add(millis)
+            .saturating_sub(offset_ms),
+    )
+}
+
 /// A coarse, honest age: exact timestamps are one click away at the instance.
 ///
 /// Parsing is deliberately shallow and the answer is deliberately imprecise: the server and

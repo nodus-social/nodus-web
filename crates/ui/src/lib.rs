@@ -48,7 +48,7 @@ pub use components::dialog::Dialog;
 pub use components::emoji_text::EmojiText;
 pub use components::field_box::FieldBox;
 pub use components::format::{
-    describe_notification, display_handle, display_name, relative_age, unix_seconds,
+    describe_notification, display_handle, display_name, relative_age, unix_millis, unix_seconds,
 };
 pub use components::frame::*;
 pub use components::icons;

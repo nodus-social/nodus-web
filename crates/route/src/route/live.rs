@@ -40,16 +40,17 @@ pub fn merge_newest_statuses(
     incoming: impl IntoIterator<Item = Status>,
 ) -> bool {
     let mut changed = append_unique_statuses(existing, incoming);
-    let was_sorted = existing.windows(2).all(|pair| {
-        (pair[0].created_at.as_str(), pair[0].id.as_str())
-            >= (pair[1].created_at.as_str(), pair[1].id.as_str())
-    });
+    let key = |status: &Status| {
+        (
+            nodus_ui::unix_millis(&status.created_at).unwrap_or(0),
+            status.id.clone(),
+        )
+    };
+    let was_sorted = existing
+        .windows(2)
+        .all(|pair| key(&pair[0]) >= key(&pair[1]));
     if !was_sorted {
-        existing.sort_by(|a, b| {
-            b.created_at
-                .cmp(&a.created_at)
-                .then_with(|| b.id.cmp(&a.id))
-        });
+        existing.sort_by_key(|status| std::cmp::Reverse(key(status)));
         changed = true;
     }
     changed

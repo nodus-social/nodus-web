@@ -340,3 +340,21 @@ fn a_profile_live_update_matches_only_the_viewed_author() {
     assert!(authored_by(&post, "7"));
     assert!(!authored_by(&post, "8"));
 }
+
+#[test]
+fn newest_merge_orders_fractional_seconds_and_offsets_by_instant() {
+    let mut base = status("a", "1", None);
+    base.created_at = "2026-01-01T00:00:00Z".to_owned();
+    let mut fraction = status("b", "1", None);
+    fraction.created_at = "2026-01-01T00:00:00.900Z".to_owned();
+    let mut held = vec![base, fraction];
+    let changed = merge_newest_statuses(&mut held, []);
+    assert!(changed, "the unsorted input is corrected");
+    assert_eq!(
+        held.iter()
+            .map(|status| status.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["b", "a"],
+        "900ms is newer than the whole second even though 'Z' sorts after '.'"
+    );
+}

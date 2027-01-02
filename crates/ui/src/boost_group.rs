@@ -71,11 +71,15 @@ fn original_id(status: &Status) -> &str {
         .map_or(status.id.as_str(), |original| original.id.as_str())
 }
 
+fn status_key(status: &Status) -> (i64, &str) {
+    (
+        crate::unix_millis(&status.created_at).unwrap_or(0),
+        status.id.as_str(),
+    )
+}
+
 fn newest_first(left: &Status, right: &Status) -> std::cmp::Ordering {
-    right
-        .created_at
-        .cmp(&left.created_at)
-        .then_with(|| right.id.cmp(&left.id))
+    status_key(right).cmp(&status_key(left))
 }
 
 /// Collapses boost wrappers of the same original within a buffer.
@@ -158,6 +162,11 @@ pub fn dedupe_boosted_statuses(items: &[Status]) -> BufferedStatuses {
         }
         output.push(items[representative].clone());
     }
+
+    // The server returns timelines newest-first. Re-establish that order after collapsing
+    // groups so choosing the newest wrapper for a group can never move an older post above
+    // a newer one (or leave a direct post out of order when boosts surround it).
+    output.sort_by(newest_first);
 
     BufferedStatuses {
         items: output,
