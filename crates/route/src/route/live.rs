@@ -31,7 +31,7 @@ pub fn append_unique_statuses(
 }
 
 /// Merges `incoming` into `existing`, updating matching ids in place and sorting newest first
-/// by `(created_at DESC, id DESC)`.
+/// by instant (`created_at DESC`, parsed with fractional seconds/offsets) and `id DESC`.
 ///
 /// Returns `true` only when a row was added, modified, or reordered, so callers can skip
 /// redundant reactive updates and avoid unnecessary layout shifts.
