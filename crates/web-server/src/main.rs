@@ -730,7 +730,55 @@ async fn discord_preview_translation(
     })
 }
 
+/// Whether `host` is this deployment's own Nodus instance.
+///
+/// Remote authors' handles live on their own domains (e.g. `misskey.io`), but their public
+/// data is already stored here and served through the local public API. Asking the remote
+/// host's `/api/v1/meta` or account lookup for local ids only adds multi-second network
+/// timeouts before the stored read runs anyway.
+fn is_local_instance_host(host: &str) -> bool {
+    let configured = std::env::var("NODUS_INSTANCE_HOST")
+        .ok()
+        .or_else(|| std::env::var("NODUS_BASE_URL").ok());
+    let Some(configured) = configured else {
+        return true;
+    };
+    host_key(&configured).is_some_and(|local| host_key(host).as_deref() == Some(local.as_str()))
+}
+
+fn host_key(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let authority = trimmed
+        .split_once("://")
+        .map_or(trimmed, |(_, rest)| rest)
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or(trimmed)
+        .rsplit('@')
+        .next()
+        .unwrap_or(trimmed);
+    let host = if let Some(rest) = authority.strip_prefix('[') {
+        rest.split_once(']').map(|(inside, _)| inside)?
+    } else {
+        match authority.rsplit_once(':') {
+            Some((name, port))
+                if !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()) =>
+            {
+                name
+            }
+            _ => authority,
+        }
+    };
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
 async fn read_thread_direct(host: &str, id: &str) -> Option<ThreadRead> {
+    if !is_local_instance_host(host) {
+        return None;
+    }
     let client = match Client::new(host, "") {
         Ok(client) => client,
         Err(message) => {
@@ -843,6 +891,9 @@ async fn read_account_direct(
     segment: &str,
     tab: nodus_web::shared::router::ProfileTab,
 ) -> Option<AccountRead> {
+    if !is_local_instance_host(host) {
+        return None;
+    }
     let by_id = crate::public_api::looks_like_id(segment);
     let filter = pages::profile_tab_filter(tab);
     let client = match Client::new(host, "") {
