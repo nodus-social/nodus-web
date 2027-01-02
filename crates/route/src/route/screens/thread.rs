@@ -168,11 +168,13 @@ pub fn ThreadScreen(
 
     let older_target = target.clone();
     let older_runtime = Arc::clone(&runtime);
+    let older_then_refresh = RwSignal::new(false);
+    let refresh_slot: StoredValue<Option<Callback<()>>> = StoredValue::new(None);
     let load_older = Callback::new(move |cursor: Option<String>| {
         let Some(cursor) = cursor else {
             return;
         };
-        if !alive.is_alive() || loading_older.get_untracked() {
+        if !alive.is_alive() || loading_older.get_untracked() || refreshing.get_untracked() {
             return;
         }
         loading_older.set(true);
@@ -201,6 +203,12 @@ pub fn ThreadScreen(
                     }
                     Err(message) => error.set(Some(message)),
                 }
+                if older_then_refresh.get_untracked() && !loading_older.get_untracked() {
+                    older_then_refresh.set(false);
+                    if let Some(refresh) = refresh_slot.get_value() {
+                        refresh.run(());
+                    }
+                }
             });
         });
         runtime.load_thread_slice(target, Some(cursor), done);
@@ -211,9 +219,12 @@ pub fn ThreadScreen(
     let refresh_id = id.clone();
     let refresh_host = host.clone();
     let refresh_queued = RwSignal::new(false);
-    let refresh_slot: StoredValue<Option<Callback<()>>> = StoredValue::new(None);
     let refresh = Callback::new(move |()| {
         if !alive.is_alive() {
+            return;
+        }
+        if loading_older.get_untracked() {
+            older_then_refresh.set(true);
             return;
         }
         if refreshing.get_untracked() {
@@ -359,7 +370,7 @@ pub fn ThreadScreen(
             <Show when=move || next.get().is_some()>
                 <button
                     class="btn btn-ghost btn-sm w-full"
-                    disabled=move || loading_older.get()
+                    disabled=move || loading_older.get() || refreshing.get()
                     on:click=move |_| load_older.run(next.get_untracked())
                 >
                     "Load older replies"

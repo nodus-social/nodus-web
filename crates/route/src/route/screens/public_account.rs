@@ -186,6 +186,7 @@ pub fn PublicAccountScreen(
 
     let statuses_host = host.clone();
     let statuses_pending = RwSignal::new(false);
+    let older_pending = RwSignal::new(false);
     let poll_attempt = RwSignal::new(0_u32);
     let poll_stopped = RwSignal::new(false);
     let load_statuses = Callback::new(move |()| {
@@ -275,7 +276,7 @@ pub fn PublicAccountScreen(
         {
             return;
         }
-        if statuses_pending.get_untracked() {
+        if statuses_pending.get_untracked() || older_pending.get_untracked() {
             poll_attempt.update(|attempt| *attempt = attempt.saturating_add(1));
             return;
         }
@@ -443,7 +444,6 @@ pub fn PublicAccountScreen(
         page_meta.get().and_then(|meta| meta.next)
     });
     let older_host = host.clone();
-    let older_pending = RwSignal::new(false);
     let load_older = Callback::new(move |before: Option<String>| {
         if !alive.is_alive() {
             return;
@@ -455,7 +455,7 @@ pub fn PublicAccountScreen(
             }
             return;
         }
-        if older_pending.get_untracked() {
+        if older_pending.get_untracked() || statuses_pending.get_untracked() {
             return;
         }
         let Some(last) = before else {
@@ -502,6 +502,7 @@ pub fn PublicAccountScreen(
                 && (statuses_loaded.get() || !post_query.get().is_default())
                 && older_cursor.get().is_some()
                 && !older_pending.get()
+                && !statuses_pending.get()
                 && !filtered_loading.get()
                 && !blocked
                 && error.get().is_none()
@@ -668,6 +669,7 @@ pub fn PublicAccountScreen(
                             class="btn btn-ghost btn-sm w-full"
                             disabled=move || {
                                 older_pending.get()
+                                    || statuses_pending.get()
                                     || filtered_loading.get()
                                     || older_cursor.get().is_none()
                             }
