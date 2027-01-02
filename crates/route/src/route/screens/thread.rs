@@ -327,6 +327,25 @@ pub fn ThreadScreen(
         on_cleanup(move || stop.run(()));
     }
 
+    let reveal_runtime = Arc::clone(&runtime);
+    let focal_revealed = RwSignal::new(None::<String>);
+    Effect::new(move |_| {
+        let Some(current) = status.get() else {
+            return;
+        };
+        if ancestors.with(Vec::is_empty) {
+            return;
+        }
+        if focal_revealed.get_untracked().as_deref() == Some(current.id.as_str()) {
+            return;
+        }
+        if reveal_runtime.scroll_restore_pending() {
+            return;
+        }
+        focal_revealed.set(Some(current.id.clone()));
+        reveal_runtime.reveal_thread_focal();
+    });
+
     let next_cell = scroll::cursor_cell(Signal::derive(move || next.get()));
     let auto_more = runtime.infinite_more(
         Signal::derive(move || {

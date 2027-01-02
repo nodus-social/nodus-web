@@ -15,12 +15,27 @@ pub const ENTRY_KEY_FIELD: &str = "nodusScrollKey";
 /// How many history entries keep a remembered offset before the oldest is dropped.
 pub const MAX_SAVED_SCROLL_POSITIONS: usize = 512;
 
+/// One visible status row and its viewport offset when a reading position was saved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScrollAnchor {
+    pub id: String,
+    pub top: f64,
+}
+
+/// A saved viewport offset and optional status-row anchor for one history entry.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SavedScroll {
+    pub y: f64,
+    pub anchor: Option<ScrollAnchor>,
+}
+
 /// The destination and token of one pending Back/Forward restoration.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RestoreRequest {
     pub key: String,
     pub url: String,
     pub target: f64,
+    pub anchor: Option<ScrollAnchor>,
     pub token: u64,
 }
 
@@ -33,7 +48,7 @@ struct PendingRestore {
 /// Per-entry scroll memory plus the token that suppresses writes while a restore runs.
 #[derive(Debug, Default)]
 pub struct ScrollHistory {
-    positions: HashMap<String, f64>,
+    positions: HashMap<String, SavedScroll>,
     order: VecDeque<String>,
     active: Option<(String, String)>,
     pending: Option<PendingRestore>,
@@ -76,10 +91,60 @@ impl ScrollHistory {
     /// The saved offset for `key`, when one was ever recorded.
     #[must_use]
     pub fn recall(&self, key: &str) -> Option<f64> {
-        self.positions.get(key).copied()
+        self.positions.get(key).map(|saved| saved.y)
     }
 
-    /// Remembers the current viewport offset for the active entry.
+    /// The saved row anchor for `key`, when one was recorded.
+    #[must_use]
+    pub fn recall_anchor(&self, key: &str) -> Option<ScrollAnchor> {
+        self.positions
+            .get(key)
+            .and_then(|saved| saved.anchor.clone())
+    }
+
+    /// The full saved scroll position for `key`.
+    #[must_use]
+    pub fn saved(&self, key: &str) -> Option<SavedScroll> {
+        self.positions.get(key).cloned()
+    }
+
+    /// The currently active entry's key and saved position, for persistence.
+    #[must_use]
+    pub fn active_snapshot(&self) -> Option<(String, SavedScroll)> {
+        let (key, _) = self.active.as_ref()?;
+        Some((
+            key.clone(),
+            self.positions.get(key).cloned().unwrap_or_default(),
+        ))
+    }
+
+    fn remember_entry(&mut self, key: String, saved: SavedScroll) {
+        if !self.positions.contains_key(&key) {
+            if self.order.len() >= MAX_SAVED_SCROLL_POSITIONS
+                && let Some(oldest) = self.order.pop_front()
+            {
+                self.positions.remove(&oldest);
+            }
+            self.order.push_back(key.clone());
+        }
+        self.positions.insert(key, saved);
+    }
+
+    /// Restores a persisted saved position for an entry without making it active.
+    pub fn remember(&mut self, key: impl Into<String>, y: f64, anchor: Option<ScrollAnchor>) {
+        if !y.is_finite() {
+            return;
+        }
+        self.remember_entry(
+            key.into(),
+            SavedScroll {
+                y: y.max(0.0),
+                anchor,
+            },
+        );
+    }
+
+    /// Remembers the current viewport offset for the active entry, keeping any anchor.
     ///
     /// While a restore is pending the browser may clamp a scroll to zero because the
     /// destination screen has not finished painting; ignoring that write keeps the saved
@@ -92,16 +157,35 @@ impl ScrollHistory {
             return;
         };
         let key = key.clone();
-        let y = y.max(0.0);
-        if !self.positions.contains_key(&key) {
-            if self.order.len() >= MAX_SAVED_SCROLL_POSITIONS
-                && let Some(oldest) = self.order.pop_front()
-            {
-                self.positions.remove(&oldest);
-            }
-            self.order.push_back(key.clone());
+        let anchor = self
+            .positions
+            .get(&key)
+            .and_then(|saved| saved.anchor.clone());
+        self.remember_entry(
+            key,
+            SavedScroll {
+                y: y.max(0.0),
+                anchor,
+            },
+        );
+    }
+
+    /// Saves the viewport offset together with the visible row anchor.
+    pub fn save_view(&mut self, y: f64, anchor: Option<ScrollAnchor>) {
+        if self.pending.is_some() || !y.is_finite() {
+            return;
         }
-        self.positions.insert(key, y);
+        let Some((key, _)) = &self.active else {
+            return;
+        };
+        let key = key.clone();
+        self.remember_entry(
+            key,
+            SavedScroll {
+                y: y.max(0.0),
+                anchor,
+            },
+        );
     }
 
     /// Saves the current entry, cancels any pending restore, and activates a new entry.
@@ -128,8 +212,23 @@ impl ScrollHistory {
         self.save(y);
         let key = key.into();
         let url = url.into();
+        self.begin_restore(key, url)
+    }
+
+    /// Makes a destination active and starts restoring its saved offset/anchor.
+    ///
+    /// Used both by Back/Forward and by the initial hydration restore of a persisted
+    /// position. Unlike [`Self::pop_to`] it does not save the current viewport first.
+    pub fn begin_restore(
+        &mut self,
+        key: impl Into<String>,
+        url: impl Into<String>,
+    ) -> RestoreRequest {
+        let key = key.into();
+        let url = url.into();
         self.active = Some((key.clone(), url.clone()));
         let target = self.recall(&key).unwrap_or(0.0);
+        let anchor = self.recall_anchor(&key);
         self.sequence = self.sequence.wrapping_add(1);
         let token = self.sequence;
         self.pending = Some(PendingRestore { token, target });
@@ -137,6 +236,7 @@ impl ScrollHistory {
             key,
             url,
             target,
+            anchor,
             token,
         }
     }
@@ -177,7 +277,7 @@ impl ScrollHistory {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_SAVED_SCROLL_POSITIONS, ScrollHistory};
+    use super::{MAX_SAVED_SCROLL_POSITIONS, ScrollAnchor, ScrollHistory};
 
     #[test]
     fn entries_with_the_same_url_keep_separate_offsets() {
@@ -301,5 +401,36 @@ mod tests {
                 .recall(&format!("entry-{MAX_SAVED_SCROLL_POSITIONS}"))
                 .is_some()
         );
+    }
+
+    #[test]
+    fn anchored_positions_survive_back_navigation_and_can_be_reloaded() {
+        let mut history = ScrollHistory::default();
+        history.activate("feed", "/home");
+        history.save_view(
+            1_500.0,
+            Some(ScrollAnchor {
+                id: "01status".to_owned(),
+                top: 96.0,
+            }),
+        );
+        history.push_entry(1_500.0, "profile", "/@ada");
+        history.save(300.0);
+
+        let request = history.pop_to(300.0, "feed", "/home");
+        assert_eq!(request.target, 1_500.0);
+        assert_eq!(
+            request.anchor,
+            Some(ScrollAnchor {
+                id: "01status".to_owned(),
+                top: 96.0
+            })
+        );
+
+        let mut reloaded = ScrollHistory::default();
+        reloaded.remember("feed", 1_500.0, request.anchor.clone());
+        let restored = reloaded.begin_restore("feed", "/home");
+        assert_eq!(restored.target, 1_500.0);
+        assert_eq!(restored.anchor, request.anchor);
     }
 }

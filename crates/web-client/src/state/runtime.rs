@@ -616,6 +616,56 @@ impl Runtime for ClientRuntime {
         crate::state::bridge::dynamic::thread_meta(target)
     }
 
+    fn scroll_restore_pending(&self) -> bool {
+        crate::router::is_restoring_scroll()
+    }
+
+    fn reveal_thread_focal(&self) {
+        use wasm_bindgen::JsCast as _;
+        if crate::router::location_hash_is(crate::router::REPLY_HASH) {
+            return;
+        }
+        spawn_local(async move {
+            for _ in 0..40 {
+                nodus_ui::script::next_frame().await;
+                if crate::router::is_restoring_scroll() {
+                    return;
+                }
+                let Some(window) = web_sys::window() else {
+                    return;
+                };
+                let Some(document) = window.document() else {
+                    return;
+                };
+                let Ok(Some(node)) =
+                    document.query_selector("[data-thread-focal-frame], [data-thread-focal]")
+                else {
+                    continue;
+                };
+                let Some(element) = node.dyn_into::<web_sys::Element>().ok() else {
+                    continue;
+                };
+                let rect = element.get_bounding_client_rect();
+                let top = rect.top();
+                if !top.is_finite() || rect.height() <= 0.0 {
+                    continue;
+                }
+                let viewport = window
+                    .inner_height()
+                    .ok()
+                    .and_then(|value| value.as_f64())
+                    .unwrap_or(800.0);
+                if top >= 8.0 && top + rect.height().min(120.0) <= viewport {
+                    return;
+                }
+                let current = window.scroll_y().unwrap_or(0.0);
+                let desired = (current + top - 76.0).max(0.0);
+                window.scroll_to_with_x_and_y(0.0, desired);
+                return;
+            }
+        });
+    }
+
     fn load_thread_slice(
         &self,
         target: ThreadTarget,

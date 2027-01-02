@@ -12,7 +12,9 @@
 use std::cell::RefCell;
 
 use leptos::prelude::*;
-use nodus_web::shared::scroll::{ENTRY_KEY_FIELD, RestoreRequest, ScrollHistory};
+use nodus_web::shared::scroll::{
+    ENTRY_KEY_FIELD, RestoreRequest, SavedScroll, ScrollAnchor, ScrollHistory,
+};
 use wasm_bindgen::JsCast;
 
 // Named by the staff doors in `app`, which only exist in a moderator build.
@@ -47,10 +49,13 @@ thread_local! {
         const { RefCell::new(None) };
     /// Saved reading positions per history entry, and the pending Back/Forward restore.
     static SCROLL_HISTORY: RefCell<ScrollHistory> = RefCell::new(ScrollHistory::new());
+    /// Persists the reading position before a reload or tab close.
+    static PAGEHIDE_LISTENER: RefCell<Option<WindowListenerHandle>> = const { RefCell::new(None) };
 }
 
 /// How long a Back/Forward restore waits for the destination screen to grow tall enough.
-const RESTORE_TIMEOUT_MS: f64 = 3_000.0;
+const RESTORE_TIMEOUT_MS: f64 = 5_000.0;
+const SCROLL_STORAGE_PREFIX: &str = "nodus-scroll:v1:";
 
 /// A pixel of rounding slack when comparing the document height with the saved offset.
 const RESTORE_EPSILON: f64 = 1.0;
@@ -122,6 +127,103 @@ fn save_scroll_now() {
     SCROLL_HISTORY.with_borrow_mut(|store| store.save(y));
 }
 
+fn capture_view_anchor() -> Option<ScrollAnchor> {
+    let window = web_sys::window()?;
+    let viewport_bottom = window.inner_height().ok()?.as_f64()?;
+    let document = window.document()?;
+    let root = document
+        .get_element_by_id("main")
+        .or_else(|| document.document_element())?;
+    let nodes = root.query_selector_all("[data-status-id]").ok()?;
+    for index in 0..nodes.length() {
+        let Some(element) = nodes
+            .item(index)
+            .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
+        else {
+            continue;
+        };
+        let rect = element.get_bounding_client_rect();
+        if rect.bottom() > 0.0 && rect.top() < viewport_bottom {
+            let id = element.get_attribute("data-status-id")?;
+            if !id.trim().is_empty() && rect.top().is_finite() {
+                return Some(ScrollAnchor {
+                    id,
+                    top: rect.top(),
+                });
+            }
+        }
+    }
+    None
+}
+
+fn storage_key(key: &str) -> String {
+    format!("{SCROLL_STORAGE_PREFIX}{key}")
+}
+
+fn persist_saved(key: &str, saved: &SavedScroll) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Ok(Some(storage)) = window.session_storage() else {
+        return;
+    };
+    let (id, top) = saved
+        .anchor
+        .as_ref()
+        .map_or(("".to_owned(), "".to_owned()), |anchor| {
+            (anchor.id.clone(), format!("{:.3}", anchor.top))
+        });
+    let value = format!("{:.3}\t{}\t{}", saved.y, id, top);
+    let _ = storage.set_item(&storage_key(key), &value);
+}
+
+fn load_persisted(key: &str) -> Option<SavedScroll> {
+    let window = web_sys::window()?;
+    let storage = window.session_storage().ok()??;
+    let raw = storage.get_item(&storage_key(key)).ok()??;
+    let mut parts = raw.splitn(3, '\t');
+    let y = parts.next()?.parse::<f64>().ok()?.max(0.0);
+    let id = parts.next().unwrap_or_default();
+    let top = parts.next().and_then(|value| value.parse::<f64>().ok());
+    let anchor = match (id.is_empty(), top) {
+        (false, Some(top)) if top.is_finite() => Some(ScrollAnchor {
+            id: id.to_owned(),
+            top,
+        }),
+        _ => None,
+    };
+    Some(SavedScroll { y, anchor })
+}
+
+fn save_and_persist_current() {
+    let y = current_scroll_y();
+    let anchor = capture_view_anchor();
+    let snapshot = SCROLL_HISTORY.with_borrow_mut(|store| {
+        store.save_view(y, anchor);
+        store.active_snapshot()
+    });
+    if let Some((key, saved)) = snapshot {
+        persist_saved(&key, &saved);
+    }
+}
+
+fn status_element(id: &str) -> Option<web_sys::Element> {
+    let document = web_sys::window()?.document()?;
+    let escaped = id.replace('\\', "\\\\").replace('"', "\\\"");
+    document
+        .query_selector(&format!("[data-status-id=\"{escaped}\"]"))
+        .ok()
+        .flatten()?
+        .dyn_into::<web_sys::Element>()
+        .ok()
+}
+
+/// Whether a Back/Forward or persisted-position restore is currently being applied.
+#[must_use]
+pub fn is_restoring_scroll() -> bool {
+    SCROLL_HISTORY.with_borrow(|store| store.is_restoring())
+}
+
 fn finish_restore(token: u64) {
     SCROLL_HISTORY.with_borrow_mut(|store| {
         store.finish_restore(token);
@@ -136,37 +238,44 @@ fn cancel_pending_restore() {
 
 fn push_navigation_entry(url: &str) {
     let y = current_scroll_y();
+    let anchor = capture_view_anchor();
+    let leaving = SCROLL_HISTORY.with_borrow_mut(|store| {
+        store.save_view(y, anchor);
+        store.active_snapshot()
+    });
+    if let Some((leaving_key, saved)) = leaving {
+        persist_saved(&leaving_key, &saved);
+    }
     let key = push_history_entry(url);
     SCROLL_HISTORY.with_borrow_mut(|store| store.push_entry(y, key, url));
 }
 
-/// Restores one Back/Forward destination once its screen is tall enough to reach it.
+/// Restores one Back/Forward or persisted destination once its screen is ready.
 ///
-/// The screen renders asynchronously after `popstate` (cache reads, prefetches, image
-/// boxes, backfill). A single `scrollTo` would clamp to the old or short document height
-/// and then a scroll event would overwrite the saved offset; this waits frame by frame
-/// until the destination can hold the target, gives up after a bounded timeout, and is
-/// cancelled by any newer navigation or by the reader scrolling themselves.
+/// When a visible status row was saved, the same row is aligned to its remembered viewport
+/// offset as soon as it exists, which keeps feeds/profiles steady even when content above
+/// it loads differently. Without an anchor it waits for the document height to reach the
+/// saved offset. Restores are bounded, suppress saves while pending, and are cancelled by
+/// any newer navigation or reader scroll.
 fn restore_scroll(request: RestoreRequest) {
     let Some(window) = web_sys::window() else {
         finish_restore(request.token);
         return;
     };
-    if request.target <= 0.0 {
+    if request.target <= 0.0 && request.anchor.is_none() {
         window.scroll_to_with_x_and_y(0.0, 0.0);
         finish_restore(request.token);
         return;
     }
     let token = request.token;
     let target = request.target;
+    let anchor = request.anchor;
     leptos::task::spawn_local(async move {
         let started = js_sys::Date::now();
         loop {
             if !SCROLL_HISTORY.with_borrow(|store| store.is_restoring_token(token)) {
                 return;
             }
-            // Wait at least one frame so the route's render effect can replace the
-            // previous screen before its height is read.
             nodus_ui::script::next_frame().await;
             if !SCROLL_HISTORY.with_borrow(|store| store.is_restoring_token(token)) {
                 return;
@@ -175,6 +284,18 @@ fn restore_scroll(request: RestoreRequest) {
                 finish_restore(token);
                 return;
             };
+            if let Some(anchor) = anchor.as_ref() {
+                if let Some(element) = status_element(&anchor.id) {
+                    let top = element.get_bounding_client_rect().top();
+                    if top.is_finite() {
+                        let current = window.scroll_y().unwrap_or(0.0);
+                        let desired = (current + top - anchor.top).max(0.0);
+                        window.scroll_to_with_x_and_y(0.0, desired);
+                        finish_restore(token);
+                        return;
+                    }
+                }
+            }
             let viewport = window
                 .inner_height()
                 .ok()
@@ -185,13 +306,14 @@ fn restore_scroll(request: RestoreRequest) {
                 .and_then(|document| document.document_element())
                 .map_or(0.0, |element| f64::from(element.scroll_height()));
             let max_scroll = (document_height - viewport).max(0.0);
-            if max_scroll + RESTORE_EPSILON >= target {
+            if anchor.is_none() && max_scroll + RESTORE_EPSILON >= target {
                 window.scroll_to_with_x_and_y(0.0, target);
                 finish_restore(token);
                 return;
             }
             if js_sys::Date::now() - started >= RESTORE_TIMEOUT_MS {
-                window.scroll_to_with_x_and_y(0.0, max_scroll);
+                let fallback = target.min(max_scroll).max(0.0);
+                window.scroll_to_with_x_and_y(0.0, fallback);
                 finish_restore(token);
                 return;
             }
@@ -220,11 +342,22 @@ pub fn install() {
     }
     let url = current_url().unwrap_or_else(current_pathname);
     let key = ensure_current_history_entry();
-    SCROLL_HISTORY.with_borrow_mut(|store| {
+    let persisted = load_persisted(&key);
+    let initial_restore = SCROLL_HISTORY.with_borrow_mut(|store| {
         if !store.has_active() {
-            store.activate(key, url);
+            store.activate(key.clone(), url.clone());
         }
+        persisted.and_then(|saved| {
+            if saved.y <= 0.0 && saved.anchor.is_none() {
+                return None;
+            }
+            store.remember(key.clone(), saved.y, saved.anchor);
+            Some(store.begin_restore(key.clone(), url.clone()))
+        })
     });
+    if let Some(request) = initial_restore {
+        restore_scroll(request);
+    }
     SCROLL_LISTENER.with_borrow_mut(|slot| {
         if slot.is_some() {
             return;
@@ -248,6 +381,14 @@ pub fn install() {
                 .collect();
         *slot = Some(listeners);
     });
+    PAGEHIDE_LISTENER.with_borrow_mut(|slot| {
+        if slot.is_some() {
+            return;
+        }
+        *slot = Some(window_event_listener_untyped("pagehide", |_| {
+            save_and_persist_current();
+        }));
+    });
     POPSTATE.with_borrow_mut(|slot| {
         if slot.is_some() {
             return;
@@ -255,11 +396,27 @@ pub fn install() {
         *slot = Some(window_event_listener_untyped("popstate", |_| {
             NAV_SEQ.with(|seq| seq.set(seq.get().wrapping_add(1)));
             let y = current_scroll_y();
+            let anchor = capture_view_anchor();
             let pathname = current_pathname();
             let url = current_url().unwrap_or_else(current_pathname);
             let state_key = history_entry_key();
             let key = ScrollHistory::entry_key(state_key.as_deref(), &url);
-            let request = SCROLL_HISTORY.with_borrow_mut(|store| store.pop_to(y, key, url));
+            let leaving = SCROLL_HISTORY.with_borrow_mut(|store| {
+                store.save_view(y, anchor);
+                store.active_snapshot()
+            });
+            if let Some((leaving_key, saved)) = leaving {
+                persist_saved(&leaving_key, &saved);
+            }
+            let persisted = load_persisted(&key);
+            let request = SCROLL_HISTORY.with_borrow_mut(|store| {
+                if store.saved(&key).is_none() {
+                    if let Some(saved) = persisted {
+                        store.remember(key.clone(), saved.y, saved.anchor);
+                    }
+                }
+                store.pop_to(y, key, url)
+            });
             route().set(Route::from_path(&pathname));
             if location_hash_is(REPLY_HASH) {
                 // The composer's fragment owns where the thread lands; restoring a stale

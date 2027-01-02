@@ -21,9 +21,9 @@ pub const TOP_GUARD: f64 = 150.0;
 /// Layout changes smaller than this are not worth a scroll adjustment.
 const EPSILON: f64 = 0.5;
 
-/// Frames to keep checking while the new layout settles.
+/// Frames to keep checking while the new layout (including late media sizes) settles.
 #[cfg(target_arch = "wasm32")]
-const MAX_SETTLE_FRAMES: u8 = 3;
+const MAX_SETTLE_FRAMES: u8 = 18;
 
 /// Whether a scroll offset is far enough down to anchor.
 #[must_use]
@@ -133,23 +133,26 @@ async fn settle(captured: Captured) {
         };
         let current_top = element.get_bounding_client_rect().top();
         let current_scroll = window.scroll_y().unwrap_or(0.0);
-        let delta = if frame == 0 {
+        if frame == 0 {
             let Some(delta) =
                 correction(captured.top, current_top, captured.scroll_y, current_scroll)
             else {
                 return;
             };
-            delta
-        } else {
-            let delta = current_top - captured.top;
-            if !delta.is_finite() || delta.abs() < EPSILON {
-                return;
-            }
-            if (current_scroll - expected_scroll).abs() > 1.5 {
-                return;
-            }
-            delta
-        };
+            window.scroll_by_with_x_and_y(0.0, delta);
+            expected_scroll = current_scroll + delta;
+            continue;
+        }
+        let delta = current_top - captured.top;
+        if !delta.is_finite() {
+            return;
+        }
+        if (current_scroll - expected_scroll).abs() > 1.5 {
+            return;
+        }
+        if delta.abs() < EPSILON {
+            continue;
+        }
         window.scroll_by_with_x_and_y(0.0, delta);
         expected_scroll = current_scroll + delta;
     }

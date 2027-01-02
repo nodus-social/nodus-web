@@ -256,6 +256,14 @@ pub trait Runtime: Send + Sync + 'static {
         PageMeta::default()
     }
 
+    /// Whether a history scroll restoration is currently in flight.
+    fn scroll_restore_pending(&self) -> bool {
+        false
+    }
+
+    /// Brings the focal post of an opened reply thread into view when ancestors sit above it.
+    fn reveal_thread_focal(&self) {}
+
     /// Loads a thread context slice; `cursor` continues with older replies.
     fn load_thread_slice(
         &self,
