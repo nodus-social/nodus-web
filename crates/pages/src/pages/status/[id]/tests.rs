@@ -404,7 +404,8 @@ fn a_read_only_thread_boost_shows_its_boost_age_and_keeps_the_original_age() {
         })
         .to_html()
     });
-    assert!(html.contains("@ada@local.example boosted 5m"), "{html}");
+    assert!(html.contains(">@ada@local.example</a>"), "{html}");
+    assert!(html.contains(" boosted 5m"), "{html}");
     assert!(
         html.contains(">3h</a>"),
         "the header shows the boosted post's age: {html}"
@@ -425,9 +426,10 @@ fn a_read_only_thread_boost_shows_its_boost_age_and_keeps_the_original_age() {
         .to_html()
     });
     assert!(
-        public_html.contains("@ada@local.example boosted 5m"),
+        public_html.contains(">@ada@local.example</a>"),
         "{public_html}"
     );
+    assert!(public_html.contains(" boosted 5m"), "{public_html}");
     assert!(
         public_html.contains(">3h</a>"),
         "the public header shows the boosted post's age: {public_html}"

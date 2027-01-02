@@ -1994,9 +1994,10 @@ mod tests {
         ];
         for html in [&plain, &public, &hydrated] {
             assert!(
-                boost_ages
-                    .iter()
-                    .any(|age| html.contains(&format!("@ada@example.org boosted {age}"))),
+                boost_ages.iter().any(|age| {
+                    html.contains(">@ada@example.org</a>")
+                        && html.contains(&format!(" boosted {age}"))
+                }),
                 "boost line missing its age: {html}"
             );
             assert!(
@@ -2010,7 +2011,7 @@ mod tests {
                 .find(|original| boost_ages.iter().all(|boost| boost != *original))
             {
                 assert!(
-                    !html.contains(&format!("@ada@example.org boosted {original}")),
+                    !html.contains(&format!(" boosted {original}")),
                     "the boost line must not show the original post age: {html}"
                 );
             }

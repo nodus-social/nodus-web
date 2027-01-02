@@ -179,8 +179,9 @@ pub fn StatusCard(
     // wrapper contributes its author's name and the boost's age, and the header below keeps
     // the boosted post's own age.
     let boost_meta = status.reblog.as_ref().map(|_| {
-        let prefix = format!("{} boosted ", crate::display_handle(&status.account.acct));
-        (prefix, status.created_at.clone())
+        let handle = crate::display_handle(&status.account.acct);
+        let path = crate::links::account_path(&status.account.acct);
+        (handle, path, status.created_at.clone())
     });
     let boost_age_text = boosted_age.unwrap_or_default().trim().to_owned();
     let row_id = status.id.clone();
@@ -206,7 +207,7 @@ pub fn StatusCard(
         >
             <div class="card-body gap-3 p-4">
                 {move || {
-                    let Some((prefix, created_at)) = boost_meta.clone() else {
+                    let Some((handle, path, created_at)) = boost_meta.clone() else {
                         return ().into_any();
                     };
                     let group = boost_groups.and_then(|groups| {
@@ -250,18 +251,22 @@ pub fn StatusCard(
                         }
                         .into_any();
                     }
-                    let line = if boost_age_text.is_empty() {
-                        prefix.trim_end().to_owned()
+                    let age_line = if boost_age_text.is_empty() {
+                        " boosted".to_owned()
                     } else {
-                        format!("{prefix}{boost_age_text}")
+                        format!(" boosted {boost_age_text}")
                     };
                     view! {
-                        <p
-                            class="text-xs opacity-60"
-                            data-relative-age=""
-                            data-created-at=created_at
-                            data-age-prefix=prefix
-                        >{line}</p>
+                        <p class="text-xs opacity-60">
+                            <a
+                                class="rounded-sm hover:underline focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                                href=path
+                            >{handle}</a><span
+                                data-relative-age=""
+                                data-created-at=created_at
+                                data-age-prefix=" boosted "
+                            >{age_line}</span>
+                        </p>
                     }
                     .into_any()
                 }}

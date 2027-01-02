@@ -330,11 +330,19 @@ fn an_opened_card_shows_every_attachment_without_the_plus_count() {
 }
 
 #[test]
-fn a_boost_byline_shows_the_boosters_handle_with_one_leading_at() {
-    for (acct, expected) in [
-        ("ada", "@ada boosted"),
-        ("bob@remote.example", "@bob@remote.example boosted"),
-        ("@carol@remote.example", "@carol@remote.example boosted"),
+fn a_boost_byline_links_the_boosters_handle_with_one_leading_at() {
+    for (acct, handle, path) in [
+        ("ada", "@ada", "/@ada"),
+        (
+            "bob@remote.example",
+            "@bob@remote.example",
+            "/@bob@remote.example",
+        ),
+        (
+            "@carol@remote.example",
+            "@carol@remote.example",
+            "/@carol@remote.example",
+        ),
     ] {
         let mut inner = status_with("<p>boosted</p>", Vec::new());
         inner.account.acct = "bob@remote.example".to_owned();
@@ -342,7 +350,15 @@ fn a_boost_byline_shows_the_boosters_handle_with_one_leading_at() {
         wrapper.account.acct = acct.to_owned();
         wrapper.reblog = Some(Box::new(inner));
         let html = painted(wrapper, false);
-        assert!(html.contains(expected), "{acct}: {html}");
+        assert!(
+            html.contains(&format!(r#"href="{path}""#)),
+            "{acct}: boost handle links to the booster profile: {html}"
+        );
+        assert!(
+            html.contains(&format!(">{handle}</a>")),
+            "{acct}: boost handle prints once: {html}"
+        );
+        assert!(html.contains("boosted"), "{acct}: {html}");
         assert!(!html.contains("@@"), "{acct}: {html}");
     }
 }
@@ -389,7 +405,9 @@ fn a_boost_line_shows_the_boost_age_while_the_header_keeps_the_original_age() {
         .to_html()
     });
 
-    assert!(html.contains("@ada boosted 5m"), "{html}");
+    assert!(html.contains(r#"href="/@ada""#), "{html}");
+    assert!(html.contains(">@ada</a>"), "{html}");
+    assert!(html.contains(" boosted 5m"), "{html}");
     assert!(
         html.contains(">3h</a>"),
         "the header keeps the boosted post's own age: {html}"
